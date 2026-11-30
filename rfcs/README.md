@@ -219,6 +219,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-097 stage 1, text size (handoff 095)](./handoffs/097-readable-for-everyone/095-rfc097-stage-1-text-size.md)
 - [RFC-097 stage 3, visible controls (handoff 097)](./handoffs/097-readable-for-everyone/097-rfc097-stage-3-visible-controls.md)
 - [RFC-097 stage 2, theme, contrast and motion (handoff 098)](./handoffs/097-readable-for-everyone/098-rfc097-stage-2-theme-contrast-motion.md)
+- [RFC-097 stage 1, F244: why re-applying the zoom works, and CSS zoom (handoff 127)](./handoffs/097-readable-for-everyone/127-rfc097-f244-why-and-css-zoom.md)
 - [RFC-098 layout checks in CI (handoff 101)](./handoffs/098-layout-checks-in-ci/101-rfc098-layout-checks.md)
 - [RFC-099 quieter controls (handoff 103)](./handoffs/099-quieter-controls-and-ignore-lists/103-rfc099-quieter-controls.md)
 - [RFC-100 bidirectional text (handoff 108)](./handoffs/100-bidirectional-text-in-diffs/108-rfc100-bidirectional-text.md)
@@ -227,6 +228,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-101 stage C, the pseudo-language (handoff 118)](./handoffs/101-translation-groundwork/118-rfc101-stage-c-pseudo-language.md)
 - [RFC-102 stage A, the list and Windows (handoff 115)](./handoffs/102-messages-that-need-attention-are-heard/115-rfc102-stage-a.md)
 - [RFC-102 stage B, focus and the live region (handoff 116)](./handoffs/102-messages-that-need-attention-are-heard/116-rfc102-stage-b.md)
+- [RFC-102 §3, F242: the Explorer's status on Windows (handoff 128)](./handoffs/102-messages-that-need-attention-are-heard/128-rfc102-f242-explorer-region.md)
 
 Only current, reviewed, implementation-useful companion documents for an RFC
 belong here, and each directory corresponds to an existing RFC number (RFC-000
