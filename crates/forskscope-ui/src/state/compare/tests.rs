@@ -33,7 +33,7 @@ fn loading_tab(id_value: u64, generation_value: u64) -> CompareTab {
         spreadsheet_warnings: Vec::new(),
         char_mode: true,
         word_wrap: false,
-        focused_change: 9,
+        focused_hunk: Some(999),
         save_target: None,
         launch_mode: CompareLaunchMode::Normal,
     }
@@ -168,7 +168,7 @@ fn accepted_ready_result_resets_transient_navigation_state() {
     commit_load_result(&mut tabs, current_token, ready_result(false));
 
     assert!(!tabs[0].char_mode);
-    assert_eq!(tabs[0].focused_change, 0);
+    assert_eq!(tabs[0].focused_hunk, None);
 }
 
 // ── load_and_diff (RFC-077 patches 3-4a: PreparedCompare, CompareRequest) ──
@@ -550,7 +550,7 @@ fn save_target_matches_right_input_after_load_and_reload() {
             spreadsheet_warnings: Vec::new(),
             char_mode: false,
             word_wrap: false,
-            focused_change: 0,
+            focused_hunk: None,
             save_target: Some(prepared.save_target),
             launch_mode: CompareLaunchMode::Normal,
         }
@@ -895,7 +895,7 @@ fn a_file_that_decoded_with_replacement_characters_cannot_be_saved_without_the_g
         spreadsheet_warnings: Vec::new(),
         char_mode: false,
         word_wrap: false,
-        focused_change: 0,
+        focused_hunk: None,
         save_target: Some(prepared.save_target),
         launch_mode: CompareLaunchMode::Normal,
     };
@@ -977,7 +977,7 @@ fn a_missing_right_side_can_be_created_by_saving() {
         spreadsheet_warnings: Vec::new(),
         char_mode: false,
         word_wrap: false,
-        focused_change: 0,
+        focused_hunk: None,
         save_target: Some(prepared.save_target),
         launch_mode: CompareLaunchMode::Normal,
     };
@@ -1104,7 +1104,7 @@ fn a_cleanly_decoded_non_utf8_file_is_not_swept_into_the_new_guard() {
         spreadsheet_warnings: Vec::new(),
         char_mode: false,
         word_wrap: false,
-        focused_change: 0,
+        focused_hunk: None,
         save_target: Some(prepared.save_target),
         launch_mode: CompareLaunchMode::Normal,
     };

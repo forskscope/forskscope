@@ -229,7 +229,7 @@ mod tests {
             spreadsheet_warnings: Vec::new(),
             char_mode: false,
             word_wrap: false,
-            focused_change: 0,
+            focused_hunk: None,
             save_target: Some(SaveTargetSnapshot {
                 path: std::path::PathBuf::from("/tmp/invoice\u{202E}fdp.exe"),
                 state: SaveTargetState::Writable {

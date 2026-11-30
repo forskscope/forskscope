@@ -404,6 +404,10 @@ pub struct TabSnapshot {
     pub font_size: u32,
     pub font_family: &'static str,
     pub focused_id: Option<u64>,
+    /// RFC-103 §1 (F245): `focused_id`'s own position among `changes`,
+    /// for the toolbar's `n / m` counter — derived from the tab's own
+    /// `focused_hunk` id, not the other way around. `0` when nothing is
+    /// focused (no changes at all).
     pub focused_change: usize,
     pub changes: usize,
     pub ignore_whitespace: bool,
@@ -592,8 +596,11 @@ impl TabSnapshot {
             can_redo: tab.merge.can_redo(),
             font_size,
             font_family,
-            focused_id: ids.get(tab.focused_change).copied(),
-            focused_change: tab.focused_change,
+            focused_id: tab.focused_hunk,
+            focused_change: tab
+                .focused_hunk
+                .and_then(|id| ids.iter().position(|&x| x == id))
+                .unwrap_or(0),
             changes: ids.len(),
             ignore_whitespace: tab.diff_options.ignore_whitespace,
             ignore_case: tab.diff_options.ignore_case,
@@ -734,7 +741,7 @@ mod spreadsheet_warning_tests {
             spreadsheet_warnings: warnings,
             char_mode: false,
             word_wrap: false,
-            focused_change: 0,
+            focused_hunk: None,
             save_target: None,
             launch_mode: CompareLaunchMode::Normal,
         };

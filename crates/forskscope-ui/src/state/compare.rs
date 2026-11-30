@@ -145,7 +145,7 @@ fn commit_load_result(
             tab.spreadsheet_warnings = prepared.spreadsheet_warnings;
             tab.save_target = Some(prepared.save_target);
             tab.char_mode = false;
-            tab.focused_change = 0;
+            tab.focused_hunk = crate::state::tab::first_change_id(tab);
         }
         LoadResult::Error(message) => {
             tab.state = TabState::Error(message);
@@ -393,7 +393,7 @@ pub(crate) fn open_compare_request_with_options(
         // already on, rather than requiring the toolbar toggle first.
         char_mode: opts.inline_mode == InlineMode::EagerForSmallHunks,
         word_wrap: false,
-        focused_change: 0,
+        focused_hunk: None,
         save_target: None,
         launch_mode,
     };
@@ -835,7 +835,7 @@ pub fn open_startup_mismatch_error(
         spreadsheet_warnings: Vec::new(),
         char_mode: false,
         word_wrap: false,
-        focused_change: 0,
+        focused_hunk: None,
         save_target: None,
         launch_mode: CompareLaunchMode::Normal,
     };

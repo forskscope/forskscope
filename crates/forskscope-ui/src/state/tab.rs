@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use dioxus::prelude::*;
-use forskscope_compare::diff::DiffDocument;
+use forskscope_compare::diff::{DiffDocument, HunkId};
 use forskscope_compare::document::LoadedDocument;
 use forskscope_compare::{DiffOptions, compute_diff};
 use forskscope_edit::MergeSession;
@@ -78,7 +78,15 @@ pub struct CompareTab {
     pub spreadsheet_warnings: Vec<forskscope_compare::xlsx::SpreadsheetWarning>,
     pub char_mode: bool,
     pub word_wrap: bool,
-    pub focused_change: usize,
+    /// RFC-103 §1 (F245): the focused change's own hunk id, not an index
+    /// into any list — an index changes meaning the moment a change
+    /// before it is applied (the highlight/counter/Next/Previous side
+    /// counts every change; `apply_focused_hunk` used to count only
+    /// *pending* ones, with the same index into both — so Enter could
+    /// apply a different change from the one highlighted). A hunk keeps
+    /// its id across apply/undo/redo; an index does not. `None` for no
+    /// changes, or before one has ever been focused.
+    pub focused_hunk: Option<HunkId>,
     /// Where a save on this tab will go, and under what precondition
     /// (RFC-077). `None` while `state == TabState::Loading` — the same
     /// prepared-comparison commit that installs `left_doc`/`right_doc`/
@@ -101,6 +109,18 @@ impl CompareTab {
     }
 }
 
+/// RFC-103 §1: "a new comparison or a reload focuses the first change" —
+/// the one definition every reset to the start uses, read off the tab's
+/// own current `merge` (so it reflects whichever diff is live right now,
+/// never a stale list). `None` when there are no changes at all.
+pub fn first_change_id(tab: &CompareTab) -> Option<HunkId> {
+    tab.merge
+        .hunks()
+        .iter()
+        .find(|h| h.kind.is_change())
+        .map(|h| h.hunk_id)
+}
+
 pub fn recompute_diff(tab: &mut CompareTab) {
     let diff = compute_diff(
         tab.left_doc.diff_text(),
@@ -109,7 +129,7 @@ pub fn recompute_diff(tab: &mut CompareTab) {
     );
     tab.merge = MergeSession::from_diff(&diff);
     tab.diff = diff;
-    tab.focused_change = 0;
+    tab.focused_hunk = first_change_id(tab);
     tab.char_mode = false;
 }
 

@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use dioxus_core::spawn_forever;
 
 use forskscope_compare::CoreError;
+use forskscope_compare::diff::HunkId;
 use forskscope_compare::encoding::BomPresence;
 use forskscope_compare::error::{AppError, AppErrorKind, RecoveryAction};
 use forskscope_edit::compare_prep::{
@@ -24,54 +25,101 @@ use crate::state::{Modal, Store};
 
 // ─── Public action functions ──────────────────────────────────────────────────
 
+/// RFC-103 §1 (F245): given the id currently focused (if any) and the
+/// full, ordered list of every change hunk's own id — the same list the
+/// highlight and the `n / m` counter both read, *not* only the pending
+/// ones — which id should become focused after stepping by `delta`.
+///
+/// Pure: no `Store`, no page access, so F245's own regression (the
+/// highlight indexing into every change while `apply_focused_hunk`
+/// indexed into *pending* changes only, with the two disagreeing the
+/// moment one change before the focused one is applied) is provable
+/// without a live `Store` or webview — see
+/// `enter_applies_each_change_exactly_once_in_order` below.
+///
+/// `current` missing from `all_change_ids` (stale, or `None` — should
+/// not normally happen once a comparison is open; [`first_change_id`]
+/// focuses the first change on open and reload) steps from the start
+/// of the list rather than losing the move entirely.
+pub(crate) fn focus_after_move(
+    current: Option<HunkId>,
+    all_change_ids: &[HunkId],
+    delta: i32,
+) -> Option<HunkId> {
+    if all_change_ids.is_empty() {
+        return None;
+    }
+    let idx = current
+        .and_then(|id| all_change_ids.iter().position(|&x| x == id))
+        .unwrap_or(0) as i32;
+    let next = (idx + delta).rem_euclid(all_change_ids.len() as i32) as usize;
+    Some(all_change_ids[next])
+}
+
+/// The store-mutating half of [`apply_focused_hunk`] — everything except
+/// the page scroll, which only makes sense with a live webview behind
+/// it (`document::eval` has none in a plain unit test's synthetic
+/// `with_test_store` root). Returns the hunk that should now receive
+/// the scroll, if any, so a test can assert on the decision without
+/// ever reaching `spawn`/`document::eval`.
+fn apply_focused_hunk_inner(store: &mut Store, index: usize) -> Option<HunkId> {
+    let mut tabs = store.tabs.write();
+    let tab = tabs.get_mut(index)?;
+    if !tab.can_save {
+        return None;
+    }
+    let id = tab.focused_hunk?;
+    let is_pending = tab
+        .merge
+        .hunks()
+        .iter()
+        .any(|h| h.hunk_id == id && h.is_pending_change());
+    if !is_pending {
+        return None;
+    }
+    tab.merge.apply_left_to_right(id).ok()?;
+    // Advance to the next pending change so the user can keep pressing Enter.
+    let all_ids: Vec<HunkId> = tab
+        .merge
+        .hunks()
+        .iter()
+        .filter(|h| h.kind.is_change())
+        .map(|h| h.hunk_id)
+        .collect();
+    let next = focus_after_move(Some(id), &all_ids, 1);
+    tab.focused_hunk = next;
+    next
+}
+
 /// Apply the focused changed hunk and auto-advance to the next one.
 pub fn apply_focused_hunk(store: &mut Store, index: usize) {
-    let hunk_id = {
-        let tabs = store.tabs.read();
-        let Some(tab) = tabs.get(index) else { return };
-        if !tab.can_save {
-            return;
-        }
-        let ids: Vec<u64> = tab
-            .merge
-            .hunks()
-            .iter()
-            .filter(|h| h.is_pending_change())
-            .map(|h| h.hunk_id)
-            .collect();
-        ids.get(tab.focused_change).copied()
-    };
-    if let Some(id) = hunk_id {
-        let _ = store
-            .tabs
-            .write()
-            .get_mut(index)
-            .map(|t| t.merge.apply_left_to_right(id));
-        // Advance to the next pending change so the user can keep pressing Enter.
-        move_focus(store, index, 1);
+    if let Some(hunk_id) = apply_focused_hunk_inner(store, index) {
+        scroll_to_hunk(hunk_id);
     }
 }
 
+fn move_focus_inner(store: &mut Store, index: usize, delta: i32) -> Option<HunkId> {
+    let mut tabs = store.tabs.write();
+    let tab = tabs.get_mut(index)?;
+    let all_ids: Vec<HunkId> = tab
+        .merge
+        .hunks()
+        .iter()
+        .filter(|h| h.kind.is_change())
+        .map(|h| h.hunk_id)
+        .collect();
+    let next = focus_after_move(tab.focused_hunk, &all_ids, delta);
+    tab.focused_hunk = next;
+    next
+}
+
 pub fn move_focus(store: &mut Store, index: usize, delta: i32) {
-    let hunk_id = {
-        let mut tabs = store.tabs.write();
-        let Some(tab) = tabs.get_mut(index) else {
-            return;
-        };
-        let ids: Vec<u64> = tab
-            .merge
-            .hunks()
-            .iter()
-            .filter(|h| h.kind.is_change())
-            .map(|h| h.hunk_id)
-            .collect();
-        if ids.is_empty() {
-            return;
-        }
-        let next = ((tab.focused_change as i32 + delta).rem_euclid(ids.len() as i32)) as usize;
-        tab.focused_change = next;
-        ids[next]
-    };
+    if let Some(hunk_id) = move_focus_inner(store, index, delta) {
+        scroll_to_hunk(hunk_id);
+    }
+}
+
+fn scroll_to_hunk(hunk_id: HunkId) {
     spawn(async move {
         let _ = dioxus::document::eval(
             &format!("document.getElementById('h-{hunk_id}')?.scrollIntoView({{block:'nearest',behavior:'smooth'}});")
@@ -1448,7 +1496,7 @@ mod tests {
             spreadsheet_warnings: Vec::new(),
             char_mode: false,
             word_wrap: false,
-            focused_change: 0,
+            focused_hunk: None,
             save_target: Some(SaveTargetSnapshot {
                 path: target,
                 state: SaveTargetState::Writable {
@@ -1567,7 +1615,7 @@ mod tests {
             spreadsheet_warnings: Vec::new(),
             char_mode: false,
             word_wrap: false,
-            focused_change: 0,
+            focused_hunk: None,
             save_target: None,
             launch_mode: CompareLaunchMode::Normal,
         }
@@ -1607,5 +1655,231 @@ mod tests {
                 None => panic!("exporting identical files must notify the user, not do nothing"),
             }
         });
+    }
+
+    // ── RFC-103 §1 (F245): one definition of "the focused change" ──────────
+
+    /// Three changes (A, B, C — `line3`/`line8`/`line13`), each its own
+    /// `Replace` hunk, separated by enough unchanged context that
+    /// `compute_diff` never merges them into one. `can_save: true`,
+    /// `save_target: None`: `apply_focused_hunk` only reads `can_save`.
+    fn tab_with_three_changes() -> CompareTab {
+        use crate::state::tab::{CompareLaunchMode, TabState};
+        use forskscope_compare::document::{LoadedDocument, TextDocument};
+        use forskscope_compare::encoding::{NewlineStyle, TextEncoding};
+        use forskscope_compare::file_kind::FileKind;
+        use forskscope_compare::{DiffOptions, compute_diff};
+        use forskscope_edit::MergeSession;
+        use forskscope_edit::compare_prep::SaveCapability;
+        use forskscope_ui_logic::{CompareTabId, LoadGeneration};
+
+        fn doc(content: &str) -> LoadedDocument {
+            LoadedDocument {
+                file_id: None,
+                fingerprint_at_load: None,
+                kind: FileKind::Text,
+                bytes_len: content.len() as u64,
+                text: Some(TextDocument {
+                    content: content.to_string(),
+                    encoding: TextEncoding {
+                        label: "UTF-8".into(),
+                    },
+                    newline_style: NewlineStyle::Lf,
+                    had_decode_errors: false,
+                    bom: BomPresence::Absent,
+                    raw_bytes: Vec::new(),
+                }),
+                warnings: Vec::new(),
+            }
+        }
+
+        let left = "line1\nline2\nA\nline4\nline5\nline6\nline7\nB\nline9\nline10\nline11\nline12\nC\nline14\n";
+        let right = "line1\nline2\nA2\nline4\nline5\nline6\nline7\nB2\nline9\nline10\nline11\nline12\nC2\nline14\n";
+        let diff = compute_diff(left, right, DiffOptions::default());
+        let merge = MergeSession::from_diff(&diff);
+
+        let mut tab = CompareTab {
+            id: CompareTabId::new(1).unwrap(),
+            load_generation: LoadGeneration::new(1).unwrap(),
+            title: "t".into(),
+            left_path: None,
+            right_path: None,
+            state: TabState::Ready,
+            left_doc: doc(left),
+            right_doc: doc(right),
+            diff,
+            merge,
+            diff_options: DiffOptions::default(),
+            can_save: true,
+            save_capability: SaveCapability::Saveable,
+            spreadsheet_warnings: Vec::new(),
+            char_mode: false,
+            word_wrap: false,
+            focused_hunk: None,
+            save_target: None,
+            launch_mode: CompareLaunchMode::Normal,
+        };
+        // Mirrors `first_change_id`'s own rule ("a new comparison focuses
+        // the first change") — this fixture builds the tab directly,
+        // bypassing the real open path that normally sets this.
+        tab.focused_hunk = crate::state::tab::first_change_id(&tab);
+        tab
+    }
+
+    /// F245 (RFC-103 §1): with three pending changes A, B, C, pressing
+    /// Enter three times must apply exactly A, then B, then C, in that
+    /// order — never skip one because the highlight (indexed into every
+    /// change) and `apply_focused_hunk` (indexed into *pending* changes
+    /// only) disagree once an earlier Enter has shrunk the pending list.
+    /// **Fails on today's code** (before RFC-103 §1's fix): applies A,
+    /// then C while B is still highlighted, then does nothing on the
+    /// third Enter — exactly RFC-103's own reproduction.
+    #[test]
+    fn enter_applies_each_change_exactly_once_in_order() {
+        crate::state::with_test_store(|store| {
+            let tab = tab_with_three_changes();
+            let change_ids: Vec<u64> = tab
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            assert_eq!(
+                change_ids.len(),
+                3,
+                "fixture must produce exactly three change hunks"
+            );
+            store.tabs.write().push(tab);
+
+            for (step, &expected_id) in change_ids.iter().enumerate() {
+                assert_eq!(
+                    store.tabs.read()[0].focused_hunk,
+                    Some(expected_id),
+                    "before Enter #{}, the highlighted change must be the \
+                     one about to be applied (change {} of 3 in document order)",
+                    step + 1,
+                    step + 1
+                );
+                apply_focused_hunk_inner(store, 0);
+                let tabs = store.tabs.read();
+                let hunk = tabs[0]
+                    .merge
+                    .hunks()
+                    .iter()
+                    .find(|h| h.hunk_id == expected_id)
+                    .unwrap();
+                assert_eq!(
+                    hunk.state,
+                    forskscope_edit::merge::HunkState::AppliedLeftToRight,
+                    "Enter #{} must apply the change that was highlighted \
+                     (change {} of 3 in document order), not a different one",
+                    step + 1,
+                    step + 1
+                );
+            }
+
+            assert_eq!(
+                store.tabs.read()[0].merge.pending_changes(),
+                0,
+                "all three changes must end up applied"
+            );
+        });
+    }
+
+    /// RFC-103 §1's own risk, named explicitly: a hunk id must survive
+    /// undo so Enter keeps working afterward. Undo does not move the
+    /// focus itself (only Next/Previous/Enter do) — so after applying A
+    /// (focus moves to B) and then undoing A (A becomes pending again,
+    /// focus is still B, untouched), Enter applies B, not A — exactly
+    /// what's highlighted, same as before any undo happened.
+    #[test]
+    fn enter_still_works_on_the_focused_change_after_an_undo() {
+        crate::state::with_test_store(|store| {
+            let tab = tab_with_three_changes();
+            let change_ids: Vec<u64> = tab
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            let (a, b, c) = (change_ids[0], change_ids[1], change_ids[2]);
+            store.tabs.write().push(tab);
+
+            apply_focused_hunk_inner(store, 0); // applies A, focus -> B
+            assert_eq!(store.tabs.read()[0].focused_hunk, Some(b));
+
+            {
+                let mut tabs = store.tabs.write();
+                let undone = tabs[0].merge.undo().expect("A was just applied");
+                assert_eq!(undone, a, "undo must name the hunk it reverted");
+            }
+            // Undo does not move the focus.
+            assert_eq!(store.tabs.read()[0].focused_hunk, Some(b));
+            assert_eq!(store.tabs.read()[0].merge.pending_changes(), 3);
+
+            apply_focused_hunk_inner(store, 0); // applies B, focus -> C
+            assert_eq!(store.tabs.read()[0].focused_hunk, Some(c));
+            let tabs = store.tabs.read();
+            let hunks = tabs[0].merge.hunks();
+            assert!(
+                hunks
+                    .iter()
+                    .find(|h| h.hunk_id == a)
+                    .unwrap()
+                    .is_pending_change(),
+                "A must be pending again after the undo"
+            );
+            assert!(
+                !hunks
+                    .iter()
+                    .find(|h| h.hunk_id == b)
+                    .unwrap()
+                    .is_pending_change(),
+                "B must be applied — Enter after the undo acted on what was \
+                 highlighted (B), not on the undone hunk (A)"
+            );
+        });
+    }
+
+    // ── `focus_after_move`: the pure decision, exhaustively ─────────────────
+
+    #[test]
+    fn focus_after_move_steps_forward_and_wraps_at_the_end() {
+        let ids = [1, 2, 3];
+        assert_eq!(focus_after_move(Some(1), &ids, 1), Some(2));
+        assert_eq!(focus_after_move(Some(2), &ids, 1), Some(3));
+        assert_eq!(focus_after_move(Some(3), &ids, 1), Some(1));
+    }
+
+    #[test]
+    fn focus_after_move_steps_backward_and_wraps_at_the_start() {
+        let ids = [1, 2, 3];
+        assert_eq!(focus_after_move(Some(2), &ids, -1), Some(1));
+        assert_eq!(focus_after_move(Some(1), &ids, -1), Some(3));
+    }
+
+    #[test]
+    fn focus_after_move_with_no_changes_is_none() {
+        assert_eq!(focus_after_move(Some(1), &[], 1), None);
+        assert_eq!(focus_after_move(None, &[], -1), None);
+    }
+
+    #[test]
+    fn focus_after_move_recovers_from_a_stale_or_missing_current() {
+        let ids = [10, 20, 30];
+        // A `current` not in the list (stale, or never set) steps from
+        // the start of the list rather than losing the move.
+        assert_eq!(focus_after_move(None, &ids, 1), Some(20));
+        assert_eq!(focus_after_move(Some(999), &ids, 1), Some(20));
+        assert_eq!(focus_after_move(None, &ids, -1), Some(30));
+    }
+
+    #[test]
+    fn focus_after_move_with_one_change_stays_on_it() {
+        let ids = [42];
+        assert_eq!(focus_after_move(Some(42), &ids, 1), Some(42));
+        assert_eq!(focus_after_move(Some(42), &ids, -1), Some(42));
     }
 }

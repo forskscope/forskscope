@@ -106,7 +106,7 @@ mod tests {
             spreadsheet_warnings: Vec::new(),
             char_mode: false,
             word_wrap: false,
-            focused_change: 0,
+            focused_hunk: None,
             save_target: None,
             launch_mode: CompareLaunchMode::Normal,
         }
