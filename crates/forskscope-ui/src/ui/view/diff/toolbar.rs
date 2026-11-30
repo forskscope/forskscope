@@ -54,8 +54,17 @@ pub fn Toolbar(index: usize, snap: TabSnapshot, lang: Lang) -> Element {
             span { class: "info", "{pos}" }
             span { class: "spacer" }
             if snap.can_save {
+                // RFC-103 §Risks, checked live (handoff 129): a native
+                // `disabled` Undo/Redo reports neither FOCUSABLE nor
+                // FOCUSED over AT-SPI at all (confirmed against this same
+                // live session's own Next/Previous, before their §2 fix) —
+                // the same focus-drop §2 moved Next/Previous off `disabled`
+                // for. `aria-disabled` keeps them reachable the same way;
+                // the click/Enter/Space no-op already comes from `undo`/
+                // `redo` themselves returning `Err` on an empty stack, so
+                // nothing else needs to change for the look or the no-op.
                 button {
-                    disabled: !snap.can_undo,
+                    aria_disabled: if snap.can_undo { "false" } else { "true" },
                     onclick: move |_| {
                         if let Some(tab) = store.tabs.write().get_mut(index) { let _ = tab.merge.undo(); }
                     },
@@ -65,7 +74,7 @@ pub fn Toolbar(index: usize, snap: TabSnapshot, lang: Lang) -> Element {
                 // RFC-097 stage 3 §4: beside Undo now, not under More — same
                 // enabled/disabled logic (`!snap.can_redo`), Ctrl+Y unchanged.
                 button {
-                    disabled: !snap.can_redo,
+                    aria_disabled: if snap.can_redo { "false" } else { "true" },
                     onclick: move |_| {
                         if let Some(tab) = store.tabs.write().get_mut(index) { let _ = tab.merge.redo(); }
                     },
