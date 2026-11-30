@@ -234,13 +234,37 @@ pub(crate) async fn read_change_rects(all_change_ids: &[HunkId]) -> Option<OnScr
     })
 }
 
-/// The store-mutating half of [`apply_focused_hunk`] — everything except
-/// the page scroll, which only makes sense with a live webview behind
-/// it (`document::eval` has none in a plain unit test's synthetic
-/// `with_test_store` root). Returns the hunk that should now receive
-/// the scroll, if any, so a test can assert on the decision without
-/// ever reaching `spawn`/`document::eval`.
-fn apply_focused_hunk_inner(store: &mut Store, index: usize) -> Option<HunkId> {
+/// What Enter just did, so the caller knows whether to scroll to a
+/// *newly*-focused change or merely bring the still-focused one into
+/// view — see [`apply_focused_hunk_inner`].
+enum EnterOutcome {
+    /// Applied the focused change and advanced focus to `HunkId` (the
+    /// next pending change, or the one just applied if there wasn't
+    /// one — RFC-103 §2, unchanged by §4).
+    Applied(HunkId),
+    /// RFC-103 §4: the focused change is pending but off screen —
+    /// nothing was applied; `HunkId` (the unchanged focus) should be
+    /// scrolled into view so the *next* Enter can apply it.
+    BroughtIntoView(HunkId),
+}
+
+/// The store-mutating half of [`apply_focused_hunk`] — everything
+/// except the page scroll, which only makes sense with a live webview
+/// behind it (`document::eval` has none in a plain unit test's
+/// synthetic `with_test_store` root). `None` means Enter does nothing
+/// at all: no tab, read-only, nothing focused, or the focused change
+/// isn't pending (already applied) — RFC-103 §4: "already applied,
+/// Enter does nothing" takes priority over the on-screen check, since
+/// there's nothing worth bringing into view.
+///
+/// `geometry` empty (not read yet) applies unconditionally once
+/// pending, exactly as §1/§2 did before §4 existed — the same
+/// graceful-degradation shape as [`focus_after_move_on_screen`].
+fn apply_focused_hunk_inner(
+    store: &mut Store,
+    index: usize,
+    geometry: &OnScreenGeometry,
+) -> Option<EnterOutcome> {
     let mut tabs = store.tabs.write();
     let tab = tabs.get_mut(index)?;
     if !tab.can_save {
@@ -254,6 +278,17 @@ fn apply_focused_hunk_inner(store: &mut Store, index: usize) -> Option<HunkId> {
         .any(|h| h.hunk_id == id && h.is_pending_change());
     if !is_pending {
         return None;
+    }
+    let on_screen = geometry.rects.is_empty()
+        || geometry
+            .rects
+            .iter()
+            .find(|r| r.hunk_id == id)
+            .is_some_and(|r| is_on_screen(r, geometry));
+    if !on_screen {
+        // RFC-103 §4: out of view — scroll it into view, apply nothing;
+        // the next Enter (by then on screen) applies it.
+        return Some(EnterOutcome::BroughtIntoView(id));
     }
     tab.merge.apply_left_to_right(id).ok()?;
     // Advance to the next pending change so the user can keep pressing
@@ -270,14 +305,52 @@ fn apply_focused_hunk_inner(store: &mut Store, index: usize) -> Option<HunkId> {
         .collect();
     let next = focus_after_move(Some(id), &all_ids, 1).unwrap_or(id);
     tab.focused_hunk = Some(next);
-    Some(next)
+    Some(EnterOutcome::Applied(next))
 }
 
-/// Apply the focused changed hunk and auto-advance to the next one.
+/// Apply the focused changed hunk and auto-advance to the next one —
+/// RFC-103 §4: reads this tab's current on-screen geometry fresh
+/// first (same "and when a press needs it" as [`move_focus`]), so an
+/// Enter on a change that's scrolled out of view brings it into sight
+/// instead of applying it blind.
 pub fn apply_focused_hunk(store: &mut Store, index: usize) {
-    if let Some(hunk_id) = apply_focused_hunk_inner(store, index) {
-        scroll_to_hunk(hunk_id);
-    }
+    let mut store = *store;
+    spawn(async move {
+        let all_ids: Vec<HunkId> = {
+            let tabs = store.tabs.read();
+            let Some(tab) = tabs.get(index) else {
+                return;
+            };
+            if !tab.can_save {
+                return;
+            }
+            let Some(id) = tab.focused_hunk else {
+                return;
+            };
+            let is_pending = tab
+                .merge
+                .hunks()
+                .iter()
+                .any(|h| h.hunk_id == id && h.is_pending_change());
+            if !is_pending {
+                return;
+            }
+            tab.merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect()
+        };
+        let geometry = read_change_rects(&all_ids).await.unwrap_or_default();
+        store.on_screen_changes.set(geometry.clone());
+        match apply_focused_hunk_inner(&mut store, index, &geometry) {
+            Some(EnterOutcome::Applied(hunk_id) | EnterOutcome::BroughtIntoView(hunk_id)) => {
+                scroll_to_hunk(hunk_id);
+            }
+            None => {}
+        }
+    });
 }
 
 /// The store-mutating decision behind both *Next change* and *Previous
@@ -1983,7 +2056,7 @@ mod tests {
                     step + 1,
                     step + 1
                 );
-                apply_focused_hunk_inner(store, 0);
+                apply_focused_hunk_inner(store, 0, &OnScreenGeometry::default());
                 let tabs = store.tabs.read();
                 let hunk = tabs[0]
                     .merge
@@ -2029,7 +2102,7 @@ mod tests {
             let (a, b, c) = (change_ids[0], change_ids[1], change_ids[2]);
             store.tabs.write().push(tab);
 
-            apply_focused_hunk_inner(store, 0); // applies A, focus -> B
+            apply_focused_hunk_inner(store, 0, &OnScreenGeometry::default()); // applies A, focus -> B
             assert_eq!(store.tabs.read()[0].focused_hunk, Some(b));
 
             {
@@ -2041,7 +2114,7 @@ mod tests {
             assert_eq!(store.tabs.read()[0].focused_hunk, Some(b));
             assert_eq!(store.tabs.read()[0].merge.pending_changes(), 3);
 
-            apply_focused_hunk_inner(store, 0); // applies B, focus -> C
+            apply_focused_hunk_inner(store, 0, &OnScreenGeometry::default()); // applies B, focus -> C
             assert_eq!(store.tabs.read()[0].focused_hunk, Some(c));
             let tabs = store.tabs.read();
             let hunks = tabs[0].merge.hunks();
@@ -2127,15 +2200,145 @@ mod tests {
             let c = change_ids[2];
             store.tabs.write().push(tab);
 
-            apply_focused_hunk_inner(store, 0); // A
-            apply_focused_hunk_inner(store, 0); // B
+            apply_focused_hunk_inner(store, 0, &OnScreenGeometry::default()); // A
+            apply_focused_hunk_inner(store, 0, &OnScreenGeometry::default()); // B
             assert_eq!(store.tabs.read()[0].focused_hunk, Some(c));
-            apply_focused_hunk_inner(store, 0); // C — the last one
+            apply_focused_hunk_inner(store, 0, &OnScreenGeometry::default()); // C — the last one
             assert_eq!(
                 store.tabs.read()[0].focused_hunk,
                 Some(c),
                 "with nothing left to advance to, focus must stay on the \
                  just-applied change, not become unfocused"
+            );
+        });
+    }
+
+    /// RFC-103 §4: the focused change is pending but has scrolled out
+    /// of view — Enter must scroll it into view and apply nothing,
+    /// leaving it pending and focus unchanged. Falsified below by
+    /// dropping the on-screen gate.
+    #[test]
+    fn enter_off_screen_brings_it_into_view_and_applies_nothing() {
+        crate::state::with_test_store(|store| {
+            let tab = tab_with_three_changes();
+            let change_ids: Vec<u64> = tab
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            let a = change_ids[0];
+            store.tabs.write().push(tab);
+
+            // A, the focused change, is off screen; nothing else is on
+            // screen either (the geometry simply doesn't place A in view).
+            let geometry = OnScreenGeometry {
+                viewport_top: 1000.0,
+                viewport_bottom: 1010.0,
+                rects: vec![rect(a, 0.0, 10.0)],
+            };
+            let outcome = apply_focused_hunk_inner(store, 0, &geometry);
+            assert!(
+                matches!(outcome, Some(EnterOutcome::BroughtIntoView(id)) if id == a),
+                "off screen and pending must bring A into view, not apply it"
+            );
+            assert_eq!(
+                store.tabs.read()[0].focused_hunk,
+                Some(a),
+                "focus must stay on A — Enter didn't act on it yet"
+            );
+            assert!(
+                store.tabs.read()[0]
+                    .merge
+                    .hunks()
+                    .iter()
+                    .find(|h| h.hunk_id == a)
+                    .unwrap()
+                    .is_pending_change(),
+                "A must still be pending — Enter applied nothing"
+            );
+        });
+    }
+
+    /// The companion case: once A is actually on screen, the very next
+    /// Enter applies it — matching the handoff's own "next Enter
+    /// applies it."
+    #[test]
+    fn enter_applies_once_the_focused_change_is_on_screen() {
+        crate::state::with_test_store(|store| {
+            let tab = tab_with_three_changes();
+            let change_ids: Vec<u64> = tab
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            let (a, b) = (change_ids[0], change_ids[1]);
+            store.tabs.write().push(tab);
+
+            let geometry = OnScreenGeometry {
+                viewport_top: 0.0,
+                viewport_bottom: 10.0,
+                rects: vec![rect(a, 0.0, 10.0)],
+            };
+            let outcome = apply_focused_hunk_inner(store, 0, &geometry);
+            assert!(
+                matches!(outcome, Some(EnterOutcome::Applied(id)) if id == b),
+                "A is on screen and pending; Enter must apply it and \
+                 advance focus to B"
+            );
+            assert!(
+                !store.tabs.read()[0]
+                    .merge
+                    .hunks()
+                    .iter()
+                    .find(|h| h.hunk_id == a)
+                    .unwrap()
+                    .is_pending_change(),
+                "A must now be applied"
+            );
+        });
+    }
+
+    /// RFC-103 §4's own stated priority: an already-applied change is
+    /// left alone by Enter even if it's off screen — there's nothing
+    /// to bring into view for, and nothing to apply.
+    #[test]
+    fn enter_does_nothing_for_an_already_applied_change_even_off_screen() {
+        crate::state::with_test_store(|store| {
+            let tab = tab_with_three_changes();
+            let change_ids: Vec<u64> = tab
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            let a = change_ids[0];
+            store.tabs.write().push(tab);
+
+            // Apply A first (on screen), then focus it again and try
+            // Enter while it's off screen.
+            let on_screen = OnScreenGeometry {
+                viewport_top: 0.0,
+                viewport_bottom: 10.0,
+                rects: vec![rect(a, 0.0, 10.0)],
+            };
+            apply_focused_hunk_inner(store, 0, &on_screen);
+            store.tabs.write()[0].focused_hunk = Some(a);
+
+            let off_screen = OnScreenGeometry {
+                viewport_top: 1000.0,
+                viewport_bottom: 1010.0,
+                rects: vec![rect(a, 0.0, 10.0)],
+            };
+            let outcome = apply_focused_hunk_inner(store, 0, &off_screen);
+            assert!(
+                outcome.is_none(),
+                "A is already applied; Enter must do nothing, not scroll \
+                 to it as if it were still pending"
             );
         });
     }
