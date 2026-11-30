@@ -583,6 +583,16 @@ mod tests {
         );
     }
 
+    /// RFC-103 §2 (stop at the ends): this function has no notion of
+    /// "the first change"/"the last change" at all — it only decides
+    /// *which* action a key means, from key/modal state alone, same as
+    /// every other shortcut here. F7/F8 decode to `MoveFocus(-1)`/
+    /// `MoveFocus(1)` unconditionally; whether moving by that delta
+    /// does anything is `diff_actions::move_focus`'s own decision
+    /// (`focus_after_move`, which returns `None` at an end) — so F7 at
+    /// the first change and F8 at the last still decode exactly the
+    /// same way here, and still do nothing once dispatched, with no
+    /// special case needed in this function for either end.
     #[test]
     fn f7_and_f8_move_focus() {
         assert_eq!(

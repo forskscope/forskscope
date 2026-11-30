@@ -410,6 +410,12 @@ pub struct TabSnapshot {
     /// focused (no changes at all).
     pub focused_change: usize,
     pub changes: usize,
+    /// RFC-103 §2: whether pressing *Previous change*/*Next change*
+    /// (F7/F8) would do anything from here — the toolbar's own
+    /// `aria-disabled` state, and nothing else, so availability and
+    /// action can never disagree (`diff_actions::can_move_focus`).
+    pub previous_available: bool,
+    pub next_available: bool,
     pub ignore_whitespace: bool,
     pub ignore_case: bool,
     pub context_lines: usize,
@@ -602,6 +608,16 @@ impl TabSnapshot {
                 .and_then(|id| ids.iter().position(|&x| x == id))
                 .unwrap_or(0),
             changes: ids.len(),
+            previous_available: crate::ui::view::diff_actions::can_move_focus(
+                tab.focused_hunk,
+                &ids,
+                -1,
+            ),
+            next_available: crate::ui::view::diff_actions::can_move_focus(
+                tab.focused_hunk,
+                &ids,
+                1,
+            ),
             ignore_whitespace: tab.diff_options.ignore_whitespace,
             ignore_case: tab.diff_options.ignore_case,
             algorithm: tab.diff_options.algorithm,

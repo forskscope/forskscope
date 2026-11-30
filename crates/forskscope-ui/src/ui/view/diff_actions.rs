@@ -25,10 +25,19 @@ use crate::state::{Modal, Store};
 
 // ─── Public action functions ──────────────────────────────────────────────────
 
-/// RFC-103 §1 (F245): given the id currently focused (if any) and the
-/// full, ordered list of every change hunk's own id — the same list the
-/// highlight and the `n / m` counter both read, *not* only the pending
-/// ones — which id should become focused after stepping by `delta`.
+/// RFC-103 §1 (F245) and §2 (stop at the ends): given the id currently
+/// focused (if any) and the full, ordered list of every change hunk's
+/// own id — the same list the highlight and the `n / m` counter both
+/// read, *not* only the pending ones — which id should become focused
+/// after stepping by `delta`. `None` means nothing happens at all:
+/// there are no changes, there is only one (§2: "one change only: both
+/// unavailable"), or `delta` would step past the first or last one
+/// (§2: no wrap — stopping, not cycling around).
+///
+/// **This is also the availability rule** ([`can_move_focus`] is just
+/// `.is_some()` of this), per RFC-103 §2's own "the rule for whether a
+/// button is available is the rule for what pressing it would do" — a
+/// single function instead of two that could silently drift apart.
 ///
 /// Pure: no `Store`, no page access, so F245's own regression (the
 /// highlight indexing into every change while `apply_focused_hunk`
@@ -46,14 +55,29 @@ pub(crate) fn focus_after_move(
     all_change_ids: &[HunkId],
     delta: i32,
 ) -> Option<HunkId> {
-    if all_change_ids.is_empty() {
+    if all_change_ids.len() < 2 {
         return None;
     }
     let idx = current
         .and_then(|id| all_change_ids.iter().position(|&x| x == id))
         .unwrap_or(0) as i32;
-    let next = (idx + delta).rem_euclid(all_change_ids.len() as i32) as usize;
-    Some(all_change_ids[next])
+    let next = idx + delta;
+    if next < 0 || next >= all_change_ids.len() as i32 {
+        return None;
+    }
+    Some(all_change_ids[next as usize])
+}
+
+/// RFC-103 §2: whether *Next change*/*Previous change* (F7/F8) would do
+/// anything from `current` — see [`focus_after_move`]'s own doc for why
+/// this is that same function, not a second rule that could disagree
+/// with it.
+pub(crate) fn can_move_focus(
+    current: Option<HunkId>,
+    all_change_ids: &[HunkId],
+    delta: i32,
+) -> bool {
+    focus_after_move(current, all_change_ids, delta).is_some()
 }
 
 /// The store-mutating half of [`apply_focused_hunk`] — everything except
@@ -78,7 +102,11 @@ fn apply_focused_hunk_inner(store: &mut Store, index: usize) -> Option<HunkId> {
         return None;
     }
     tab.merge.apply_left_to_right(id).ok()?;
-    // Advance to the next pending change so the user can keep pressing Enter.
+    // Advance to the next pending change so the user can keep pressing
+    // Enter. RFC-103 §2: no wrap, so applying the last change in the
+    // list has nowhere to advance to — focus stays on what was just
+    // applied rather than being lost (`focus_after_move` alone would
+    // return `None` there).
     let all_ids: Vec<HunkId> = tab
         .merge
         .hunks()
@@ -86,9 +114,9 @@ fn apply_focused_hunk_inner(store: &mut Store, index: usize) -> Option<HunkId> {
         .filter(|h| h.kind.is_change())
         .map(|h| h.hunk_id)
         .collect();
-    let next = focus_after_move(Some(id), &all_ids, 1);
-    tab.focused_hunk = next;
-    next
+    let next = focus_after_move(Some(id), &all_ids, 1).unwrap_or(id);
+    tab.focused_hunk = Some(next);
+    Some(next)
 }
 
 /// Apply the focused changed hunk and auto-advance to the next one.
@@ -108,9 +136,12 @@ fn move_focus_inner(store: &mut Store, index: usize, delta: i32) -> Option<HunkI
         .filter(|h| h.kind.is_change())
         .map(|h| h.hunk_id)
         .collect();
-    let next = focus_after_move(tab.focused_hunk, &all_ids, delta);
-    tab.focused_hunk = next;
-    next
+    // RFC-103 §2: `None` here means "at an end, do nothing" — `?`, not an
+    // unconditional assignment, so the focus is never cleared when
+    // there is genuinely nowhere to move to.
+    let next = focus_after_move(tab.focused_hunk, &all_ids, delta)?;
+    tab.focused_hunk = Some(next);
+    Some(next)
 }
 
 pub fn move_focus(store: &mut Store, index: usize, delta: i32) {
@@ -1843,21 +1874,108 @@ mod tests {
         });
     }
 
-    // ── `focus_after_move`: the pure decision, exhaustively ─────────────────
+    /// RFC-103 §2, through the real `Store`-mutating path (not just
+    /// `focus_after_move` directly): pressing Next repeatedly stops at
+    /// the last change rather than cycling back to the first, and the
+    /// toolbar's own availability would already have said so
+    /// (`can_move_focus`).
+    #[test]
+    fn move_focus_stops_at_the_last_change_through_the_real_store() {
+        crate::state::with_test_store(|store| {
+            let tab = tab_with_three_changes();
+            let change_ids: Vec<u64> = tab
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            let (a, b, c) = (change_ids[0], change_ids[1], change_ids[2]);
+            store.tabs.write().push(tab);
+
+            assert_eq!(move_focus_inner(store, 0, 1), Some(b));
+            assert_eq!(move_focus_inner(store, 0, 1), Some(c));
+            assert!(
+                !can_move_focus(Some(c), &change_ids, 1),
+                "Next must already report unavailable once C, the last change, is focused"
+            );
+            assert_eq!(
+                move_focus_inner(store, 0, 1),
+                None,
+                "Next at the last change must do nothing"
+            );
+            assert_eq!(
+                store.tabs.read()[0].focused_hunk,
+                Some(c),
+                "the focus must stay on C — a no-op Next must never clear or move it"
+            );
+            let _ = a; // named for readability; only b/c are asserted on above
+        });
+    }
+
+    /// RFC-103 §2's own interaction with Enter: applying the last
+    /// pending change has nowhere to advance the focus to, so it must
+    /// stay on what was just applied rather than becoming unfocused.
+    #[test]
+    fn applying_the_last_pending_change_keeps_focus_on_it() {
+        crate::state::with_test_store(|store| {
+            let tab = tab_with_three_changes();
+            let change_ids: Vec<u64> = tab
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            let c = change_ids[2];
+            store.tabs.write().push(tab);
+
+            apply_focused_hunk_inner(store, 0); // A
+            apply_focused_hunk_inner(store, 0); // B
+            assert_eq!(store.tabs.read()[0].focused_hunk, Some(c));
+            apply_focused_hunk_inner(store, 0); // C — the last one
+            assert_eq!(
+                store.tabs.read()[0].focused_hunk,
+                Some(c),
+                "with nothing left to advance to, focus must stay on the \
+                 just-applied change, not become unfocused"
+            );
+        });
+    }
+
+    // ── `focus_after_move`/`can_move_focus`: the pure decision, exhaustively
+    //    (RFC-103 §1 and §2) ─────────────────────────────────────────────────
 
     #[test]
-    fn focus_after_move_steps_forward_and_wraps_at_the_end() {
+    fn focus_after_move_steps_forward_in_the_middle() {
         let ids = [1, 2, 3];
         assert_eq!(focus_after_move(Some(1), &ids, 1), Some(2));
         assert_eq!(focus_after_move(Some(2), &ids, 1), Some(3));
-        assert_eq!(focus_after_move(Some(3), &ids, 1), Some(1));
     }
 
     #[test]
-    fn focus_after_move_steps_backward_and_wraps_at_the_start() {
+    fn focus_after_move_steps_backward_in_the_middle() {
         let ids = [1, 2, 3];
         assert_eq!(focus_after_move(Some(2), &ids, -1), Some(1));
-        assert_eq!(focus_after_move(Some(1), &ids, -1), Some(3));
+        assert_eq!(focus_after_move(Some(3), &ids, -1), Some(2));
+    }
+
+    /// RFC-103 §2: stop at the ends — no wrap. Falsify by reverting the
+    /// `next < 0 || next >= len` guard to a `rem_euclid` wrap (F245's own
+    /// shape): this becomes `Some(1)`/`Some(3)` instead of `None`.
+    #[test]
+    fn focus_after_move_stops_at_both_ends_rather_than_wrapping() {
+        let ids = [1, 2, 3];
+        assert_eq!(
+            focus_after_move(Some(3), &ids, 1),
+            None,
+            "Next at the last change must do nothing, not wrap to the first"
+        );
+        assert_eq!(
+            focus_after_move(Some(1), &ids, -1),
+            None,
+            "Previous at the first change must do nothing, not wrap to the last"
+        );
     }
 
     #[test]
@@ -1866,20 +1984,38 @@ mod tests {
         assert_eq!(focus_after_move(None, &[], -1), None);
     }
 
+    /// RFC-103 §2: "one change only: both unavailable" — there is
+    /// nowhere else to move to, in either direction.
     #[test]
-    fn focus_after_move_recovers_from_a_stale_or_missing_current() {
-        let ids = [10, 20, 30];
-        // A `current` not in the list (stale, or never set) steps from
-        // the start of the list rather than losing the move.
-        assert_eq!(focus_after_move(None, &ids, 1), Some(20));
-        assert_eq!(focus_after_move(Some(999), &ids, 1), Some(20));
-        assert_eq!(focus_after_move(None, &ids, -1), Some(30));
+    fn focus_after_move_with_one_change_is_none_either_direction() {
+        let ids = [42];
+        assert_eq!(focus_after_move(Some(42), &ids, 1), None);
+        assert_eq!(focus_after_move(Some(42), &ids, -1), None);
     }
 
     #[test]
-    fn focus_after_move_with_one_change_stays_on_it() {
-        let ids = [42];
-        assert_eq!(focus_after_move(Some(42), &ids, 1), Some(42));
-        assert_eq!(focus_after_move(Some(42), &ids, -1), Some(42));
+    fn focus_after_move_recovers_from_a_stale_or_missing_current() {
+        let ids = [10, 20, 30];
+        // A `current` not in the list (stale, or never set) is treated
+        // as if it were the first change — moving forward steps to the
+        // second; moving backward is the same as Previous at the first
+        // change (RFC-103 §2: unavailable, not a wrap to the last).
+        assert_eq!(focus_after_move(None, &ids, 1), Some(20));
+        assert_eq!(focus_after_move(Some(999), &ids, 1), Some(20));
+        assert_eq!(focus_after_move(None, &ids, -1), None);
+    }
+
+    /// RFC-103 §2: "the rule for whether a button is available is the
+    /// rule for what pressing it would do" — `can_move_focus` is just
+    /// `focus_after_move(..).is_some()`, so this is really exercising
+    /// the same decision through its other name.
+    #[test]
+    fn can_move_focus_agrees_with_focus_after_move_at_every_boundary() {
+        let ids = [1, 2, 3];
+        assert!(can_move_focus(Some(1), &ids, 1)); // middle, forward: available
+        assert!(!can_move_focus(Some(3), &ids, 1)); // at the end: unavailable
+        assert!(!can_move_focus(Some(1), &ids, -1)); // at the start: unavailable
+        assert!(!can_move_focus(Some(1), &[1], 1)); // one change: unavailable
+        assert!(!can_move_focus(None, &[], 1)); // no changes: unavailable
     }
 }

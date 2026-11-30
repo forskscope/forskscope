@@ -467,6 +467,13 @@ const OPACITY_ALLOWLIST: &[Allowed] = &[
         selector: ".search-nav:disabled",
         reason: "disabled",
     },
+    Allowed {
+        selector: "button[aria-disabled=\"true\"]",
+        reason: "disabled: RFC-103 §2 - *Previous change*/*Next change* at the ends of the \
+                 change list. Uses aria-disabled, not disabled, so the button stays \
+                 focusable (a disabled button would drop focus to the page) - same \
+                 exemption as button:disabled above, same reason",
+    },
 ];
 
 const FONT_SIZE_ALLOWLIST: &[Allowed] = &[
