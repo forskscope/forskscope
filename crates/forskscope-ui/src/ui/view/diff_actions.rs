@@ -34,10 +34,12 @@ use crate::state::{Modal, Store};
 /// unavailable"), or `delta` would step past the first or last one
 /// (§2: no wrap — stopping, not cycling around).
 ///
-/// **This is also the availability rule** ([`can_move_focus`] is just
-/// `.is_some()` of this), per RFC-103 §2's own "the rule for whether a
-/// button is available is the rule for what pressing it would do" — a
-/// single function instead of two that could silently drift apart.
+/// **This is also the availability rule** ([`can_move_focus_on_screen`]
+/// is just `.is_some()` of [`focus_after_move_on_screen`], which itself
+/// calls back into this function), per RFC-103 §2's own "the rule for
+/// whether a button is available is the rule for what pressing it
+/// would do" — a single function instead of two that could silently
+/// drift apart.
 ///
 /// Pure: no `Store`, no page access, so F245's own regression (the
 /// highlight indexing into every change while `apply_focused_hunk`
@@ -68,16 +70,168 @@ pub(crate) fn focus_after_move(
     Some(all_change_ids[next as usize])
 }
 
-/// RFC-103 §2: whether *Next change*/*Previous change* (F7/F8) would do
-/// anything from `current` — see [`focus_after_move`]'s own doc for why
-/// this is that same function, not a second rule that could disagree
-/// with it.
-pub(crate) fn can_move_focus(
+// ── RFC-103 §3: start from what's on screen ─────────────────────────────
+
+/// One change's own position, relative to the diff's own scrollable
+/// viewport — `top`/`bottom`, [`DomRect`](https://developer.mozilla.org/en-US/docs/Web/API/DOMRect)-shaped,
+/// in the same coordinate space `getBoundingClientRect` already gives
+/// both a hunk's own element and the `.diff-scroll` container's, so
+/// neither side needs to account for scroll offset by hand.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChangeRect {
+    pub hunk_id: HunkId,
+    pub top: f64,
+    pub bottom: f64,
+}
+
+/// A snapshot of every change's own position, read from the page at
+/// some point — `rects` empty means "not read yet" (or there are no
+/// changes), in which case [`focus_after_move_on_screen`] degrades to
+/// plain [`focus_after_move`] rather than acting on stale emptiness as
+/// if nothing were ever on screen.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OnScreenGeometry {
+    pub viewport_top: f64,
+    pub viewport_bottom: f64,
+    pub rects: Vec<ChangeRect>,
+}
+
+/// RFC-103 §3: "a change is on screen when any part of it is inside
+/// the diff's visible area."
+fn is_on_screen(rect: &ChangeRect, geometry: &OnScreenGeometry) -> bool {
+    rect.bottom > geometry.viewport_top && rect.top < geometry.viewport_bottom
+}
+
+/// RFC-103 §3, layered onto §1/§2's [`focus_after_move`]: if the
+/// currently focused change is on screen, step from it exactly as
+/// before (§3 changes nothing there). If it isn't — scrolled away, or
+/// nothing focused yet — Next starts from the first change that
+/// starts at or below the top of the visible area, and Previous from
+/// the last one that starts at or above the bottom, so a change
+/// already on screen is never skipped. `geometry.rects` empty (not
+/// read yet, or no changes) falls back to plain `focus_after_move`,
+/// same as "no changes" already does there.
+///
+/// **This is also §3's own availability rule**
+/// ([`can_move_focus_on_screen`] is just `.is_some()` of this), for the
+/// same reason §2's [`can_move_focus`] is — see `focus_after_move`'s
+/// own doc.
+///
+/// Pure: `geometry` is read from the page once, by the caller — see
+/// [`read_change_rects`] for the one place that needs a live webview.
+pub(crate) fn focus_after_move_on_screen(
     current: Option<HunkId>,
     all_change_ids: &[HunkId],
+    geometry: &OnScreenGeometry,
+    delta: i32,
+) -> Option<HunkId> {
+    if geometry.rects.is_empty() {
+        return focus_after_move(current, all_change_ids, delta);
+    }
+    let current_on_screen = current
+        .and_then(|id| geometry.rects.iter().find(|r| r.hunk_id == id))
+        .is_some_and(|r| is_on_screen(r, geometry));
+    if current_on_screen {
+        return focus_after_move(current, all_change_ids, delta);
+    }
+    let from_view = if delta > 0 {
+        geometry
+            .rects
+            .iter()
+            .find(|r| r.top >= geometry.viewport_top)
+            .map(|r| r.hunk_id)
+    } else {
+        geometry
+            .rects
+            .iter()
+            .rev()
+            .find(|r| r.top <= geometry.viewport_bottom)
+            .map(|r| r.hunk_id)
+    };
+    from_view.or_else(|| focus_after_move(current, all_change_ids, delta))
+}
+
+/// RFC-103 §3: whether *Next change*/*Previous change* would do
+/// anything from `current`, accounting for what's on screen — see
+/// [`focus_after_move_on_screen`]'s own doc.
+pub(crate) fn can_move_focus_on_screen(
+    current: Option<HunkId>,
+    all_change_ids: &[HunkId],
+    geometry: &OnScreenGeometry,
     delta: i32,
 ) -> bool {
-    focus_after_move(current, all_change_ids, delta).is_some()
+    focus_after_move_on_screen(current, all_change_ids, geometry, delta).is_some()
+}
+
+#[derive(serde::Deserialize)]
+struct RawChangeRect {
+    id: HunkId,
+    top: f64,
+    bottom: f64,
+}
+
+#[derive(serde::Deserialize)]
+struct RawOnScreenGeometry {
+    viewport_top: f64,
+    viewport_bottom: f64,
+    rects: Vec<RawChangeRect>,
+}
+
+/// RFC-103 §3's own Risk, named directly: the only part of "start from
+/// what's on screen" that needs a live page — [`focus_after_move_on_screen`]
+/// itself is pure. Reads each change's own position through its
+/// existing `h-{hunk_id}` element (the same one [`scroll_to_hunk`]
+/// already scrolls to), relative to the `.diff-scroll` container that
+/// owns this diff's own vertical scrolling — found via the first
+/// matched change's own ancestor, since `.diff-scroll` carries no
+/// per-tab id (only one diff tab is ever mounted at a time,
+/// `app.rs`'s own `(Some(index), None) => DiffWorkspace { index }`).
+///
+/// `None` if no hunk element was found at all (no changes, or the page
+/// not yet mounted) — callers treat that the same as an empty
+/// [`OnScreenGeometry`].
+pub(crate) async fn read_change_rects(all_change_ids: &[HunkId]) -> Option<OnScreenGeometry> {
+    if all_change_ids.is_empty() {
+        return None;
+    }
+    let ids_js = all_change_ids
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let js = format!(
+        "const ids = [{ids_js}]; \
+         const rects = []; \
+         let container = null; \
+         for (const id of ids) {{ \
+           const el = document.getElementById('h-' + id); \
+           if (!el) continue; \
+           if (!container) container = el.closest('.diff-scroll'); \
+           const r = el.getBoundingClientRect(); \
+           rects.push({{id, top: r.top, bottom: r.bottom}}); \
+         }} \
+         if (!container) {{ dioxus.send(JSON.stringify(null)); }} \
+         else {{ \
+           const cr = container.getBoundingClientRect(); \
+           dioxus.send(JSON.stringify({{viewport_top: cr.top, viewport_bottom: cr.bottom, rects}})); \
+         }}"
+    );
+    let mut eval = dioxus::document::eval(&js);
+    let raw = eval.recv::<String>().await.ok()?;
+    let parsed: Option<RawOnScreenGeometry> = serde_json::from_str(&raw).ok()?;
+    parsed.map(|g| OnScreenGeometry {
+        viewport_top: g.viewport_top,
+        viewport_bottom: g.viewport_bottom,
+        rects: g
+            .rects
+            .into_iter()
+            .map(|r| ChangeRect {
+                hunk_id: r.id,
+                top: r.top,
+                bottom: r.bottom,
+            })
+            .collect(),
+    })
 }
 
 /// The store-mutating half of [`apply_focused_hunk`] — everything except
@@ -126,7 +280,19 @@ pub fn apply_focused_hunk(store: &mut Store, index: usize) {
     }
 }
 
-fn move_focus_inner(store: &mut Store, index: usize, delta: i32) -> Option<HunkId> {
+/// The store-mutating decision behind both *Next change* and *Previous
+/// change* — geometry-aware (RFC-103 §3): `geometry` empty (no changes,
+/// or not read yet) falls back to plain id-stepping exactly as before
+/// §3 existed, via [`focus_after_move_on_screen`]'s own fallback, so
+/// this one function covers §1/§2's original tests (pass
+/// `&OnScreenGeometry::default()`) and §3's on-screen-aware ones alike
+/// — never two separately-maintained rules.
+fn move_focus_inner(
+    store: &mut Store,
+    index: usize,
+    geometry: &OnScreenGeometry,
+    delta: i32,
+) -> Option<HunkId> {
     let mut tabs = store.tabs.write();
     let tab = tabs.get_mut(index)?;
     let all_ids: Vec<HunkId> = tab
@@ -139,15 +305,40 @@ fn move_focus_inner(store: &mut Store, index: usize, delta: i32) -> Option<HunkI
     // RFC-103 §2: `None` here means "at an end, do nothing" — `?`, not an
     // unconditional assignment, so the focus is never cleared when
     // there is genuinely nowhere to move to.
-    let next = focus_after_move(tab.focused_hunk, &all_ids, delta)?;
+    let next = focus_after_move_on_screen(tab.focused_hunk, &all_ids, geometry, delta)?;
     tab.focused_hunk = Some(next);
     Some(next)
 }
 
+/// *Next change*/*Previous change* (F7/F8, and the toolbar buttons):
+/// reads this tab's current on-screen geometry fresh — RFC-103 §3's own
+/// "and when a press needs it", not just the ~100ms-debounced
+/// background reading `DiffWorkspace`'s own scroll listener keeps for
+/// the toolbar's displayed availability — then applies
+/// [`move_focus_inner`]'s decision. Async only because the geometry
+/// read needs a live webview; the decision itself stays in that one
+/// synchronous, testable function.
 pub fn move_focus(store: &mut Store, index: usize, delta: i32) {
-    if let Some(hunk_id) = move_focus_inner(store, index, delta) {
-        scroll_to_hunk(hunk_id);
-    }
+    let mut store = *store;
+    spawn(async move {
+        let all_ids: Vec<HunkId> = {
+            let tabs = store.tabs.read();
+            let Some(tab) = tabs.get(index) else {
+                return;
+            };
+            tab.merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect()
+        };
+        let geometry = read_change_rects(&all_ids).await.unwrap_or_default();
+        store.on_screen_changes.set(geometry.clone());
+        if let Some(hunk_id) = move_focus_inner(&mut store, index, &geometry, delta) {
+            scroll_to_hunk(hunk_id);
+        }
+    });
 }
 
 fn scroll_to_hunk(hunk_id: HunkId) {
@@ -1893,14 +2084,20 @@ mod tests {
             let (a, b, c) = (change_ids[0], change_ids[1], change_ids[2]);
             store.tabs.write().push(tab);
 
-            assert_eq!(move_focus_inner(store, 0, 1), Some(b));
-            assert_eq!(move_focus_inner(store, 0, 1), Some(c));
+            assert_eq!(
+                move_focus_inner(store, 0, &OnScreenGeometry::default(), 1),
+                Some(b)
+            );
+            assert_eq!(
+                move_focus_inner(store, 0, &OnScreenGeometry::default(), 1),
+                Some(c)
+            );
             assert!(
-                !can_move_focus(Some(c), &change_ids, 1),
+                !can_move_focus_on_screen(Some(c), &change_ids, &OnScreenGeometry::default(), 1),
                 "Next must already report unavailable once C, the last change, is focused"
             );
             assert_eq!(
-                move_focus_inner(store, 0, 1),
+                move_focus_inner(store, 0, &OnScreenGeometry::default(), 1),
                 None,
                 "Next at the last change must do nothing"
             );
@@ -2006,16 +2203,134 @@ mod tests {
     }
 
     /// RFC-103 §2: "the rule for whether a button is available is the
-    /// rule for what pressing it would do" — `can_move_focus` is just
-    /// `focus_after_move(..).is_some()`, so this is really exercising
-    /// the same decision through its other name.
+    /// rule for what pressing it would do" — `can_move_focus_on_screen`
+    /// is just `focus_after_move_on_screen(..).is_some()`, so this is
+    /// really exercising the same decision through its other name. No
+    /// geometry here (`OnScreenGeometry::default()`), so §3 plays no
+    /// part — this is §1/§2's own rule in isolation.
     #[test]
     fn can_move_focus_agrees_with_focus_after_move_at_every_boundary() {
         let ids = [1, 2, 3];
-        assert!(can_move_focus(Some(1), &ids, 1)); // middle, forward: available
-        assert!(!can_move_focus(Some(3), &ids, 1)); // at the end: unavailable
-        assert!(!can_move_focus(Some(1), &ids, -1)); // at the start: unavailable
-        assert!(!can_move_focus(Some(1), &[1], 1)); // one change: unavailable
-        assert!(!can_move_focus(None, &[], 1)); // no changes: unavailable
+        let geo = OnScreenGeometry::default();
+        assert!(can_move_focus_on_screen(Some(1), &ids, &geo, 1)); // middle, forward: available
+        assert!(!can_move_focus_on_screen(Some(3), &ids, &geo, 1)); // at the end: unavailable
+        assert!(!can_move_focus_on_screen(Some(1), &ids, &geo, -1)); // at the start: unavailable
+        assert!(!can_move_focus_on_screen(Some(1), &[1], &geo, 1)); // one change: unavailable
+        assert!(!can_move_focus_on_screen(None, &[], &geo, 1)); // no changes: unavailable
+    }
+
+    // ── RFC-103 §3: start from what's on screen ─────────────────────────
+
+    fn rect(hunk_id: HunkId, top: f64, bottom: f64) -> ChangeRect {
+        ChangeRect {
+            hunk_id,
+            top,
+            bottom,
+        }
+    }
+
+    /// A, B, C, D stacked 0-10, 20-30, 40-50, 60-70 — the shared ids
+    /// for every §3 test below (deliberately four, not three: with
+    /// only three, a focused change one step from the ids list's
+    /// *index* neighbour can coincidentally land on the same hunk
+    /// plain `focus_after_move` would reach anyway, hiding a dropped
+    /// on-screen check rather than failing on it).
+    const ABCD: [HunkId; 4] = [1, 2, 3, 4];
+
+    /// RFC-103 §3: the focused change (B) is on screen — Next/Previous
+    /// step from it exactly as §1/§2 already do, geometry or not.
+    #[test]
+    fn on_screen_focus_steps_normally_when_already_visible() {
+        let geo = OnScreenGeometry {
+            viewport_top: 15.0,
+            viewport_bottom: 35.0,
+            rects: vec![rect(2, 20.0, 30.0)],
+        };
+        assert_eq!(focus_after_move_on_screen(Some(2), &ABCD, &geo, 1), Some(3));
+        assert_eq!(
+            focus_after_move_on_screen(Some(2), &ABCD, &geo, -1),
+            Some(1)
+        );
+    }
+
+    /// RFC-103 §3's own case, falsified by dropping the on-screen
+    /// check: focus is on A (stale — scrolled away) while only C is on
+    /// screen. Plain id-stepping from A would land on B
+    /// (`focus_after_move(Some(1), &ABCD, 1) == Some(2)`, asserted
+    /// below for contrast); the on-screen rule instead starts from C,
+    /// the change actually in view, landing on C itself — disagreeing
+    /// with plain stepping, which is exactly what dropping the check
+    /// would silently revert to.
+    #[test]
+    fn on_screen_next_starts_from_the_visible_change_not_the_stale_focus() {
+        let geo = OnScreenGeometry {
+            viewport_top: 35.0,
+            viewport_bottom: 55.0,
+            rects: vec![rect(3, 40.0, 50.0)],
+        };
+        assert_eq!(
+            focus_after_move_on_screen(Some(1), &ABCD, &geo, 1),
+            Some(3),
+            "A is off screen; Next must land on C, the only change on \
+             screen — not B, which is where plain id-stepping from A \
+             would go"
+        );
+        assert_eq!(
+            focus_after_move(Some(1), &ABCD, 1),
+            Some(2),
+            "contrast: plain stepping from A lands on B, not C — proving \
+             the assertion above is exercising the on-screen rule and not \
+             coincidentally agreeing with it"
+        );
+    }
+
+    /// The Previous-direction mirror: focus is on D (stale) while only
+    /// B is on screen. Plain stepping from D would land on C; the
+    /// on-screen rule instead starts from B.
+    #[test]
+    fn on_screen_previous_starts_from_the_visible_change_not_the_stale_focus() {
+        let geo = OnScreenGeometry {
+            viewport_top: 15.0,
+            viewport_bottom: 35.0,
+            rects: vec![rect(2, 20.0, 30.0)],
+        };
+        assert_eq!(
+            focus_after_move_on_screen(Some(4), &ABCD, &geo, -1),
+            Some(2),
+            "D is off screen; Previous must land on B, the only change on \
+             screen — not C, which is where plain id-stepping from D \
+             would go"
+        );
+        assert_eq!(
+            focus_after_move(Some(4), &ABCD, -1),
+            Some(3),
+            "contrast: plain stepping from D lands on C, not B"
+        );
+    }
+
+    /// No geometry read yet (or no changes at all): §3 degrades to
+    /// plain §1/§2 stepping rather than treating an empty cache as
+    /// "nothing is on screen."
+    #[test]
+    fn on_screen_with_no_geometry_yet_falls_back_to_plain_stepping() {
+        let geo = OnScreenGeometry::default();
+        assert_eq!(
+            focus_after_move_on_screen(Some(1), &ABCD, &geo, 1),
+            focus_after_move(Some(1), &ABCD, 1)
+        );
+    }
+
+    /// RFC-103 §3's own availability rule, at the off-screen boundary:
+    /// D is the last change and is on screen, so Next from it is
+    /// unavailable exactly as §2 already says — on-screen-ness doesn't
+    /// invent availability that plain stepping wouldn't also grant.
+    #[test]
+    fn on_screen_availability_agrees_with_action_at_the_last_change() {
+        let geo = OnScreenGeometry {
+            viewport_top: 55.0,
+            viewport_bottom: 75.0,
+            rects: vec![rect(4, 60.0, 70.0)],
+        };
+        assert!(!can_move_focus_on_screen(Some(4), &ABCD, &geo, 1));
     }
 }

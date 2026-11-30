@@ -32,6 +32,11 @@ pub fn DiffWorkspace(index: usize) -> Element {
     let font_size = store.settings.read().diff_font_size;
     let font_family = store.settings.read().diff_font_family.css_value();
     let context_lines = store.settings.read().context_lines;
+    // RFC-103 §3: bumped on every scroll of `.diff-scroll`; a read 100ms
+    // later only refreshes `store.on_screen_changes` if nothing bumped
+    // it again in the meantime — "recomputed ~100ms after the last
+    // scroll event, not on every scroll event."
+    let mut scroll_generation = use_signal(|| 0u64);
 
     // Loading / Error states (RFC-065).
     // Important: extract state and title *then drop the guard* before returning.
@@ -65,7 +70,14 @@ pub fn DiffWorkspace(index: usize) -> Element {
     let snap = {
         let tabs = store.tabs.read();
         match tabs.get(index) {
-            Some(tab) => TabSnapshot::from_tab(tab, font_size, font_family, context_lines, lang),
+            Some(tab) => TabSnapshot::from_tab(
+                tab,
+                font_size,
+                font_family,
+                context_lines,
+                lang,
+                &store.on_screen_changes.read(),
+            ),
             None => return rsx! { Notice { kind: NoticeKind::Info, {t(lang, "no-comparison")} } },
         }
     };
@@ -146,6 +158,31 @@ pub fn DiffWorkspace(index: usize) -> Element {
             div {
                 class: "{wrap_class}",
                 style: "--diff-fs:{snap.font_size}px; --diff-ff:{snap.font_family};",
+                // RFC-103 §3: the initial read, before any scroll happens
+                // at all, so Next/Previous and the toolbar's own
+                // availability already account for what's on screen from
+                // the moment this diff first renders.
+                onmounted: move |_| {
+                    spawn(refresh_on_screen_geometry(store, index));
+                },
+                // RFC-103 §3: debounced via `scroll_generation` — only the
+                // read that's still current ~100ms after its own scroll
+                // event actually refreshes `on_screen_changes`, per the
+                // RFC's own "not on every scroll event."
+                onscroll: move |_| {
+                    let my_generation = {
+                        let mut g = scroll_generation.write();
+                        *g += 1;
+                        *g
+                    };
+                    spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                        if *scroll_generation.peek() != my_generation {
+                            return;
+                        }
+                        refresh_on_screen_geometry(store, index).await;
+                    });
+                },
                 // .diff-columns: inner grid that places the three parallel columns.
                 // .diff-scroll owns vertical scrolling; .diff-columns sets column widths;
                 // left and right columns each own their own horizontal scroll, kept
@@ -287,6 +324,27 @@ fn install_hscroll_sync(index: usize) {
     });
 }
 
+/// RFC-103 §3: one-shot refresh of `store.on_screen_changes` for `index`'s
+/// own change hunks — shared by the initial read (`.diff-scroll`'s own
+/// `onmounted`) and every debounced scroll-stop (`onscroll` below).
+async fn refresh_on_screen_geometry(mut store: Store, index: usize) {
+    let all_ids: Vec<u64> = {
+        let tabs = store.tabs.read();
+        let Some(tab) = tabs.get(index) else {
+            return;
+        };
+        tab.merge
+            .hunks()
+            .iter()
+            .filter(|h| h.kind.is_change())
+            .map(|h| h.hunk_id)
+            .collect()
+    };
+    if let Some(geometry) = crate::ui::view::diff_actions::read_change_rects(&all_ids).await {
+        store.on_screen_changes.set(geometry);
+    }
+}
+
 // ── Diff file header ──────────────────────────────────────────────────────────
 
 #[component]
@@ -410,10 +468,11 @@ pub struct TabSnapshot {
     /// focused (no changes at all).
     pub focused_change: usize,
     pub changes: usize,
-    /// RFC-103 §2: whether pressing *Previous change*/*Next change*
-    /// (F7/F8) would do anything from here — the toolbar's own
-    /// `aria-disabled` state, and nothing else, so availability and
-    /// action can never disagree (`diff_actions::can_move_focus`).
+    /// RFC-103 §2/§3: whether pressing *Previous change*/*Next change*
+    /// (F7/F8) would do anything from here, accounting for what's on
+    /// screen — the toolbar's own `aria-disabled` state, and nothing
+    /// else, so availability and action can never disagree
+    /// (`diff_actions::can_move_focus_on_screen`).
     pub previous_available: bool,
     pub next_available: bool,
     pub ignore_whitespace: bool,
@@ -522,6 +581,7 @@ impl TabSnapshot {
         font_family: &'static str,
         context_lines: usize,
         lang: crate::state::Lang,
+        on_screen: &crate::ui::view::diff_actions::OnScreenGeometry,
     ) -> Self {
         use crate::i18n::t;
         use forskscope_compare::diff::DiffWarning;
@@ -608,14 +668,16 @@ impl TabSnapshot {
                 .and_then(|id| ids.iter().position(|&x| x == id))
                 .unwrap_or(0),
             changes: ids.len(),
-            previous_available: crate::ui::view::diff_actions::can_move_focus(
+            previous_available: crate::ui::view::diff_actions::can_move_focus_on_screen(
                 tab.focused_hunk,
                 &ids,
+                on_screen,
                 -1,
             ),
-            next_available: crate::ui::view::diff_actions::can_move_focus(
+            next_available: crate::ui::view::diff_actions::can_move_focus_on_screen(
                 tab.focused_hunk,
                 &ids,
+                on_screen,
                 1,
             ),
             ignore_whitespace: tab.diff_options.ignore_whitespace,
@@ -761,7 +823,14 @@ mod spreadsheet_warning_tests {
             save_target: None,
             launch_mode: CompareLaunchMode::Normal,
         };
-        TabSnapshot::from_tab(&tab, 14, "monospace", 3, lang)
+        TabSnapshot::from_tab(
+            &tab,
+            14,
+            "monospace",
+            3,
+            lang,
+            &crate::ui::view::diff_actions::OnScreenGeometry::default(),
+        )
     }
 
     /// The warning is in the strip that renders above the panes (the same one

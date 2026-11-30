@@ -377,6 +377,16 @@ pub struct Store {
     /// becomes selected once the user confirms, and it is not a descendant
     /// of `TabBar`.
     pub(crate) tab_handles: Signal<HashMap<usize, Rc<MountedData>>>,
+    /// RFC-103 §3: the active diff tab's own most-recently-read
+    /// on-screen geometry, cached here so `TabSnapshot::from_tab`'s
+    /// plain, synchronous read can compute the toolbar's own
+    /// `next_available`/`previous_available` without itself touching
+    /// the page — refreshed by `DiffWorkspace`'s own scroll-stop
+    /// listener and by every `move_focus` press. Store-level, not
+    /// per-tab, because exactly one `DiffWorkspace` (and so one
+    /// toolbar) is ever mounted at a time (`app.rs`'s own
+    /// `(Some(index), None) => DiffWorkspace { index }`).
+    pub(crate) on_screen_changes: Signal<crate::ui::view::diff_actions::OnScreenGeometry>,
 }
 
 impl Store {
@@ -408,6 +418,7 @@ impl Store {
             toast: Signal::new_in_scope(None, ScopeId::ROOT),
             pending_recovery: Signal::new_in_scope(Vec::new(), ScopeId::ROOT),
             tab_handles: Signal::new_in_scope(HashMap::new(), ScopeId::ROOT),
+            on_screen_changes: Signal::new_in_scope(Default::default(), ScopeId::ROOT),
         }
     }
     pub fn lang(&self) -> Lang {
