@@ -1,7 +1,9 @@
 //! Diff/merge workspace: coordination, snapshot, and loading/error states.
 //! Hunk rendering lives in [`crate::ui::view::hunk`].
 //! Toolbar lives in [`diff::toolbar`].
+//! Stepping through changes (RFC-103) lives in [`diff::navigation`].
 
+pub mod navigation;
 pub mod toolbar;
 
 use std::collections::HashSet;
@@ -13,12 +15,12 @@ use crate::state::Store;
 use crate::ui::component::notice::{Notice, NoticeKind};
 use crate::ui::view::diff_actions::trunc;
 pub use crate::ui::view::diff_actions::{
-    SaveAsPrecheck, apply_focused_hunk, confirm_overwrite, move_focus, precheck_save_as_target,
-    save_as, save_tab,
+    SaveAsPrecheck, confirm_overwrite, precheck_save_as_target, save_as, save_tab,
 };
 use crate::ui::view::hunk::{HunkBlock, HunkCol};
 use crate::ui::view::search::{SearchBar, SearchCtx, scroll_to_focused};
 use forskscope_ui_logic::MatchIndex;
+pub use navigation::{apply_focused_hunk, move_focus};
 use toolbar::Toolbar;
 
 type HunkSearchRows<'a> = Vec<(u64, Vec<(Option<&'a str>, Option<&'a str>)>)>;
@@ -92,7 +94,7 @@ pub fn DiffWorkspace(index: usize) -> Element {
                 font_family,
                 context_lines,
                 lang,
-                &crate::ui::view::diff_actions::current_on_screen_geometry(&store, tab.id),
+                &crate::ui::view::diff::navigation::current_on_screen_geometry(&store, tab.id),
             ),
             None => return rsx! { Notice { kind: NoticeKind::Info, {t(lang, "no-comparison")} } },
         }
@@ -352,7 +354,7 @@ async fn refresh_on_screen_geometry(mut store: Store, index: usize) {
                 .collect(),
         )
     };
-    if let Some(geometry) = crate::ui::view::diff_actions::read_change_rects(&all_ids).await {
+    if let Some(geometry) = crate::ui::view::diff::navigation::read_change_rects(&all_ids).await {
         store.on_screen_changes.set(geometry);
         store.on_screen_changes_tab.set(Some(tab_id));
     }
@@ -550,7 +552,7 @@ pub struct TabSnapshot {
     /// (F7/F8) would do anything from here, accounting for what's on
     /// screen — the toolbar's own `aria-disabled` state, and nothing
     /// else, so availability and action can never disagree
-    /// (`diff_actions::can_move_focus_on_screen`).
+    /// (`navigation::can_move_focus_on_screen`).
     pub previous_available: bool,
     pub next_available: bool,
     pub ignore_whitespace: bool,
@@ -659,7 +661,7 @@ impl TabSnapshot {
         font_family: &'static str,
         context_lines: usize,
         lang: crate::state::Lang,
-        on_screen: &crate::ui::view::diff_actions::OnScreenGeometry,
+        on_screen: &crate::ui::view::diff::navigation::OnScreenGeometry,
     ) -> Self {
         use crate::i18n::t;
         use forskscope_compare::diff::DiffWarning;
@@ -746,13 +748,13 @@ impl TabSnapshot {
                 .and_then(|id| ids.iter().position(|&x| x == id))
                 .unwrap_or(0),
             changes: ids.len(),
-            previous_available: crate::ui::view::diff_actions::can_move_focus_on_screen(
+            previous_available: crate::ui::view::diff::navigation::can_move_focus_on_screen(
                 tab.focused_hunk,
                 &ids,
                 on_screen,
                 -1,
             ),
-            next_available: crate::ui::view::diff_actions::can_move_focus_on_screen(
+            next_available: crate::ui::view::diff::navigation::can_move_focus_on_screen(
                 tab.focused_hunk,
                 &ids,
                 on_screen,
@@ -907,7 +909,7 @@ mod spreadsheet_warning_tests {
             "monospace",
             3,
             lang,
-            &crate::ui::view::diff_actions::OnScreenGeometry::default(),
+            &crate::ui::view::diff::navigation::OnScreenGeometry::default(),
         )
     }
 
@@ -976,7 +978,9 @@ mod spreadsheet_warning_tests {
 #[cfg(test)]
 mod on_screen_geometry_tab_scoping_tests {
     use super::*;
-    use crate::ui::view::diff_actions::{ChangeRect, OnScreenGeometry, current_on_screen_geometry};
+    use crate::ui::view::diff::navigation::{
+        ChangeRect, OnScreenGeometry, current_on_screen_geometry,
+    };
 
     fn tab_with_changes(id: u64, left: &str, right: &str) -> crate::state::CompareTab {
         use crate::state::tab::{CompareLaunchMode, TabState};

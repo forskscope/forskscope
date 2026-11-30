@@ -386,7 +386,7 @@ pub struct Store {
     /// per-tab, because exactly one `DiffWorkspace` (and so one
     /// toolbar) is ever mounted at a time (`app.rs`'s own
     /// `(Some(index), None) => DiffWorkspace { index }`).
-    pub(crate) on_screen_changes: Signal<crate::ui::view::diff_actions::OnScreenGeometry>,
+    pub(crate) on_screen_changes: Signal<crate::ui::view::diff::navigation::OnScreenGeometry>,
     /// RFC-103 round 2 (review 255 §2.2): which diff tab
     /// [`Self::on_screen_changes`] was actually read for. Hunk ids are
     /// unique only *within* one `DiffDocument` (RFC-086 §4), so a stale

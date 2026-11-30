@@ -46,7 +46,7 @@ pub fn Toolbar(index: usize, snap: TabSnapshot, lang: Lang) -> Element {
                 aria_disabled: if snap.previous_available { "false" } else { "true" },
                 onclick: move |_| {
                     if snap.previous_available {
-                        crate::ui::view::diff_actions::move_focus(&mut store, index, -1);
+                        crate::ui::view::diff::navigation::move_focus(&mut store, index, -1);
                     }
                 },
                 "◀ " {t(lang, "previous-change")}
@@ -56,7 +56,7 @@ pub fn Toolbar(index: usize, snap: TabSnapshot, lang: Lang) -> Element {
                 aria_disabled: if snap.next_available { "false" } else { "true" },
                 onclick: move |_| {
                     if snap.next_available {
-                        crate::ui::view::diff_actions::move_focus(&mut store, index, 1);
+                        crate::ui::view::diff::navigation::move_focus(&mut store, index, 1);
                     }
                 },
                 "▶ " {t(lang, "next-change")}
