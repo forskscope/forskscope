@@ -1,11 +1,12 @@
 # RFC 103: Stepping Through Changes — Stop at the Ends, Start From What's on Screen
 
-**Status.** Proposed.
+**Status.** Accepted.
 **Proposed.** 2026-11-30 by the architect, for GitHub issues #108 and #109.
 The owner accepted the scope and the direction the same day, with `0.204.0`'s
 scope: Next and Previous **stop at the first and last change** instead of
 wrapping ("Your recommendation is accepted").
-**Scheduling.** `0.204.0`. **F245 is fixed first,** in the same handoff,
+**Accepted.** 2026-11-30 by the project owner ("RFC-103 is accepted.").
+**Scheduling.** `0.204.0`, handoff 129. **F245 is fixed first,** in the same handoff,
 because this design can't be built on two different counts of the changes.
 **Touches.**
 - `crates/forskscope-ui`: `diff_actions.rs` (`move_focus`,

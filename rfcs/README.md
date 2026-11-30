@@ -7,7 +7,7 @@ Lifecycle: [RFC 000](./done/000-rfc-lifecycle-policy.md). Numbers never reused.
 > (RFC 042) and the non-goals addendum. New feature work introduced after the
 > v0.34 audit is numbered from RFC 054 onward.
 
-## Accepted (5)
+## Accepted (6)
 
 Review complete; the implementer may start. Distinct from **Proposed**, which
 is still open for review. Adopted 2026-09-02 — RFC-000's 5-folder variant.
@@ -19,6 +19,7 @@ is still open for review. Adopted 2026-09-02 — RFC-000's 5-folder variant.
 | 079 | [Microsoft Store Submission Automation](./accepted/079-microsoft-store-submission-automation.md) | Accepted |
 | 081 | [AUR Publication Automation](./accepted/081-aur-publication-automation.md) | Accepted |
 | 095 | [ForskScope as a Flatpak on Flathub](./accepted/095-flatpak-on-flathub.md) | Accepted 2026-10-21 |
+| 103 | [Stepping Through Changes — Stop at the Ends, Start From What's on Screen](./accepted/103-stepping-through-changes.md) | Accepted 2026-11-30, for `0.204.0` |
 
 ## Implemented (77)
 
@@ -102,14 +103,9 @@ is still open for review. Adopted 2026-09-02 — RFC-000's 5-folder variant.
 | 076 | [Versioned Runtime Settings and Session Persistence](./done/076-versioned-runtime-persistence.md) | post-v0.165.1 stabilization |
 | 077 | [Git Mergetool Save-Target Model](./done/077-mergetool-save-target-model.md) | post-v0.165.1 stabilization |
 
-## Proposed (10)
+## Proposed (9)
 
-These are the RFCs not yet accepted. One is current:
-
-- **RFC-103,** stepping through changes, for `0.204.0`, awaiting the
-  owner's acceptance.
-
-The rest are from the early design phase:
+These are the RFCs not yet accepted, all from the early design phase:
 
 - **Editor-adapter track:** RFC-004, 016, 025 and 040.
 - **Platform and packaging:** RFC-010 and 026. RFC-026 is substantially
@@ -117,12 +113,11 @@ The rest are from the early design phase:
 - **Documentation:** RFC-030, substantially implemented.
 - **Governance and roadmap:** RFC-041 and 042.
 
-Apart from RFC-103, RFCs from the 2026 stabilization program and later are
-under **Accepted** or **Implemented**, not here.
+RFCs from the 2026 stabilization program and later are under **Accepted** or
+**Implemented**, not here.
 
 | ID | Title | Category | Progress |
 |----|-------|----------|----------|
-| 103 | [Stepping Through Changes — Stop at the Ends, Start From What's on Screen](./proposed/103-stepping-through-changes.md) | Diff view | Proposed 2026-11-30, for `0.204.0` |
 | 004 | [Editor Adapter and CodeMirror Bridge](./proposed/004-editor-adapter-and-codemirror-bridge.md) | Editor adapter | Not started — requires GTK/WebView |
 | 010 | [Packaging, Diagnostics, QA, and Release Gates](./proposed/010-packaging-diagnostics-qa.md) | Platform/packaging | Not started — requires cross-platform CI |
 | 016 | [Editor Bridge Security and Contract](./proposed/016-editor-bridge-security-and-contract.md) | Editor adapter | Blocked on RFC-004 |
@@ -229,6 +224,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-102 stage A, the list and Windows (handoff 115)](./handoffs/102-messages-that-need-attention-are-heard/115-rfc102-stage-a.md)
 - [RFC-102 stage B, focus and the live region (handoff 116)](./handoffs/102-messages-that-need-attention-are-heard/116-rfc102-stage-b.md)
 - [RFC-102 §3, F242: the Explorer's status on Windows (handoff 128)](./handoffs/102-messages-that-need-attention-are-heard/128-rfc102-f242-explorer-region.md)
+- [RFC-103, stepping through changes, with F245 first (handoff 129)](./handoffs/103-stepping-through-changes/129-rfc103-stepping-through-changes.md)
 
 Only current, reviewed, implementation-useful companion documents for an RFC
 belong here, and each directory corresponds to an existing RFC number (RFC-000
