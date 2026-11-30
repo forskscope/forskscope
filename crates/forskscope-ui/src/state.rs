@@ -387,6 +387,17 @@ pub struct Store {
     /// toolbar) is ever mounted at a time (`app.rs`'s own
     /// `(Some(index), None) => DiffWorkspace { index }`).
     pub(crate) on_screen_changes: Signal<crate::ui::view::diff_actions::OnScreenGeometry>,
+    /// RFC-103 round 2 (review 255 §2.2): which diff tab
+    /// [`Self::on_screen_changes`] was actually read for. Hunk ids are
+    /// unique only *within* one `DiffDocument` (RFC-086 §4), so a stale
+    /// read left over from a tab just switched away from — or a tab
+    /// whose content was just reloaded or re-compared — could otherwise
+    /// be mistaken for this one's own geometry even where some ids
+    /// happen to coincide. `CompareTabId` never repeats within a
+    /// process (`CompareTabIdAllocator`), so comparing it is exact where
+    /// comparing the flat tab index is not (closing an earlier tab
+    /// shifts later ones down to an index this cache might still name).
+    pub(crate) on_screen_changes_tab: Signal<Option<CompareTabId>>,
 }
 
 impl Store {
@@ -419,6 +430,7 @@ impl Store {
             pending_recovery: Signal::new_in_scope(Vec::new(), ScopeId::ROOT),
             tab_handles: Signal::new_in_scope(HashMap::new(), ScopeId::ROOT),
             on_screen_changes: Signal::new_in_scope(Default::default(), ScopeId::ROOT),
+            on_screen_changes_tab: Signal::new_in_scope(None, ScopeId::ROOT),
         }
     }
     pub fn lang(&self) -> Lang {

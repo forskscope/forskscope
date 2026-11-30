@@ -17,7 +17,7 @@ use forskscope_edit::compare_prep::{
 use forskscope_edit::save::{
     BackupPolicy, SaveOutcome, SaveRequest, TargetPrecondition, save_text,
 };
-use forskscope_ui_logic::SaveErrorView;
+use forskscope_ui_logic::{CompareTabId, SaveErrorView};
 
 use crate::i18n::{TranslatableMessage, t};
 use crate::state::tab::CompareTab;
@@ -112,6 +112,20 @@ fn is_on_screen(rect: &ChangeRect, geometry: &OnScreenGeometry) -> bool {
 /// read yet, or no changes) falls back to plain `focus_after_move`,
 /// same as "no changes" already does there.
 ///
+/// Round 2 (review 255): two corrections to §3's first cut.
+/// - **§2.2:** a rect whose id isn't among `all_change_ids` belongs to a
+///   *different* diff — hunk ids are unique only within one
+///   `DiffDocument` (RFC-086 §4), so a tab switch or a re-compare can
+///   leave a stale, foreign-tab rect behind long enough to be read here.
+///   Such rects are dropped before anything else; if nothing real is
+///   left, this is "not read" the same as an empty `rects`.
+/// - **§2.3:** with the focus off screen and *nothing real ahead in
+///   view* (scrolled past the last change, or before the first), this
+///   now returns `None` rather than falling back to plain stepping from
+///   the stale focus — that fallback used to jump the view back up to
+///   it, exactly what #109 asked to stop. The fallback to plain
+///   stepping stays only for "no real geometry at all".
+///
 /// **This is also §3's own availability rule**
 /// ([`can_move_focus_on_screen`] is just `.is_some()` of this), for the
 /// same reason §2's [`can_move_focus`] is — see `focus_after_move`'s
@@ -125,30 +139,51 @@ pub(crate) fn focus_after_move_on_screen(
     geometry: &OnScreenGeometry,
     delta: i32,
 ) -> Option<HunkId> {
-    if geometry.rects.is_empty() {
+    let rects: Vec<ChangeRect> = geometry
+        .rects
+        .iter()
+        .copied()
+        .filter(|r| all_change_ids.contains(&r.hunk_id))
+        .collect();
+    if rects.is_empty() {
         return focus_after_move(current, all_change_ids, delta);
     }
     let current_on_screen = current
-        .and_then(|id| geometry.rects.iter().find(|r| r.hunk_id == id))
+        .and_then(|id| rects.iter().find(|r| r.hunk_id == id))
         .is_some_and(|r| is_on_screen(r, geometry));
     if current_on_screen {
         return focus_after_move(current, all_change_ids, delta);
     }
-    let from_view = if delta > 0 {
-        geometry
-            .rects
+    if delta > 0 {
+        rects
             .iter()
             .find(|r| r.top >= geometry.viewport_top)
             .map(|r| r.hunk_id)
     } else {
-        geometry
-            .rects
+        rects
             .iter()
             .rev()
             .find(|r| r.top <= geometry.viewport_bottom)
             .map(|r| r.hunk_id)
-    };
-    from_view.or_else(|| focus_after_move(current, all_change_ids, delta))
+    }
+}
+
+/// RFC-103 round 2 (review 255 §2.2): `store.on_screen_changes`, but
+/// only if it was actually read for `tab_id` — otherwise treated the
+/// same as "not read at all" ([`OnScreenGeometry::default`]), never
+/// handed to a different diff as if it were its own. The one call site
+/// that reads the cached geometry rather than reading it fresh
+/// (`TabSnapshot::from_tab`, via `DiffWorkspace`) goes through this
+/// rather than `store.on_screen_changes.read()` directly, so a stale
+/// cross-tab read can never reach [`focus_after_move_on_screen`]'s own
+/// availability decision before the owning tab's own refresh has had a
+/// chance to run — see [`Store::on_screen_changes_tab`](crate::state::Store).
+pub(crate) fn current_on_screen_geometry(store: &Store, tab_id: CompareTabId) -> OnScreenGeometry {
+    if *store.on_screen_changes_tab.read() == Some(tab_id) {
+        store.on_screen_changes.read().clone()
+    } else {
+        OnScreenGeometry::default()
+    }
 }
 
 /// RFC-103 §3: whether *Next change*/*Previous change* would do
@@ -291,19 +326,30 @@ fn apply_focused_hunk_inner(
         return Some(EnterOutcome::BroughtIntoView(id));
     }
     tab.merge.apply_left_to_right(id).ok()?;
-    // Advance to the next pending change so the user can keep pressing
-    // Enter. RFC-103 §2: no wrap, so applying the last change in the
-    // list has nowhere to advance to — focus stays on what was just
-    // applied rather than being lost (`focus_after_move` alone would
-    // return `None` there).
-    let all_ids: Vec<HunkId> = tab
-        .merge
-        .hunks()
+    // Advance to the next *pending* change (RFC-103 §4, round 2 — review
+    // 255 §2.1), not just the next change of any kind: a change further
+    // along may already have been applied out of order (its own per-hunk
+    // apply control, in the Act column), in which case landing on it
+    // would make the following Enter do nothing, silently. No change
+    // ahead is still pending (including "nothing ahead at all", RFC-103
+    // §2's no-wrap) leaves the focus on what was just applied, same as
+    // before this round.
+    let hunks = tab.merge.hunks();
+    let all_ids: Vec<HunkId> = hunks
         .iter()
         .filter(|h| h.kind.is_change())
         .map(|h| h.hunk_id)
         .collect();
-    let next = focus_after_move(Some(id), &all_ids, 1).unwrap_or(id);
+    let after = all_ids.iter().position(|&x| x == id).map_or(0, |i| i + 1);
+    let next = all_ids[after..]
+        .iter()
+        .copied()
+        .find(|&candidate| {
+            hunks
+                .iter()
+                .any(|h| h.hunk_id == candidate && h.is_pending_change())
+        })
+        .unwrap_or(id);
     tab.focused_hunk = Some(next);
     Some(EnterOutcome::Applied(next))
 }
@@ -316,7 +362,7 @@ fn apply_focused_hunk_inner(
 pub fn apply_focused_hunk(store: &mut Store, index: usize) {
     let mut store = *store;
     spawn(async move {
-        let all_ids: Vec<HunkId> = {
+        let (tab_id, all_ids): (CompareTabId, Vec<HunkId>) = {
             let tabs = store.tabs.read();
             let Some(tab) = tabs.get(index) else {
                 return;
@@ -335,15 +381,19 @@ pub fn apply_focused_hunk(store: &mut Store, index: usize) {
             if !is_pending {
                 return;
             }
-            tab.merge
-                .hunks()
-                .iter()
-                .filter(|h| h.kind.is_change())
-                .map(|h| h.hunk_id)
-                .collect()
+            (
+                tab.id,
+                tab.merge
+                    .hunks()
+                    .iter()
+                    .filter(|h| h.kind.is_change())
+                    .map(|h| h.hunk_id)
+                    .collect(),
+            )
         };
         let geometry = read_change_rects(&all_ids).await.unwrap_or_default();
         store.on_screen_changes.set(geometry.clone());
+        store.on_screen_changes_tab.set(Some(tab_id));
         match apply_focused_hunk_inner(&mut store, index, &geometry) {
             Some(EnterOutcome::Applied(hunk_id) | EnterOutcome::BroughtIntoView(hunk_id)) => {
                 scroll_to_hunk(hunk_id);
@@ -394,20 +444,24 @@ fn move_focus_inner(
 pub fn move_focus(store: &mut Store, index: usize, delta: i32) {
     let mut store = *store;
     spawn(async move {
-        let all_ids: Vec<HunkId> = {
+        let (tab_id, all_ids): (CompareTabId, Vec<HunkId>) = {
             let tabs = store.tabs.read();
             let Some(tab) = tabs.get(index) else {
                 return;
             };
-            tab.merge
-                .hunks()
-                .iter()
-                .filter(|h| h.kind.is_change())
-                .map(|h| h.hunk_id)
-                .collect()
+            (
+                tab.id,
+                tab.merge
+                    .hunks()
+                    .iter()
+                    .filter(|h| h.kind.is_change())
+                    .map(|h| h.hunk_id)
+                    .collect(),
+            )
         };
         let geometry = read_change_rects(&all_ids).await.unwrap_or_default();
         store.on_screen_changes.set(geometry.clone());
+        store.on_screen_changes_tab.set(Some(tab_id));
         if let Some(hunk_id) = move_focus_inner(&mut store, index, &geometry, delta) {
             scroll_to_hunk(hunk_id);
         }
@@ -2213,6 +2267,59 @@ mod tests {
         });
     }
 
+    /// Round 2 (review 255 §2.1): a change applied out of order by its
+    /// own per-hunk button (`hunk.rs`'s own `apply_left_to_right` call,
+    /// not through Enter at all) must be skipped when Enter later
+    /// advances past it — landing on the next change that is actually
+    /// still pending, never on one already applied with nothing left
+    /// for a following Enter to do.
+    #[test]
+    fn enter_skips_a_change_already_applied_out_of_order() {
+        crate::state::with_test_store(|store| {
+            let tab = tab_with_three_changes();
+            let change_ids: Vec<u64> = tab
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            let (a, b, c) = (change_ids[0], change_ids[1], change_ids[2]);
+            store.tabs.write().push(tab);
+
+            // B applied directly — the same action its own per-hunk
+            // button takes — without going through Enter and without
+            // moving the focus (still on A).
+            store.tabs.write()[0].merge.apply_left_to_right(b).unwrap();
+            assert_eq!(store.tabs.read()[0].focused_hunk, Some(a));
+
+            let outcome = apply_focused_hunk_inner(store, 0, &OnScreenGeometry::default());
+            assert!(
+                matches!(outcome, Some(EnterOutcome::Applied(id)) if id == c),
+                "Enter applies A, then must skip B (already applied out \
+                 of order) and land on C, the next change still pending"
+            );
+            assert!(
+                !store.tabs.read()[0]
+                    .merge
+                    .hunks()
+                    .iter()
+                    .find(|h| h.hunk_id == a)
+                    .unwrap()
+                    .is_pending_change(),
+                "A must now be applied"
+            );
+            assert_eq!(store.tabs.read()[0].focused_hunk, Some(c));
+
+            let outcome = apply_focused_hunk_inner(store, 0, &OnScreenGeometry::default());
+            assert!(
+                matches!(outcome, Some(EnterOutcome::Applied(id)) if id == c),
+                "with nothing left pending after C, focus stays on C — \
+                 RFC-103 §2's no-wrap, unchanged by this round"
+            );
+        });
+    }
+
     /// RFC-103 §4: the focused change is pending but has scrolled out
     /// of view — Enter must scroll it into view and apply nothing,
     /// leaving it pending and focus unchanged. Falsified below by
@@ -2535,5 +2642,150 @@ mod tests {
             rects: vec![rect(4, 60.0, 70.0)],
         };
         assert!(!can_move_focus_on_screen(Some(4), &ABCD, &geo, 1));
+    }
+
+    // ── RFC-103 §3 round 2 (review 255 §2.2, §2.3, §2.4) ─────────────────
+
+    /// §2.2: a rect naming an id that isn't one of this diff's own change
+    /// ids belongs to a different diff entirely (hunk ids are unique
+    /// only *within* one `DiffDocument` — RFC-086 §4; a tab switch or a
+    /// re-compare can leave one of these behind). It must be ignored —
+    /// falling back to plain stepping exactly as an empty
+    /// `OnScreenGeometry` would, not treated as real geometry that
+    /// happens to have nothing useful in it.
+    #[test]
+    fn foreign_id_rects_give_the_plain_rule() {
+        let geo = OnScreenGeometry {
+            viewport_top: 0.0,
+            viewport_bottom: 100.0,
+            rects: vec![rect(999, 10.0, 20.0)], // 999 is not in ABCD
+        };
+        assert_eq!(
+            focus_after_move_on_screen(Some(1), &ABCD, &geo, 1),
+            focus_after_move(Some(1), &ABCD, 1),
+            "a rect naming an id this diff doesn't have must be dropped \
+             entirely, falling back to plain stepping"
+        );
+    }
+
+    /// §2.3, Next direction: the focus is off screen and nothing real
+    /// is ahead in view (scrolled past every known change) — this must
+    /// be unavailable, not a fallback to stepping from the stale focus
+    /// (which would silently jump the view back up to it, exactly what
+    /// #109 asked to stop).
+    #[test]
+    fn on_screen_next_is_unavailable_when_nothing_is_ahead_in_view() {
+        let geo = OnScreenGeometry {
+            viewport_top: 100.0,
+            viewport_bottom: 120.0,
+            rects: vec![rect(1, 0.0, 10.0)],
+        };
+        assert_eq!(
+            focus_after_move_on_screen(Some(1), &ABCD, &geo, 1),
+            None,
+            "nothing ahead in view must be unavailable"
+        );
+        assert_eq!(
+            focus_after_move(Some(1), &ABCD, 1),
+            Some(2),
+            "contrast: plain stepping would move to B, proving the None \
+             above is the on-screen rule at work, not a coincidence"
+        );
+    }
+
+    /// §2.3, Previous direction — the mirror of the test above.
+    #[test]
+    fn on_screen_previous_is_unavailable_when_nothing_is_behind_in_view() {
+        let geo = OnScreenGeometry {
+            viewport_top: 0.0,
+            viewport_bottom: 20.0,
+            rects: vec![rect(4, 100.0, 110.0)],
+        };
+        assert_eq!(
+            focus_after_move_on_screen(Some(4), &ABCD, &geo, -1),
+            None,
+            "nothing behind in view must be unavailable"
+        );
+        assert_eq!(
+            focus_after_move(Some(4), &ABCD, -1),
+            Some(3),
+            "contrast: plain stepping would move to C"
+        );
+    }
+
+    /// The single change this diff has, by itself — RFC-103 §2
+    /// (clarified 2026-12-01, review 255 §2.4): "one change makes both
+    /// buttons unavailable *while it's on screen*; off screen, §3
+    /// applies."
+    const SOLO: [HunkId; 1] = [99];
+
+    /// §2.4: the one change is off screen, below the view — Next must
+    /// be available and must focus that very change (the same §3 rule
+    /// already gives a multi-change diff).
+    #[test]
+    fn on_screen_one_change_off_screen_below_makes_next_available() {
+        let geo = OnScreenGeometry {
+            viewport_top: 0.0,
+            viewport_bottom: 10.0,
+            rects: vec![rect(99, 100.0, 110.0)],
+        };
+        assert_eq!(
+            focus_after_move_on_screen(Some(99), &SOLO, &geo, 1),
+            Some(99),
+            "the one change, off screen below, must be what Next \
+             focuses — not unavailable the way a plain one-change diff \
+             always is"
+        );
+    }
+
+    /// §2.4's other half: the same one change, but already on screen —
+    /// both directions must be unavailable, exactly as a plain
+    /// one-change diff already is (RFC-103 §2, untouched by §3 here).
+    #[test]
+    fn on_screen_one_change_on_screen_is_unavailable_both_ways() {
+        let geo = OnScreenGeometry {
+            viewport_top: 0.0,
+            viewport_bottom: 120.0,
+            rects: vec![rect(99, 100.0, 110.0)],
+        };
+        assert!(!can_move_focus_on_screen(Some(99), &SOLO, &geo, 1));
+        assert!(!can_move_focus_on_screen(Some(99), &SOLO, &geo, -1));
+    }
+
+    // ── RFC-103 round 2 (review 255 §2.2): the geometry cache belongs to
+    //    one diff ───────────────────────────────────────────────────────
+
+    /// `current_on_screen_geometry` must refuse a cache read that wasn't
+    /// actually taken for the tab asking for it — the `Store`-level half
+    /// of §2.2's fix, isolated from the pure id-filtering above (even a
+    /// coincidentally-matching rect id must not leak across tabs).
+    #[test]
+    fn current_on_screen_geometry_ignores_a_cache_read_for_a_different_tab() {
+        crate::state::with_test_store(|store| {
+            let cached_for = CompareTabId::new(7).unwrap();
+            let geometry = OnScreenGeometry {
+                viewport_top: 0.0,
+                viewport_bottom: 10.0,
+                rects: vec![rect(42, 0.0, 10.0)],
+            };
+            store.on_screen_changes.set(geometry.clone());
+            store.on_screen_changes_tab.set(Some(cached_for));
+
+            assert_eq!(
+                current_on_screen_geometry(store, cached_for),
+                geometry,
+                "reading for the tab it was actually cached for must \
+                 return it"
+            );
+            let other = CompareTabId::new(8).unwrap();
+            assert_eq!(
+                current_on_screen_geometry(store, other),
+                OnScreenGeometry::default(),
+                "reading for a different tab must be treated as not \
+                 read at all, never handed a cache meant for a \
+                 different diff — even where a rect's own id would \
+                 otherwise happen to match"
+            );
+        });
     }
 }

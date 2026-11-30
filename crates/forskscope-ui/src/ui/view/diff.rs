@@ -36,7 +36,7 @@ pub fn DiffWorkspace(index: usize) -> Element {
     // later only refreshes `store.on_screen_changes` if nothing bumped
     // it again in the meantime — "recomputed ~100ms after the last
     // scroll event, not on every scroll event."
-    let mut scroll_generation = use_signal(|| 0u64);
+    let scroll_generation = use_signal(|| 0u64);
 
     // Loading / Error states (RFC-065).
     // Important: extract state and title *then drop the guard* before returning.
@@ -67,6 +67,22 @@ pub fn DiffWorkspace(index: usize) -> Element {
         }
     }
 
+    // RFC-103 round 2 (review 255 §2.2): `on_screen_changes` can go stale
+    // without this component ever unmounting — a tab switch (`index`
+    // changes but `DiffWorkspace` is reused in place), a re-compare/
+    // reload, or an apply/undo/redo (same hunks, moved positions). Seeded
+    // to the *current* revision on first render, so this never fires the
+    // extra refresh the `.diff-scroll` `onmounted` below already covers
+    // for a brand-new mount — only on an actual change thereafter.
+    let revision = on_screen_revision(&store, index);
+    let mut last_on_screen_revision = use_signal(|| revision.clone());
+    if revision != *last_on_screen_revision.read() {
+        last_on_screen_revision.set(revision.clone());
+        if revision.is_some() {
+            spawn(refresh_on_screen_geometry(store, index));
+        }
+    }
+
     let snap = {
         let tabs = store.tabs.read();
         match tabs.get(index) {
@@ -76,7 +92,7 @@ pub fn DiffWorkspace(index: usize) -> Element {
                 font_family,
                 context_lines,
                 lang,
-                &store.on_screen_changes.read(),
+                &crate::ui::view::diff_actions::current_on_screen_geometry(&store, tab.id),
             ),
             None => return rsx! { Notice { kind: NoticeKind::Info, {t(lang, "no-comparison")} } },
         }
@@ -164,24 +180,14 @@ pub fn DiffWorkspace(index: usize) -> Element {
                 // the moment this diff first renders.
                 onmounted: move |_| {
                     spawn(refresh_on_screen_geometry(store, index));
+                    spawn(resize_bridge(store, index, scroll_generation));
                 },
                 // RFC-103 §3: debounced via `scroll_generation` — only the
                 // read that's still current ~100ms after its own scroll
                 // event actually refreshes `on_screen_changes`, per the
                 // RFC's own "not on every scroll event."
                 onscroll: move |_| {
-                    let my_generation = {
-                        let mut g = scroll_generation.write();
-                        *g += 1;
-                        *g
-                    };
-                    spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                        if *scroll_generation.peek() != my_generation {
-                            return;
-                        }
-                        refresh_on_screen_geometry(store, index).await;
-                    });
+                    debounced_refresh(store, index, scroll_generation);
                 },
                 // .diff-columns: inner grid that places the three parallel columns.
                 // .diff-scroll owns vertical scrolling; .diff-columns sets column widths;
@@ -326,23 +332,95 @@ fn install_hscroll_sync(index: usize) {
 
 /// RFC-103 §3: one-shot refresh of `store.on_screen_changes` for `index`'s
 /// own change hunks — shared by the initial read (`.diff-scroll`'s own
-/// `onmounted`) and every debounced scroll-stop (`onscroll` below).
+/// `onmounted`), every debounced scroll-stop and window resize
+/// (`onscroll`/the resize bridge below), and round 2's own
+/// `refresh_on_screen_geometry_if_stale` (review 255 §2.2: tab switch,
+/// re-compare, apply, undo, redo).
 async fn refresh_on_screen_geometry(mut store: Store, index: usize) {
-    let all_ids: Vec<u64> = {
+    let (tab_id, all_ids): (forskscope_ui_logic::CompareTabId, Vec<u64>) = {
         let tabs = store.tabs.read();
         let Some(tab) = tabs.get(index) else {
             return;
         };
+        (
+            tab.id,
+            tab.merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect(),
+        )
+    };
+    if let Some(geometry) = crate::ui::view::diff_actions::read_change_rects(&all_ids).await {
+        store.on_screen_changes.set(geometry);
+        store.on_screen_changes_tab.set(Some(tab_id));
+    }
+}
+
+/// RFC-103 §3's own debounce ("~100ms after the last scroll event, not
+/// on every scroll event"), factored out so round 2's resize bridge
+/// below can share it rather than duplicate the sleep/compare/refresh
+/// shape for a second event source.
+fn debounced_refresh(store: Store, index: usize, mut scroll_generation: Signal<u64>) {
+    let my_generation = {
+        let mut g = scroll_generation.write();
+        *g += 1;
+        *g
+    };
+    spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        if *scroll_generation.peek() != my_generation {
+            return;
+        }
+        refresh_on_screen_geometry(store, index).await;
+    });
+}
+
+/// RFC-103 round 2 (review 255 §2.2): a window resize can move every
+/// change's own on-screen position exactly as a scroll can, so it earns
+/// the same debounced refresh. `window.addEventListener('resize', ...)`
+/// forwarding through `dioxus.send` is the standard shape for turning a
+/// continuous browser event into Dioxus-reactive state — see
+/// `state::settings::spawn_media_query_bridge`'s own doc for the same
+/// pattern already established for a live CSS media query.
+async fn resize_bridge(store: Store, index: usize, scroll_generation: Signal<u64>) {
+    let mut eval =
+        dioxus::document::eval("window.addEventListener('resize', () => { dioxus.send(true); });");
+    while eval.recv::<bool>().await.is_ok() {
+        debounced_refresh(store, index, scroll_generation);
+    }
+}
+
+/// RFC-103 round 2 (review 255 §2.2): a cheap, synchronous fingerprint of
+/// "what this tab's own on-screen geometry would currently be read
+/// against" — its identity, its own change ids, and its own pending-
+/// change count. A re-compare or a reload changes the identity or the
+/// id list; an apply/undo/redo changes none of those (the hunk *set* is
+/// unchanged — only each one's pending/applied state flips) but does
+/// change layout underneath the still-cached positions, so the pending
+/// count stands in for "something moved" there. None of these change
+/// the tab's `index` itself, and `DiffWorkspace` is never remounted by a
+/// plain tab switch either — review 255's own finding. Comparing this
+/// against what the last refresh actually saw is what lets one
+/// mechanism cover every one of the five events the review names,
+/// rather than a separate signal per event.
+fn on_screen_revision(
+    store: &Store,
+    index: usize,
+) -> Option<(forskscope_ui_logic::CompareTabId, Vec<u64>, usize)> {
+    let tabs = store.tabs.read();
+    let tab = tabs.get(index)?;
+    Some((
+        tab.id,
         tab.merge
             .hunks()
             .iter()
             .filter(|h| h.kind.is_change())
             .map(|h| h.hunk_id)
-            .collect()
-    };
-    if let Some(geometry) = crate::ui::view::diff_actions::read_change_rects(&all_ids).await {
-        store.on_screen_changes.set(geometry);
-    }
+            .collect(),
+        tab.merge.pending_changes(),
+    ))
 }
 
 // ── Diff file header ──────────────────────────────────────────────────────────
@@ -892,5 +970,133 @@ mod spreadsheet_warning_tests {
             snap.warnings,
             vec!["The comparison reported a warning: something new upstream".to_string()]
         );
+    }
+}
+
+#[cfg(test)]
+mod on_screen_geometry_tab_scoping_tests {
+    use super::*;
+    use crate::ui::view::diff_actions::{ChangeRect, OnScreenGeometry, current_on_screen_geometry};
+
+    fn tab_with_changes(id: u64, left: &str, right: &str) -> crate::state::CompareTab {
+        use crate::state::tab::{CompareLaunchMode, TabState};
+        use forskscope_compare::document::{LoadedDocument, TextDocument};
+        use forskscope_compare::encoding::{BomPresence, NewlineStyle, TextEncoding};
+        use forskscope_compare::file_kind::FileKind;
+        use forskscope_compare::{DiffOptions, compute_diff};
+        use forskscope_edit::MergeSession;
+        use forskscope_edit::compare_prep::SaveCapability;
+        use forskscope_ui_logic::{CompareTabId, LoadGeneration};
+
+        fn doc(content: &str) -> LoadedDocument {
+            LoadedDocument {
+                file_id: None,
+                fingerprint_at_load: None,
+                kind: FileKind::Text,
+                bytes_len: content.len() as u64,
+                text: Some(TextDocument {
+                    content: content.to_string(),
+                    encoding: TextEncoding {
+                        label: "UTF-8".into(),
+                    },
+                    newline_style: NewlineStyle::Lf,
+                    had_decode_errors: false,
+                    bom: BomPresence::Absent,
+                    raw_bytes: Vec::new(),
+                }),
+                warnings: Vec::new(),
+            }
+        }
+
+        let diff = compute_diff(left, right, DiffOptions::default());
+        let merge = MergeSession::from_diff(&diff);
+        let mut tab = crate::state::CompareTab {
+            id: CompareTabId::new(id).unwrap(),
+            load_generation: LoadGeneration::new(1).unwrap(),
+            title: "t".into(),
+            left_path: None,
+            right_path: None,
+            state: TabState::Ready,
+            left_doc: doc(left),
+            right_doc: doc(right),
+            diff,
+            merge,
+            diff_options: DiffOptions::default(),
+            can_save: true,
+            save_capability: SaveCapability::Saveable,
+            spreadsheet_warnings: Vec::new(),
+            char_mode: false,
+            word_wrap: false,
+            focused_hunk: None,
+            save_target: None,
+            launch_mode: CompareLaunchMode::Normal,
+        };
+        tab.focused_hunk = crate::state::tab::first_change_id(&tab);
+        tab
+    }
+
+    /// RFC-103 round 2 (review 255 §2.2): switching from a three-change
+    /// tab to a one-change tab at the same `Store` position must not
+    /// inherit the three-change tab's own stale, now-foreign geometry —
+    /// its three rects all sit "ahead in view," which would otherwise
+    /// make the one-change tab's own Next read available. Both buttons
+    /// must read unavailable, same as any plain one-change diff.
+    #[test]
+    fn switching_to_a_one_change_tab_does_not_inherit_a_stale_three_change_geometry() {
+        crate::state::with_test_store(|store| {
+            let three = tab_with_changes(
+                1,
+                "line1\nline2\nA\nline4\nline5\nline6\nline7\nB\nline9\nline10\nline11\nline12\nC\nline14\n",
+                "line1\nline2\nA2\nline4\nline5\nline6\nline7\nB2\nline9\nline10\nline11\nline12\nC2\nline14\n",
+            );
+            let one = tab_with_changes(2, "line1\nX\nline3\n", "line1\nY\nline3\n");
+            let one_id = one.id;
+
+            let three_changes: Vec<u64> = three
+                .merge
+                .hunks()
+                .iter()
+                .filter(|h| h.kind.is_change())
+                .map(|h| h.hunk_id)
+                .collect();
+            assert_eq!(three_changes.len(), 3, "fixture must have three changes");
+            store.on_screen_changes.set(OnScreenGeometry {
+                viewport_top: 0.0,
+                viewport_bottom: 1000.0,
+                rects: three_changes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &id)| ChangeRect {
+                        hunk_id: id,
+                        top: i as f64 * 100.0,
+                        bottom: i as f64 * 100.0 + 10.0,
+                    })
+                    .collect(),
+            });
+            store.on_screen_changes_tab.set(Some(three.id));
+
+            store.tabs.write().push(three);
+            store.tabs.write().push(one);
+
+            let tabs = store.tabs.read();
+            let snap = TabSnapshot::from_tab(
+                &tabs[1],
+                14,
+                "monospace",
+                3,
+                crate::state::Lang::En,
+                &current_on_screen_geometry(store, one_id),
+            );
+            assert!(
+                !snap.previous_available,
+                "one change only: Previous must be unavailable, not \
+                 'available' from the other tab's stale geometry"
+            );
+            assert!(
+                !snap.next_available,
+                "one change only: Next must be unavailable, not \
+                 'available' from the other tab's stale geometry"
+            );
+        });
     }
 }

@@ -34,21 +34,31 @@ pub fn Toolbar(index: usize, snap: TabSnapshot, lang: Lang) -> Element {
             // presses Next repeatedly to reach the end, so the button
             // becomes unavailable *while it has focus*, and a `disabled`
             // button would drop focus to the page. The look comes from the
-            // attribute (02-layout-shell.css); the click handler's own
-            // no-op (`move_focus` → `move_focus_inner` → `focus_after_move`
-            // returning `None` at an end) is what actually ignores the
-            // click, Enter and Space — the same function that decided the
-            // button should look unavailable in the first place.
+            // attribute (02-layout-shell.css). Round 2 (review 255 §2.2):
+            // the handler itself now returns early when `snap` already
+            // shows the button unavailable — a fresh `move_focus` press
+            // reads fresh geometry and could otherwise disagree with what
+            // was just shown (RFC-103 §2's own "what's shown is what a
+            // click does"); it no longer relies solely on
+            // `focus_after_move`'s own no-op to keep the two in step.
             button {
                 aria_label: t(lang, "f7-previous-change"),
                 aria_disabled: if snap.previous_available { "false" } else { "true" },
-                onclick: move |_| crate::ui::view::diff_actions::move_focus(&mut store, index, -1),
+                onclick: move |_| {
+                    if snap.previous_available {
+                        crate::ui::view::diff_actions::move_focus(&mut store, index, -1);
+                    }
+                },
                 "◀ " {t(lang, "previous-change")}
             }
             button {
                 aria_label: t(lang, "f8-next-change"),
                 aria_disabled: if snap.next_available { "false" } else { "true" },
-                onclick: move |_| crate::ui::view::diff_actions::move_focus(&mut store, index,  1),
+                onclick: move |_| {
+                    if snap.next_available {
+                        crate::ui::view::diff_actions::move_focus(&mut store, index, 1);
+                    }
+                },
                 "▶ " {t(lang, "next-change")}
             }
             span { class: "info", "{pos}" }
