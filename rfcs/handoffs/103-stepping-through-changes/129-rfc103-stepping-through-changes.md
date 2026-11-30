@@ -111,3 +111,19 @@ switch; both buttons read unavailable by AT-SPI.
 handoff 127's reply as F244 data, not here.
 
 Reply in `.git-exclude/review-request/217b-stepping-through-changes.md`.
+
+## Round 3 (2026-12-01, review 256)
+
+**Round 2 is approved,** except the resize bridge:
+- **one `window` resize listener for the app's lifetime,** installed once.
+  Today one is added per mount and never removed;
+- **it refreshes whichever diff tab is active when it fires.** Today it
+  keeps the index it started with, and `DiffWorkspace` isn't remounted on a
+  tab switch;
+- **tidy:** the revision check moves from a signal write during render
+  into a `use_effect`.
+
+**Show:** a resize after a tab switch makes Next available on the new tab
+(live, AT-SPI), and one listener after three Explorer round trips.
+
+Reply in `.git-exclude/review-request/217c-stepping-through-changes.md`.
