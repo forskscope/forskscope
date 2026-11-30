@@ -22,7 +22,7 @@ Every changed hunk (Replace, Delete, Insert) shows a **▶ Use** button in the c
 
 Clicking it copies the left-side content into the right-side result buffer for that hunk. The hunk turns grey with a ✓ to indicate it has been applied.
 
-**Keyboard:** Press **Enter** to apply the focused (highlighted) hunk and automatically advance to the next one. Combined with **F8** to navigate, a full merge can be done without touching the mouse:
+**Keyboard:** Press **Enter** to apply the focused (highlighted) hunk and automatically advance to the next one. If you've scrolled away and the focused hunk is off screen, the first **Enter** just scrolls it into view instead of applying it — press **Enter** again once it's visible. Combined with **F8** to navigate, a full merge can be done without touching the mouse:
 
 1. Press **F8** to jump to the first change.
 2. Press **Enter** to apply it.

@@ -52,6 +52,12 @@ Colour-coding reinforces the symbols but is never the sole indicator — every c
 | Previous change | **F7** or the **◀ Previous change** button |
 | Jump to hunk on screen | Click the hunk or use ▲/▼ in the centre gutter |
 
+**Next**/**Previous** stop at the first/last change rather than cycling
+around — at either end, the other direction is still available, and the one
+that would go further is greyed out. If you've scrolled away from the
+focused change, the next press starts from what's actually on screen instead
+of jumping back to the old position.
+
 The status bar shows the total count of insertions and deletions: `+12 / -5`.
 
 ---

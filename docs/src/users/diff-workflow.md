@@ -26,6 +26,12 @@ and **F8**, to step through changes in order without scrolling manually.
 When a change is focused it gets a highlight outline. Both panes scroll together
 to keep the focused change visible.
 
+**◀**/**▶** stop at the first/last change instead of cycling back around —
+the button for a direction with nowhere left to go is greyed out, while the
+other direction stays available. If you scroll away from the focused change
+yourself, the next **◀**/**▶** press picks up from what's on screen rather
+than jumping back to wherever focus was left.
+
 ---
 
 ## Scrolling
