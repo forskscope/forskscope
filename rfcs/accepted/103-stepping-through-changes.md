@@ -6,7 +6,10 @@ The owner accepted the scope and the direction the same day, with `0.204.0`'s
 scope: Next and Previous **stop at the first and last change** instead of
 wrapping ("Your recommendation is accepted").
 **Accepted.** 2026-11-30 by the project owner ("RFC-103 is accepted.").
-**Scheduling.** `0.204.0`, handoff 129. **F245 is fixed first,** in the same handoff,
+**Scheduling.** `0.204.0`, handoff 129.
+**Clarified.** 2026-12-01 by the architect (review 255 §2.4): §2's
+one-change rule applies while that change is on screen; off screen, §3
+decides. Same direction, no change of intent. **F245 is fixed first,** in the same handoff,
 because this design can't be built on two different counts of the changes.
 **Touches.**
 - `crates/forskscope-ui`: `diff_actions.rs` (`move_focus`,
@@ -79,7 +82,9 @@ question, and it's fixed first.
 
 - **At the last change,** *Next change* is unavailable and F8 does nothing.
   **At the first,** the same for *Previous change* and F7.
-- **One change only:** both are unavailable.
+- **One change only:** both are unavailable **while it's on screen.** Off
+  screen, §3 applies: Next or Previous takes you to it. *(Clarified
+  2026-12-01, review 255 §2.4.)*
 - **No changes:** both are unavailable (today they do nothing).
 - **The buttons stay focusable.** They use `aria-disabled="true"` and a
   disabled look, **not the `disabled` attribute.** A keyboard user presses

@@ -83,3 +83,31 @@ mine.** `git log origin/main..main` before every push. **Unready work stays
 on a local branch.**
 
 Reply in `.git-exclude/review-request/217-stepping-through-changes.md`.
+
+## Round 2 (2026-12-01, review 255)
+
+**F245 is done.** Four fixes and a tidy, details in review 255:
+1. **Enter moves to the next *pending* change** after the one applied
+   (RFC-103 §4), not the next change of any kind. Test: B applied first by
+   its own button, then Enter twice applies A, then C. The guide: "the next
+   change not yet applied".
+2. **Availability is never stale, and a click never contradicts it:**
+   - the geometry belongs to one diff, and rects with foreign ids are
+     ignored;
+   - it's refreshed after a tab switch, a re-compare, apply, undo, redo and
+     a resize;
+   - the toolbar's handlers return early when the button shows unavailable.
+3. **With the focus off screen and no change ahead in view,** Next (or
+   Previous) is unavailable. No fallback to stepping from the stale focus.
+4. **One change, off screen:** §3 applies (RFC-103 §2, clarified). Test both
+   positions.
+5. **Tidy:** RFC-103's navigation moves to its own module, with no
+   behaviour change in that commit. Test-name moves listed.
+
+**The live check again after item 2:** reach a one-change tab by a tab
+switch; both buttons read unavailable by AT-SPI.
+
+**The local layout-check failures** (`explorer 800x560 125%`) go into
+handoff 127's reply as F244 data, not here.
+
+Reply in `.git-exclude/review-request/217b-stepping-through-changes.md`.
