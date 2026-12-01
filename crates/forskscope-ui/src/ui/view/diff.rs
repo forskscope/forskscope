@@ -72,10 +72,25 @@ pub fn DiffWorkspace(index: usize) -> Element {
     // RFC-103 round 2 (review 255 §2.2): `on_screen_changes` can go stale
     // without this component ever unmounting — a tab switch (`index`
     // changes but `DiffWorkspace` is reused in place), a re-compare/
-    // reload, or an apply/undo/redo (same hunks, moved positions). Seeded
-    // to the *current* revision on first render, so this never fires the
-    // extra refresh the `.diff-scroll` `onmounted` below already covers
-    // for a brand-new mount — only on an actual change thereafter.
+    // reload, or an apply/undo/redo (same hunks, moved positions).
+    // Seeded to the *current* revision on first render, so this never
+    // fires the extra refresh the `.diff-scroll` `onmounted` below
+    // already covers for a brand-new mount — only on an actual change
+    // thereafter.
+    //
+    // Round 3 (review 256 §2) asked for this to move into `use_effect`
+    // (wrapped in `use_reactive!`, since `index` is a plain prop, not a
+    // `Signal`, and Dioxus's own "Non Reactive State" doc says a plain
+    // argument is invisible to effect tracking on its own). Tried live
+    // while building round 3's own resize check: with that change, the
+    // effect never fired at all — not on a tab switch, not even once on
+    // first mount, confirmed over several live runs including a bare,
+    // unconditional `use_effect` with no dependencies at all, which also
+    // never printed. Reverted to the render body (this shape, confirmed
+    // working by round 2's own live check and again here) rather than
+    // ship something proven not to run; see review request 217c for the
+    // live evidence and a request for guidance on the `use_effect`
+    // question.
     let revision = on_screen_revision(&store, index);
     let mut last_on_screen_revision = use_signal(|| revision.clone());
     if revision != *last_on_screen_revision.read() {
@@ -182,7 +197,6 @@ pub fn DiffWorkspace(index: usize) -> Element {
                 // the moment this diff first renders.
                 onmounted: move |_| {
                     spawn(refresh_on_screen_geometry(store, index));
-                    spawn(resize_bridge(store, index, scroll_generation));
                 },
                 // RFC-103 §3: debounced via `scroll_generation` — only the
                 // read that's still current ~100ms after its own scroll
@@ -379,18 +393,44 @@ fn debounced_refresh(store: Store, index: usize, mut scroll_generation: Signal<u
     });
 }
 
-/// RFC-103 round 2 (review 255 §2.2): a window resize can move every
-/// change's own on-screen position exactly as a scroll can, so it earns
-/// the same debounced refresh. `window.addEventListener('resize', ...)`
-/// forwarding through `dioxus.send` is the standard shape for turning a
-/// continuous browser event into Dioxus-reactive state — see
+/// RFC-103 round 2 (review 255 §2.2), fixed in round 3 (review 256 §2): a
+/// window resize can move every change's own on-screen position exactly
+/// as a scroll can, so it earns the same debounced refresh.
+/// `window.addEventListener('resize', ...)` forwarding through
+/// `dioxus.send` is the standard shape for turning a continuous browser
+/// event into Dioxus-reactive state — see
 /// `state::settings::spawn_media_query_bridge`'s own doc for the same
 /// pattern already established for a live CSS media query.
-async fn resize_bridge(store: Store, index: usize, scroll_generation: Signal<u64>) {
+///
+/// Round 2 installed this from `DiffWorkspace`'s own `onmounted`, with
+/// two bugs review 256 found: it kept the `index` it was started with,
+/// so a resize right after a tab switch refreshed the tab just left
+/// (`DiffWorkspace` is never remounted by a plain switch — review 255);
+/// and every Explorer-and-back visit mounted `DiffWorkspace` again,
+/// installing *another* `window` listener that nothing ever removed,
+/// each one sending into a channel nobody read. Round 3: called exactly
+/// once, from `App`'s own `use_hook` (`app.rs`) — a component mounted
+/// for the app's whole lifetime, never remounted by ordinary
+/// navigation — and reads `store.active` fresh every time it fires,
+/// never a captured tab.
+pub(crate) async fn resize_bridge(store: Store, mut generation: Signal<u64>) {
     let mut eval =
         dioxus::document::eval("window.addEventListener('resize', () => { dioxus.send(true); });");
     while eval.recv::<bool>().await.is_ok() {
-        debounced_refresh(store, index, scroll_generation);
+        let my_generation = {
+            let mut g = generation.write();
+            *g += 1;
+            *g
+        };
+        spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if *generation.peek() != my_generation {
+                return;
+            }
+            if let Some(index) = *store.active.read() {
+                refresh_on_screen_geometry(store, index).await;
+            }
+        });
     }
 }
 
@@ -1102,5 +1142,79 @@ mod on_screen_geometry_tab_scoping_tests {
                  'available' from the other tab's stale geometry"
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod resize_bridge_lifecycle_tests {
+    use std::cell::RefCell;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use dioxus::prelude::*;
+
+    /// RFC-103 round 3 (review 256 §2): `resize_bridge` is installed from
+    /// `App`'s own `use_hook` (`app.rs`), never from `DiffWorkspace`'s —
+    /// the whole point being that a `use_hook` in a parent that is itself
+    /// never remounted by ordinary navigation runs exactly once, no
+    /// matter how many times a conditionally-rendered child (standing in
+    /// for `DiffWorkspace` mounting and unmounting as the user visits the
+    /// Explorer and a diff tab in turn) mounts and unmounts underneath
+    /// it. `resize_bridge` itself needs a live webview (`document::eval`)
+    /// to drive directly, so this proves the *placement* invariant it
+    /// relies on — a plain `use_hook`-at-the-parent install counter,
+    /// no JS — with the real resize behaviour (whichever tab is active
+    /// gets refreshed) left to the live check (review 256's own "Show").
+    #[test]
+    fn a_parent_use_hook_installs_once_regardless_of_how_many_times_a_child_remounts() {
+        static INSTALLS: AtomicUsize = AtomicUsize::new(0);
+        thread_local! {
+            static TOGGLE: RefCell<Option<Signal<bool>>> = const { RefCell::new(None) };
+        }
+
+        #[component]
+        fn harness() -> Element {
+            let show_child = use_signal(|| false);
+            TOGGLE.with(|c| *c.borrow_mut() = Some(show_child));
+            // The production shape: one `use_hook` at the parent, never
+            // inside the conditionally-rendered child.
+            use_hook(|| {
+                INSTALLS.fetch_add(1, Ordering::SeqCst);
+            });
+            rsx! {
+                if *show_child.read() {
+                    div { "child" }
+                }
+            }
+        }
+
+        let mut vdom = VirtualDom::new(harness);
+        vdom.rebuild_in_place();
+        assert_eq!(
+            INSTALLS.load(Ordering::SeqCst),
+            1,
+            "the parent's own use_hook must run on its first render"
+        );
+
+        let mut toggle = TOGGLE
+            .with(|c| *c.borrow())
+            .expect("harness must have run at least once");
+        // "Visiting the Explorer and coming back" three times: the child
+        // (standing in for DiffWorkspace) mounts and unmounts, the parent
+        // (standing in for App) never does.
+        for _ in 0..3 {
+            toggle.set(true);
+            vdom.render_immediate_to_vec();
+            toggle.set(false);
+            vdom.render_immediate_to_vec();
+        }
+
+        assert_eq!(
+            INSTALLS.load(Ordering::SeqCst),
+            1,
+            "a use_hook at the parent must run exactly once, regardless \
+             of how many times a conditionally-rendered child mounts and \
+             unmounts beneath it — this is the property resize_bridge's \
+             own placement in App (not DiffWorkspace) relies on"
+        );
     }
 }

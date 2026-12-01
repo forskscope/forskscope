@@ -11,7 +11,9 @@ use crate::state::{
 };
 use crate::ui::layout::statusbar::StatusBar;
 use crate::ui::layout::tabs::TabBar;
-use crate::ui::view::diff::{DiffWorkspace, apply_focused_hunk, move_focus, save_tab};
+use crate::ui::view::diff::{
+    DiffWorkspace, apply_focused_hunk, move_focus, resize_bridge, save_tab,
+};
 use crate::ui::view::explorer::Explorer;
 use crate::ui::view::settings::{ModalLayer, load};
 
@@ -135,6 +137,19 @@ pub fn App() -> Element {
                 message,
             } => open_startup_mismatch_error(&mut store, left, right, message),
         }
+    });
+
+    // RFC-103 round 3 (review 256 §2): one window-resize listener for the
+    // app's own lifetime, installed exactly once here — `App` is mounted
+    // once and never remounted by ordinary navigation, unlike
+    // `DiffWorkspace` (round 2's own mistake: a listener installed from
+    // its `onmounted` multiplied on every Explorer-and-back visit, and
+    // stuck to whichever tab was active when it mounted). `resize_bridge`
+    // reads `store.active` itself, fresh, each time it actually fires, so
+    // it always refreshes whichever diff tab is on screen right now.
+    let resize_generation = use_signal(|| 0u64);
+    use_hook(|| {
+        spawn(resize_bridge(store, resize_generation));
     });
 
     // RFC-089 §2: the desktop window's title follows the selected tab, its
