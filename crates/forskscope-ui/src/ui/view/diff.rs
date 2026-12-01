@@ -6,7 +6,9 @@
 pub mod navigation;
 pub mod toolbar;
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use dioxus::prelude::*;
 
@@ -86,15 +88,23 @@ pub fn DiffWorkspace(index: usize) -> Element {
     // effect never fired at all — not on a tab switch, not even once on
     // first mount, confirmed over several live runs including a bare,
     // unconditional `use_effect` with no dependencies at all, which also
-    // never printed. Reverted to the render body (this shape, confirmed
-    // working by round 2's own live check and again here) rather than
-    // ship something proven not to run; see review request 217c for the
-    // live evidence and a request for guidance on the `use_effect`
-    // question.
+    // never printed. See review request 217c for the live evidence and
+    // a request for guidance on the `use_effect` question.
+    //
+    // Review 258 §2.3: the actual aim was never `use_effect` itself, only
+    // to avoid writing reactive state while this component renders — a
+    // plain `use_signal` read-then-`.set()` does exactly that. Kept
+    // outside Dioxus's reactivity instead, in a `use_hook`-installed
+    // `Rc<RefCell<_>>`: nothing here is a `Signal`, so comparing and
+    // storing it in the render body writes nothing reactive, while still
+    // firing on exactly the renders that already run today (`use_hook`'s
+    // own closure runs once per mount, same as `use_signal`'s
+    // initializer did, and `DiffWorkspace` is never remounted by a plain
+    // tab switch — round 2's own finding).
     let revision = on_screen_revision(&store, index);
-    let mut last_on_screen_revision = use_signal(|| revision.clone());
-    if revision != *last_on_screen_revision.read() {
-        last_on_screen_revision.set(revision.clone());
+    let last_on_screen_revision = use_hook(|| Rc::new(RefCell::new(revision.clone())));
+    if revision != *last_on_screen_revision.borrow() {
+        *last_on_screen_revision.borrow_mut() = revision.clone();
         if revision.is_some() {
             spawn(refresh_on_screen_geometry(store, index));
         }
