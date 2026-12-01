@@ -43,10 +43,12 @@ pub enum RelocateOutcome {
     Both {
         moved: bool,
         /// Where the replaced (correct-path) file was preserved, once
-        /// `moved` — `<file name>.<backup_suffix>`, never overwritten if
-        /// a backup from an earlier, interrupted attempt is already
-        /// there (same non-overwrite policy as
-        /// [`super::repository::ensure_pre_v2_backup`]).
+        /// `moved` — `<file name>.<backup_suffix>`, or `<file
+        /// name>.<backup_suffix>-2`, `-3`, … if an earlier attempt (or an
+        /// older ForskScope writing the misplaced path again after a
+        /// first migration already ran) already left one: every replaced
+        /// file is kept, under a name not yet used, never overwriting an
+        /// earlier backup (review 257 §2.1).
         backup_path: Option<PathBuf>,
     },
     /// A move that should have happened failed — both files are left
@@ -149,8 +151,13 @@ pub fn relocate_misplaced_config_file(
 /// reasoning as [`super::repository::atomic_write_envelope`]'s own doc).
 /// `fs::rename` first (atomic, the common case — both paths share the
 /// same platform config root); a cross-filesystem `rename` failure falls
-/// back to copy-then-remove, copy first so a failure after it still
-/// leaves `from` readable rather than losing the only copy.
+/// back to [`forskscope_edit::save::atomic_replace`] — the same
+/// temp-file-then-rename primitive the repositories' own atomic writes
+/// use (handoff 130 §2: "the existing atomic write and rename
+/// primitives") — rather than a plain `fs::copy`, which truncates `to`
+/// in place: in the "both exist" case `to` is the *correct*, still-live
+/// file, so a failure part-way through a plain copy would have left it
+/// half-written (review 257 §2.2).
 fn move_file(from: &Path, to: &Path) -> Result<(), String> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -158,35 +165,52 @@ fn move_file(from: &Path, to: &Path) -> Result<(), String> {
     if fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    fs::copy(from, to).map_err(|e| e.to_string())?;
+    let bytes = fs::read(from).map_err(|e| e.to_string())?;
+    forskscope_edit::save::atomic_replace(to, &bytes).map_err(|e| e.to_string())?;
     fs::remove_file(from).map_err(|e| e.to_string())
 }
 
-/// The "both exist" case: backs up `correct` (non-overwriting — an
-/// earlier, interrupted attempt's own backup is never replaced), then
-/// moves `misplaced` into `correct`'s place.
+/// The "both exist" case: backs up `correct` under a name not yet used
+/// (never overwriting an earlier backup, however it got there — an
+/// interrupted first attempt, or a second "both exist" round because
+/// something older wrote the misplaced path again), then moves
+/// `misplaced` into `correct`'s place.
 fn replace_with_backup(
     correct: &Path,
     misplaced: &Path,
     backup_suffix: &str,
 ) -> Result<PathBuf, String> {
-    let backup = backup_path(correct, backup_suffix);
-    if !backup.exists() {
-        fs::copy(correct, &backup).map_err(|e| e.to_string())?;
-    }
+    let backup = next_available_backup_path(correct, backup_suffix);
+    fs::copy(correct, &backup).map_err(|e| e.to_string())?;
     move_file(misplaced, correct)?;
     Ok(backup)
 }
 
-fn backup_path(path: &Path, suffix: &str) -> PathBuf {
+/// `<file name>.<suffix>` if nothing is there yet, otherwise
+/// `<file name>.<suffix>-2`, `-3`, … — the first name not already taken,
+/// so every replaced file gets its own, never overwriting a backup a
+/// previous call already left (review 257 §2.1).
+fn next_available_backup_path(path: &Path, suffix: &str) -> PathBuf {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let backup_name = format!("{name}.{suffix}");
-    match path.parent() {
-        Some(parent) => parent.join(backup_name),
-        None => PathBuf::from(backup_name),
+    let parent = path.parent();
+    let mut attempt = 1u32;
+    loop {
+        let backup_name = if attempt == 1 {
+            format!("{name}.{suffix}")
+        } else {
+            format!("{name}.{suffix}-{attempt}")
+        };
+        let candidate = match parent {
+            Some(parent) => parent.join(&backup_name),
+            None => PathBuf::from(&backup_name),
+        };
+        if !candidate.exists() {
+            return candidate;
+        }
+        attempt += 1;
     }
 }
 
@@ -395,7 +419,9 @@ mod tests {
     }
 
     /// An earlier, interrupted migration attempt's own backup is never
-    /// overwritten by a second attempt.
+    /// overwritten by a second attempt — this time's replaced file is
+    /// kept too, under `-2`, not discarded just because `before-0.204`
+    /// was already taken (review 257 §2.1).
     #[test]
     fn an_existing_backup_is_never_overwritten() {
         let dir = scratch("backup-exists");
@@ -414,12 +440,112 @@ mod tests {
         fs::write(&misplaced, b"{\"newer\":true}").unwrap();
 
         let outcome = relocate_misplaced_config_file(&correct, &misplaced, "before-0.204", true);
-        assert!(matches!(outcome, RelocateOutcome::Both { moved: true, .. }));
+        let RelocateOutcome::Both {
+            moved: true,
+            backup_path: Some(backup),
+        } = &outcome
+        else {
+            panic!("expected Both {{ moved: true, backup_path: Some(_) }}, got {outcome:?}");
+        };
         assert_eq!(
             fs::read(root.join("settings.json.before-0.204")).unwrap(),
             b"{\"first-attempt-backup\":true}",
             "a pre-existing backup must never be clobbered by a later attempt"
         );
+        assert_eq!(
+            backup.file_name().unwrap(),
+            "settings.json.before-0.204-2",
+            "this run's own replaced file must be kept too, not silently dropped"
+        );
+        assert_eq!(
+            fs::read(backup).unwrap(),
+            b"{\"current-correct\":true}",
+            "the file this run actually replaced must be the one found at -2"
+        );
+    }
+
+    /// Both exist twice in a row — an older ForskScope (or an older
+    /// binary on a portable drive used on another machine) writes the
+    /// misplaced path again after a first migration already ran. All
+    /// three versions of the content must survive, each under its own
+    /// name, none silently destroyed (review 257 §2.1 — this is the
+    /// scenario the earlier fix got wrong: `before-0.204` already
+    /// existing used to mean *no* backup was taken, and the misplaced
+    /// file replaced the correct one with nothing kept).
+    #[test]
+    fn both_exist_twice_in_a_row_keeps_every_replaced_version() {
+        let dir = scratch("both-twice");
+        let root = dir.join("correct-root");
+        let correct = root.join("settings.json");
+        let misplaced_dir = root.join("forskscope");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&misplaced_dir).unwrap();
+        let misplaced = misplaced_dir.join("settings.json");
+
+        // Run 1: only misplaced exists (a fresh 0.200.0-0.203.x install).
+        fs::write(&misplaced, b"{\"version\":1}").unwrap();
+        let outcome = relocate_misplaced_config_file(&correct, &misplaced, "before-0.204", true);
+        assert_eq!(outcome, RelocateOutcome::Misplaced { moved: true });
+        assert_eq!(fs::read(&correct).unwrap(), b"{\"version\":1}");
+
+        // The user changes settings under 0.204 - now in the correct file.
+        fs::write(&correct, b"{\"version\":2}").unwrap();
+
+        // An older version writes the misplaced path again.
+        fs::create_dir_all(&misplaced_dir).unwrap();
+        fs::write(&misplaced, b"{\"version\":3}").unwrap();
+
+        // Run 2: both exist again.
+        let outcome = relocate_misplaced_config_file(&correct, &misplaced, "before-0.204", true);
+        let RelocateOutcome::Both {
+            moved: true,
+            backup_path: Some(backup),
+        } = &outcome
+        else {
+            panic!("expected Both {{ moved: true, backup_path: Some(_) }}, got {outcome:?}");
+        };
+        assert_eq!(
+            fs::read(&correct).unwrap(),
+            b"{\"version\":3}",
+            "the second misplaced write wins at the correct path"
+        );
+        // Run 1 was "only misplaced" (nothing to back up yet), so this is
+        // the first backup actually taken - it gets the plain name.
+        assert_eq!(
+            backup.file_name().unwrap(),
+            "settings.json.before-0.204",
+            "the first backup actually taken gets the plain name"
+        );
+        assert_eq!(
+            fs::read(backup).unwrap(),
+            b"{\"version\":2}",
+            "the user's own 0.204 settings must survive this run, not be destroyed"
+        );
+
+        // A third round, now that a backup already exists: the next one
+        // must land at -2, not collide with or replace it.
+        fs::write(&correct, b"{\"version\":4}").unwrap();
+        fs::create_dir_all(&misplaced_dir).unwrap();
+        fs::write(&misplaced, b"{\"version\":5}").unwrap();
+        let outcome = relocate_misplaced_config_file(&correct, &misplaced, "before-0.204", true);
+        let RelocateOutcome::Both {
+            moved: true,
+            backup_path: Some(backup_2),
+        } = &outcome
+        else {
+            panic!("expected Both {{ moved: true, backup_path: Some(_) }}, got {outcome:?}");
+        };
+        assert_eq!(
+            backup_2.file_name().unwrap(),
+            "settings.json.before-0.204-2"
+        );
+        assert_eq!(fs::read(backup_2).unwrap(), b"{\"version\":4}");
+        assert_eq!(
+            fs::read(root.join("settings.json.before-0.204")).unwrap(),
+            b"{\"version\":2}",
+            "the first backup must still be exactly what it was"
+        );
+        assert_eq!(fs::read(&correct).unwrap(), b"{\"version\":5}");
     }
 
     /// A move that should have happened fails: `correct`'s own parent is
