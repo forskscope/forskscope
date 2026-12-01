@@ -166,6 +166,15 @@ than English does,** so a new language is added on these terms
 
 ---
 
+## Migrations
+
+Code that reads data written by an older version (a settings format, a
+file location) is added **together with its removal condition**: a date or
+a release, recorded in the register (`ROADMAP.md`) and in a comment at the
+code itself. It's removed in a named release, with a CHANGELOG line. The
+user guide keeps a short manual-recovery note for anyone who upgrades past
+it, so no one is left with defaults and no explanation.
+
 ## RFC governance
 
 RFC numbers are never reused. Lifecycle changes (moving an RFC between
