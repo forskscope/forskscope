@@ -318,7 +318,9 @@ mod tests {
         let settings_dir = dir.join("forskscope");
         std::fs::create_dir_all(&settings_dir).unwrap();
         std::fs::write(settings_dir.join("settings.json"), b"{\"on_disk\":true}").unwrap();
-        let _guard = ConfigRootOverrideGuard::set(dir.clone());
+        // F246: the override names the same folder config_dir() would
+        // return — already "forskscope", not a parent of it.
+        let _guard = ConfigRootOverrideGuard::set(settings_dir.clone());
 
         let resolution = SettingsRuntimeResolution {
             value: PersistedSettings::default(),
@@ -364,7 +366,9 @@ mod tests {
         let session_dir = dir.join("forskscope");
         std::fs::create_dir_all(&session_dir).unwrap();
         std::fs::write(session_dir.join("session.json"), b"{\"on_disk\":true}").unwrap();
-        let _guard = ConfigRootOverrideGuard::set(dir.clone());
+        // F246: the override names the same folder config_dir() would
+        // return — already "forskscope", not a parent of it.
+        let _guard = ConfigRootOverrideGuard::set(session_dir.clone());
 
         let resolution = SessionRuntimeResolution {
             value: PersistedSession::default(),

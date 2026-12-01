@@ -78,6 +78,19 @@ thread_local! {
 /// returning `None` there and falling through to the Installed-mode
 /// default is an inert fallback for a path this crate's own code never
 /// actually constructs for I/O in that mode, not a correctness dependency.
+///
+/// F246 (handoff 130, review 256 §3): **one join, not two.**
+/// [`crate::startup_mode::config_dir`] already resolves the *exact*
+/// folder a file belongs in — `<platform config dir>/forskscope` for
+/// Installed (its own `real_config_dir`), or the chosen folder itself,
+/// unchanged, for Portable (RFC-091 §2's "no `forskscope` subfolder").
+/// `beaeb9d` (F237, `0.200.0`) added a *second* `.join("forskscope")`
+/// here, on top of a root that—for Installed—already ended in
+/// `forskscope`, and—for Portable—was never supposed to gain that
+/// subfolder at all. Every `0.200.0`–`0.203.x` write landed one folder
+/// deeper than any other release reads from. Fixed by not re-adding it:
+/// the root this function receives, from the override or from
+/// `config_dir()`, is already exactly where the file belongs.
 pub(crate) fn config_file_path(file_name: &str) -> PathBuf {
     let override_root = CONFIG_ROOT_OVERRIDE.with(|o| o.borrow().clone());
     // F237: under cfg(test), a missing override is a bug, not a case to
@@ -99,7 +112,24 @@ pub(crate) fn config_file_path(file_name: &str) -> PathBuf {
     let root = override_root
         .or_else(crate::startup_mode::config_dir)
         .unwrap_or_else(|| PathBuf::from("."));
-    root.join("forskscope").join(file_name)
+    root.join(file_name)
+}
+
+/// F246 (handoff 130 §2): the path `config_file_path` resolved to before
+/// this fix — `0.200.0`–`0.203.x`'s own misplaced location for the same
+/// file, computed from the exact same root `config_file_path` itself
+/// uses (one function still decides the root; this just joins it
+/// differently), so there remains exactly one place that root comes
+/// from. Used only by the one-time startup relocation
+/// (`ui/view/settings.rs`'s `load`, `state/session.rs`'s
+/// `resolve_session`) — every other call site wants the current,
+/// correct path and calls `config_file_path` directly.
+pub(crate) fn misplaced_config_file_path(file_name: &str) -> PathBuf {
+    let correct = config_file_path(file_name);
+    match correct.parent() {
+        Some(root) => root.join("forskscope").join(file_name),
+        None => PathBuf::from("forskscope").join(file_name),
+    }
 }
 
 /// F95: a test-only, thread-local override of the root [`config_file_path`]
@@ -549,7 +579,8 @@ pub(crate) fn with_test_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
 #[cfg(test)]
 mod tests {
     use super::{
-        ConfigRootOverrideGuard, Notice, NoticeSeverity, config_file_path, with_test_store,
+        ConfigRootOverrideGuard, Notice, NoticeSeverity, config_file_path,
+        misplaced_config_file_path, with_test_store,
     };
     use dioxus::prelude::ReadableExt;
 
@@ -603,10 +634,7 @@ mod tests {
     fn config_file_path_honors_the_override() {
         let root = std::path::PathBuf::from("/f95-override-root");
         let _guard = ConfigRootOverrideGuard::set(root.clone());
-        assert_eq!(
-            config_file_path("session.json"),
-            root.join("forskscope").join("session.json")
-        );
+        assert_eq!(config_file_path("session.json"), root.join("session.json"));
     }
 
     /// F237: the override must not outlive its guard — falsified by
@@ -619,13 +647,61 @@ mod tests {
         let root = std::path::PathBuf::from("/f95-override-root");
         {
             let _guard = ConfigRootOverrideGuard::set(root.clone());
-            assert_eq!(
-                config_file_path("session.json"),
-                root.join("forskscope").join("session.json")
-            );
+            assert_eq!(config_file_path("session.json"), root.join("session.json"));
         }
         // The guard has dropped — F237: this must now panic rather than
         // silently resolve a real per-user folder.
         config_file_path("session.json");
+    }
+
+    // ── F246 (handoff 130): one join, not two ───────────────────────────────
+
+    /// An Installed-mode root — already ending in `forskscope`, exactly
+    /// what `startup_mode::real_config_dir()` returns — must resolve to
+    /// *itself* joined with the file name, not `forskscope` a second
+    /// time. **Fails on the pre-fix code**: the override names the same
+    /// folder `config_dir()` would return (handoff 130 §1's own
+    /// instruction), so the old `root.join("forskscope").join(file_name)`
+    /// produced `…/forskscope/forskscope/settings.json`.
+    #[test]
+    fn config_file_path_resolves_one_join_for_an_installed_style_root() {
+        let root = std::path::PathBuf::from("/f246-config-home/forskscope");
+        let _guard = ConfigRootOverrideGuard::set(root.clone());
+        assert_eq!(
+            config_file_path("settings.json"),
+            root.join("settings.json"),
+            "an Installed-mode root must not gain a second forskscope/ join"
+        );
+    }
+
+    /// A Portable-mode root — the user's own chosen folder, never named
+    /// `forskscope` (RFC-091 §2: "no forskscope subfolder") — must
+    /// likewise resolve to itself joined with the file name. **Fails on
+    /// the pre-fix code** the same way: the old code wrote to
+    /// `forskscope-data/forskscope/settings.json`, reported directly in
+    /// F246's row.
+    #[test]
+    fn config_file_path_resolves_one_join_for_a_portable_style_root() {
+        let root = std::path::PathBuf::from("/media/usb/forskscope-data");
+        let _guard = ConfigRootOverrideGuard::set(root.clone());
+        assert_eq!(
+            config_file_path("settings.json"),
+            root.join("settings.json"),
+            "a Portable-mode root must never gain a forskscope/ subfolder at all"
+        );
+    }
+
+    /// `misplaced_config_file_path` names exactly the pre-fix location —
+    /// the one real `0.200.0`–`0.203.x` installs actually wrote to —
+    /// computed from the same root `config_file_path` itself resolves,
+    /// not a second, separately-maintained root.
+    #[test]
+    fn misplaced_config_file_path_names_the_pre_fix_location() {
+        let root = std::path::PathBuf::from("/f246-config-home/forskscope");
+        let _guard = ConfigRootOverrideGuard::set(root.clone());
+        assert_eq!(
+            misplaced_config_file_path("settings.json"),
+            root.join("forskscope").join("settings.json")
+        );
     }
 }

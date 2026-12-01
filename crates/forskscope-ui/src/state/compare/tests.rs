@@ -605,7 +605,9 @@ fn opening_a_tab_persists_the_session_without_any_further_render() {
     // thing this test proves runs synchronously) resolves `config_file_path`
     // on this calling thread, never from a spawned task, so the override
     // covers exactly the work this test needs it to.
-    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home.clone());
+    // F246: the override names the same folder config_dir() would
+    // return — already "forskscope", not a parent of it.
+    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home.join("forskscope"));
 
     crate::state::with_test_store(|store| {
         open_compare_request(store, normal_request(left.clone(), right.clone()));
@@ -1341,7 +1343,9 @@ fn activate_adjacent_tab_switching_to_a_file_tab_saves_the_session() {
     fs::write(&right2, "b right\n").unwrap();
     let config_home = dir.join("config");
     fs::create_dir_all(&config_home).unwrap();
-    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home.clone());
+    // F246: the override names the same folder config_dir() would
+    // return — already "forskscope", not a parent of it.
+    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home.join("forskscope"));
 
     crate::state::with_test_store(|store| {
         open_compare(store, left1, right1);

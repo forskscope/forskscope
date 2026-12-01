@@ -14,10 +14,36 @@ use forskscope_ui_logic::SessionRecoveryView;
 
 use crate::i18n::TranslatableMessage;
 use crate::state::compare::open_compare;
-use crate::state::{Modal, Notice, Store, config_file_path};
+use crate::state::{Modal, Notice, Store, config_file_path, misplaced_config_file_path};
 
 fn repository() -> SessionRepository {
     SessionRepository::new(config_file_path("session.json"))
+}
+
+/// F246 (handoff 130): the repository [`resolve_session`] reads
+/// through — once, at startup, brings `session.json` back from its
+/// pre-`0.204.0` misplaced location first (handoff 130 §2's own rule),
+/// then reads from wherever that rule says to. Every *other* call site
+/// (`save_session`, by way of [`repository`]) wants the plain,
+/// current-release path: by the time a save can happen this run,
+/// `resolve_session` has already run once, so there is nothing left to
+/// relocate.
+///
+/// `writable` is a parameter, not read from
+/// [`crate::startup_mode::is_portable_read_only`] here, so a test can
+/// drive both branches directly — that query reads a process-wide
+/// `OnceLock` no test can safely set without racing every other test in
+/// the same binary.
+fn repository_for_load(writable: bool) -> SessionRepository {
+    let correct = config_file_path("session.json");
+    let misplaced = misplaced_config_file_path("session.json");
+    let outcome = forskscope_desktop::persist::schema::relocate::relocate_misplaced_config_file(
+        &correct,
+        &misplaced,
+        "before-0.204",
+        writable,
+    );
+    SessionRepository::new(outcome.read_path(&correct, &misplaced).to_path_buf())
 }
 
 /// Persist the current open tabs for restoration on next launch. A no-op
@@ -144,7 +170,9 @@ pub fn resolve_session(store: &mut Store) -> (SessionRuntimeResolution, Option<N
         store.session_write_disabled.set(true);
         return (resolution, None);
     }
-    let mut resolution = load_session(&repository());
+    let mut resolution = load_session(&repository_for_load(
+        !crate::startup_mode::is_portable_read_only(),
+    ));
     if crate::startup_mode::is_portable_read_only() {
         resolution.write_disabled = true;
     }

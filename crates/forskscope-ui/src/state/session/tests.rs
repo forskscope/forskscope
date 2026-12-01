@@ -20,8 +20,8 @@ use forskscope_desktop::persist::schema::session::{
 };
 
 use super::{
-    build_save_payload, load_session, persist_session, recovery_modal, request_close_file_tab,
-    reset_session, restore_tabs, save_session_if_allowed, set_active_tab,
+    build_save_payload, load_session, persist_session, recovery_modal, repository_for_load,
+    request_close_file_tab, reset_session, restore_tabs, save_session_if_allowed, set_active_tab,
 };
 use crate::state::{ConfigRootOverrideGuard, Modal, with_test_store};
 
@@ -50,7 +50,9 @@ fn restore_fixture(tag: &str) -> RestoreFixture {
     ));
     let config_home = dir.join("config");
     fs::create_dir_all(&config_home).unwrap();
-    let _config_root = ConfigRootOverrideGuard::set(config_home);
+    // F246: the override names the same folder config_dir() would
+    // return — already "forskscope", not a parent of it.
+    let _config_root = ConfigRootOverrideGuard::set(config_home.join("forskscope"));
     RestoreFixture { dir, _config_root }
 }
 
@@ -509,4 +511,121 @@ fn request_close_file_tab_asks_first_when_dirty() {
         );
         assert!(matches!(*store.modal.read(), Modal::ConfirmClose(0)));
     });
+}
+
+// ── F246 (handoff 130): repository_for_load relocates session.json from
+//    its pre-0.204.0 misplaced location ─────────────────────────────────
+
+fn config_root(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("fsk-ui-session-f246-{tag}-{}", std::process::id()))
+}
+
+fn session_with(marker: &str) -> PersistedSession {
+    PersistedSession {
+        tabs: vec![PersistedComparePair {
+            left: PathBuf::from(format!("/{marker}/left.txt")),
+            right: PathBuf::from(format!("/{marker}/right.txt")),
+        }],
+        active_tab: Some(0),
+    }
+}
+
+/// `0.200.0`–`0.203.x` never wrote to the correct path at all — only
+/// misplaced. Writable: moved into place, and read from there.
+#[test]
+fn repository_for_load_moves_a_session_file_found_only_at_the_misplaced_path() {
+    let root = config_root("only-misplaced");
+    let _ = fs::remove_dir_all(&root);
+    let misplaced_dir = root.join("forskscope");
+    fs::create_dir_all(&misplaced_dir).unwrap();
+    SessionRepository::new(misplaced_dir.join("session.json"))
+        .save(&session_with("misplaced-only"))
+        .unwrap();
+    let _guard = ConfigRootOverrideGuard::set(root.clone());
+
+    let repo = repository_for_load(true);
+    match repo.load() {
+        PersistenceLoad::Current { value } => assert_eq!(
+            value.tabs[0].left,
+            PathBuf::from("/misplaced-only/left.txt")
+        ),
+        other => panic!("expected Current, got {other:?}"),
+    }
+    assert!(
+        root.join("session.json").exists(),
+        "the misplaced file must have been moved into the correct path"
+    );
+    assert!(
+        !misplaced_dir.exists(),
+        "the empty misplaced folder must be removed"
+    );
+}
+
+/// Both exist: the misplaced file (written by `0.200.0`–`0.203.x`, which
+/// never read the correct one back) wins; the file it replaces is kept,
+/// not deleted.
+#[test]
+fn repository_for_load_prefers_the_misplaced_session_file_when_both_exist() {
+    let root = config_root("both");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    SessionRepository::new(root.join("session.json"))
+        .save(&session_with("old-correct"))
+        .unwrap();
+    let misplaced_dir = root.join("forskscope");
+    fs::create_dir_all(&misplaced_dir).unwrap();
+    SessionRepository::new(misplaced_dir.join("session.json"))
+        .save(&session_with("newer-misplaced"))
+        .unwrap();
+    let _guard = ConfigRootOverrideGuard::set(root.clone());
+
+    let repo = repository_for_load(true);
+    match repo.load() {
+        PersistenceLoad::Current { value } => assert_eq!(
+            value.tabs[0].left,
+            PathBuf::from("/newer-misplaced/left.txt"),
+            "the misplaced (more recent) file must win"
+        ),
+        other => panic!("expected Current, got {other:?}"),
+    }
+    let backup_repo = SessionRepository::new(root.join("session.json.before-0.204"));
+    match backup_repo.load() {
+        PersistenceLoad::Current { value } => assert_eq!(
+            value.tabs[0].left,
+            PathBuf::from("/old-correct/left.txt"),
+            "the replaced file must be preserved, not discarded"
+        ),
+        other => panic!("expected the backup to still load as Current, got {other:?}"),
+    }
+}
+
+/// Read-only Portable (RFC-091 §2): the misplaced file is read from —
+/// the rule still applies — but nothing on disk is written.
+#[test]
+fn repository_for_load_reads_the_misplaced_session_file_without_writing_when_read_only() {
+    let root = config_root("read-only");
+    let _ = fs::remove_dir_all(&root);
+    let misplaced_dir = root.join("forskscope");
+    fs::create_dir_all(&misplaced_dir).unwrap();
+    SessionRepository::new(misplaced_dir.join("session.json"))
+        .save(&session_with("read-only-misplaced"))
+        .unwrap();
+    let _guard = ConfigRootOverrideGuard::set(root.clone());
+
+    let repo = repository_for_load(false);
+    match repo.load() {
+        PersistenceLoad::Current { value } => assert_eq!(
+            value.tabs[0].left,
+            PathBuf::from("/read-only-misplaced/left.txt")
+        ),
+        other => panic!("expected Current, got {other:?}"),
+    }
+    assert!(
+        !root.join("session.json").exists(),
+        "read-only must never write the correct path"
+    );
+    assert!(
+        misplaced_dir.join("session.json").exists(),
+        "read-only must never remove the source"
+    );
 }

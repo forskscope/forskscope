@@ -80,7 +80,9 @@ mod tests {
             std::env::temp_dir().join(format!("fsk-ui-select-profile-{}", std::process::id()));
         let config_home = dir.join("config");
         std::fs::create_dir_all(&config_home).unwrap();
-        let _config_root = ConfigRootOverrideGuard::set(config_home.clone());
+        // F246: the override names the same folder config_dir() would
+        // return — already "forskscope", not a parent of it.
+        let _config_root = ConfigRootOverrideGuard::set(config_home.join("forskscope"));
 
         with_test_store(|store| {
             let profile_count = store.settings.read().profiles.len();

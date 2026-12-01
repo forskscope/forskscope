@@ -14,7 +14,9 @@ use forskscope_desktop::persist::schema::settings::{PersistedSettings, SettingsR
 use forskscope_desktop::persist::schema::{PersistenceCommitError, PersistenceIoError};
 use forskscope_ui_logic::SettingsRecoveryView;
 
-use crate::state::{AppSettings, Lang, Modal, Notice, Store, Theme, config_file_path};
+use crate::state::{
+    AppSettings, Lang, Modal, Notice, Store, Theme, config_file_path, misplaced_config_file_path,
+};
 use crate::ui::overlay::keybindings::KeyboardRefModal;
 use crate::ui::overlay::modals::{
     AboutModal, BatchCopyModal, BatchResultModal, CloseTabModal, ConfirmDiffOptionChangeModal,
@@ -31,6 +33,31 @@ mod tests;
 
 fn repository() -> SettingsRepository {
     SettingsRepository::new(config_file_path("settings.json"))
+}
+
+/// F246 (handoff 130): the repository [`load`] reads through — once, at
+/// startup, brings `settings.json` back from its pre-`0.204.0` misplaced
+/// location first (handoff 130 §2's own rule), then reads from wherever
+/// that rule says to. Every *other* call site (`persist`, by way of
+/// [`repository`]) wants the plain, current-release path: by the time a
+/// save can happen this run, `load` has already run once, so there is
+/// nothing left to relocate.
+///
+/// `writable` is a parameter, not read from
+/// [`crate::startup_mode::is_portable_read_only`] here, so a test can
+/// drive both branches directly — that query reads a process-wide
+/// `OnceLock` no test can safely set without racing every other test in
+/// the same binary.
+fn repository_for_load(writable: bool) -> SettingsRepository {
+    let correct = config_file_path("settings.json");
+    let misplaced = misplaced_config_file_path("settings.json");
+    let outcome = forskscope_desktop::persist::schema::relocate::relocate_misplaced_config_file(
+        &correct,
+        &misplaced,
+        "before-0.204",
+        writable,
+    );
+    SettingsRepository::new(outcome.read_path(&correct, &misplaced).to_path_buf())
 }
 
 /// Merges `store.settings`'s UI-editable fields onto the cached canonical
@@ -107,7 +134,9 @@ pub fn load() -> (
         let settings = AppSettings::from_v2(&resolution.value);
         return (settings, resolution, None);
     }
-    let (settings, mut resolution, initial_system_color_scheme) = load_settings(&repository());
+    let (settings, mut resolution, initial_system_color_scheme) = load_settings(
+        &repository_for_load(!crate::startup_mode::is_portable_read_only()),
+    );
     if crate::startup_mode::is_portable_read_only() {
         resolution.write_disabled = true;
     }
