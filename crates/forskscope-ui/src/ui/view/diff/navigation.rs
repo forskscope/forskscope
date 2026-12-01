@@ -186,7 +186,11 @@ pub(crate) fn can_move_focus_on_screen(
 
 #[derive(serde::Deserialize)]
 struct RawChangeRect {
-    id: HunkId,
+    // A JS string, not a number: see `read_change_rects`'s own doc for
+    // why a bare JS number literal loses precision for a `HunkId` this
+    // large (fnv1a64 output, uniformly distributed across the full u64
+    // range — virtually always past Number.MAX_SAFE_INTEGER).
+    id: String,
     top: f64,
     bottom: f64,
 }
@@ -215,9 +219,24 @@ pub(crate) async fn read_change_rects(all_change_ids: &[HunkId]) -> Option<OnScr
     if all_change_ids.is_empty() {
         return None;
     }
+    // Quoted: `HunkId` is `fnv1a64`'s own output (RFC-086 §4), uniformly
+    // distributed across the full u64 range, so it is past
+    // `Number.MAX_SAFE_INTEGER` (2^53) for all but a vanishing fraction
+    // of real hunks. A *bare* JS number literal that large silently
+    // rounds to the nearest representable double the moment the engine
+    // parses it — found live while building RFC-103 round 3's own
+    // resize check (review 256 §2): `'h-' + id` on the rounded value
+    // never matched the real element's exact `id="h-{hunk_id}"`
+    // attribute, so `getElementById` always returned null, `container`
+    // was always null, and this function has returned `None` for every
+    // hunk id past that threshold since §3 first shipped — §3's own
+    // on-screen rule degraded to plain stepping every time, silently.
+    // Kept as a JS *string* end to end (the ids array, the lookup
+    // concatenation, and the id sent back in each rect) sidesteps this
+    // entirely — exact string equality, never a numeric round trip.
     let ids_js = all_change_ids
         .iter()
-        .map(ToString::to_string)
+        .map(|id| format!("\"{id}\""))
         .collect::<Vec<_>>()
         .join(",");
     let js = format!(
@@ -246,10 +265,12 @@ pub(crate) async fn read_change_rects(all_change_ids: &[HunkId]) -> Option<OnScr
         rects: g
             .rects
             .into_iter()
-            .map(|r| ChangeRect {
-                hunk_id: r.id,
-                top: r.top,
-                bottom: r.bottom,
+            .filter_map(|r| {
+                Some(ChangeRect {
+                    hunk_id: r.id.parse().ok()?,
+                    top: r.top,
+                    bottom: r.bottom,
+                })
             })
             .collect(),
     })
