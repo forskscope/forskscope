@@ -5,7 +5,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [0.203.1] — Unreleased
+## [0.204.0] — 2026-12-01
+
+**Step through changes, and your settings back.**
+
+### Fixed
+
+- **Settings and restored tabs come back after upgrading.** Versions
+  0.200.0 to 0.203.0 kept them one folder too deep, so every upgrade
+  started with the default settings and no restored tabs. They're moved
+  back the first time 0.204.0 starts, in a portable folder too. If you
+  changed settings since upgrading, those are kept, and the earlier ones are
+  saved beside them as `settings.json.before-0.204`; the guide's
+  *Troubleshooting* page says how to go back to them (F246).
+- **Pressing Enter to apply changes one by one applies exactly the
+  highlighted change.** Once an earlier change had been applied, Enter could
+  apply a different one from the one highlighted and skip a change (F245).
+
+### Changed
+
+- **Previous change and Next change (F7, F8) stop at the first and last
+  change** instead of jumping silently to the other end. The button that
+  can't go further is shown unavailable and keeps keyboard focus (#108).
+- **They continue from what's on screen.** After you scroll, the next press
+  starts from what you're looking at, not from where you were (#109).
+- **Enter applies only a change you can see.** If the highlighted change
+  has scrolled out of view, Enter first brings it back; press it again to
+  apply. After applying, the highlight moves to the next change not yet
+  applied.
+- **Undo and Redo keep keyboard focus** when they become unavailable.
 
 ## [0.203.0] — 2026-11-28
 

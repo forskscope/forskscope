@@ -1,7 +1,7 @@
 # Handoff 128 — F242's last part: the Explorer's status on Windows
 
-**From:** architect. **Date:** 2026-11-30. **Release:** `0.204.0` (owner,
-2026-11-30). **RFC:** `rfcs/done/102-messages-that-need-attention-are-heard.md`, §3
+**From:** architect. **Date:** 2026-11-30. **Release:** `0.205.0` (moved from `0.204.0` by the owner on 2026-12-01;
+scoped 2026-11-30). **RFC:** `rfcs/done/102-messages-that-need-attention-are-heard.md`, §3
 (the permanent, cleared-then-set region). **A finding, one bounded check.** Read: handoff 121 (all three
 rounds), replies 209b and 209c, review 253 §3.
 

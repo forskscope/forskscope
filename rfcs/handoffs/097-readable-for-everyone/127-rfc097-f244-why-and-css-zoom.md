@@ -1,7 +1,7 @@
 # Handoff 127 — F244, step 1: why re-applying works in the probe, and CSS zoom
 
-**From:** architect. **Date:** 2026-11-30. **Release:** `0.204.0` (owner,
-2026-11-30). **RFC:** `rfcs/done/097-readable-for-everyone.md`, stage 1 (*Text size*).
+**From:** architect. **Date:** 2026-11-30. **Release:** `0.205.0` (moved from `0.204.0` by the owner on 2026-12-01;
+scoped 2026-11-30). **RFC:** `rfcs/done/097-readable-for-everyone.md`, stage 1 (*Text size*).
 **A finding, investigate first. No product change on `main`.**
 Read: F244's row, review 253 §1, review 254, replies 213 and 213b.
 

@@ -1,6 +1,6 @@
 # RFC 103: Stepping Through Changes — Stop at the Ends, Start From What's on Screen
 
-**Status.** Accepted.
+**Status.** Implemented in `0.204.0` (handoff 129; reviews 255–259).
 **Proposed.** 2026-11-30 by the architect, for GitHub issues #108 and #109.
 The owner accepted the scope and the direction the same day, with `0.204.0`'s
 scope: Next and Previous **stop at the first and last change** instead of

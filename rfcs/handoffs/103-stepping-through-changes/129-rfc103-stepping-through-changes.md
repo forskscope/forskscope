@@ -1,7 +1,7 @@
 # Handoff 129 — RFC-103: stepping through changes, with F245 first
 
 **From:** architect. **Date:** 2026-11-30. **Release:** `0.204.0`.
-**RFC:** `rfcs/accepted/103-stepping-through-changes.md`, accepted by the
+**RFC:** `rfcs/done/103-stepping-through-changes.md`, accepted by the
 owner on 2026-11-30. **Read it whole first:** the design is there; this
 handoff gives the order and the evidence.
 **GitHub issues:** #108, #109. **Register:** F245.

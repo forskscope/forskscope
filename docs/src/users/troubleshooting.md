@@ -174,6 +174,26 @@ Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" `
 
 ---
 
+## Settings reset after upgrading to 0.200.0–0.203.0
+
+Versions 0.200.0 to 0.203.0 kept your settings and restored tabs one folder
+too deep (a second `forskscope` folder inside the usual one), so after
+upgrading they started with the default settings and no restored tabs.
+
+**From 0.204.0, ForskScope moves them back the first time it starts:**
+- **If you haven't changed any settings since upgrading,** your earlier
+  settings simply come back.
+- **If you have,** those newer settings are kept, and your earlier ones are
+  saved beside them as `settings.json.before-0.204` (and the tabs as
+  `session.json.before-0.204`). Nothing is deleted.
+
+To go back to the earlier settings: quit ForskScope, then rename
+`settings.json.before-0.204` to `settings.json` in the config folder listed
+below, replacing the current file. A portable copy keeps both files in its
+data folder instead.
+
+---
+
 ## Session not restored on restart
 
 ForskScope saves open file comparison tabs, and which one was active, when
