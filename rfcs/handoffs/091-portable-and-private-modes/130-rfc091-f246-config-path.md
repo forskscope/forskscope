@@ -86,3 +86,19 @@ before every push. **After any real-UI run,** list the home folder's config,
 cache, data and state folders (names and times only).
 
 Reply in `.git-exclude/review-request/218-config-path.md`.
+
+## Round 2 (2026-12-01, review 257)
+
+**The path, the rule and the wiring are approved.** Three fixes:
+1. **Every replaced file is kept.** Today the second time both files exist
+   (an older version re-wrote the misplaced one), the backup name is taken,
+   so no copy is made and the correct file is overwritten. Use an unused
+   name each time (`.before-0.204`, `.before-0.204-2`, …). Test: both exist
+   twice in a row; all three contents survive.
+2. **The copy fallback writes a temporary file, then renames it.**
+   `fs::copy` over an existing file can leave it half-written. Reuse the
+   repository's atomic write if it fits.
+3. **`session.sh` seeds the correct path,** with its comment corrected.
+   Show the diff. A plain launch then leaves no `forskscope/` folder.
+
+Reply in `.git-exclude/review-request/218b-config-path.md`.
