@@ -127,3 +127,14 @@ Reply in `.git-exclude/review-request/217b-stepping-through-changes.md`.
 (live, AT-SPI), and one listener after three Explorer round trips.
 
 Reply in `.git-exclude/review-request/217c-stepping-through-changes.md`.
+
+## Round 4 (2026-12-01, review 258)
+
+**Round 3 is approved,** including the hunk ids sent as strings (they were
+past 2^53, so §3 had never run in the real app). **One tidy:** keep the
+last-seen revision in a `use_hook(|| Rc<RefCell<…>>)` instead of a signal
+written during render, and spawn the refresh as now. **Don't pursue
+`use_effect` further.** Show the commit, CI green and the tab-switch live
+check passing once.
+
+Reply in `.git-exclude/review-request/217d-stepping-through-changes.md`.

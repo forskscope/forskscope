@@ -102,3 +102,7 @@ Reply in `.git-exclude/review-request/218-config-path.md`.
    Show the diff. A plain launch then leaves no `forskscope/` folder.
 
 Reply in `.git-exclude/review-request/218b-config-path.md`.
+
+## Closed (2026-12-01, review 258)
+
+**Complete.** F246 is done (`663b4f4`, `8f303a1`).
