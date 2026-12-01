@@ -138,3 +138,9 @@ written during render, and spawn the refresh as now. **Don't pursue
 check passing once.
 
 Reply in `.git-exclude/review-request/217d-stepping-through-changes.md`.
+
+## Closed (2026-12-01, review 259)
+
+**Complete.** RFC-103 is implemented on `main` (`4a89970`…`5a116ec`;
+reviews 255–259). **Still owed:** `217d` with one passing tab-switch live
+check, for the record.

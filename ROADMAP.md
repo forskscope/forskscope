@@ -1421,7 +1421,7 @@ were in `proposed/`. Nothing checks this — see **F83**.
 | 010 | Post-slice-5 | Packaging, diagnostics, QA |
 | 016 | Slice 8 | Editor bridge security and contract |
 | 095 | After `0.195.0`; stage 1 (screen readers in the sandbox) is a gate | ForskScope as a Flatpak on Flathub: home folder access required, no network permission, the owner writes the manifest — **accepted 2026-10-21**; stage 1 passed (review 185); stage 2 done on `main` (review 189), shipping in `0.196.0`; **stage 3, the Flathub submission, deferred by the owner (2026-10-22)** so the one program ships first |
-| 103 | `0.204.0`; F245 first | Stepping through changes: Next and Previous stop at the ends and start from what's on screen; Enter applies only a change on screen; one focused change by hunk id (#108, #109) — **accepted 2026-11-30**; handoff 129 |
+| 103 | `0.204.0`; F245 first | Stepping through changes: Next and Previous stop at the ends and start from what's on screen; Enter applies only a change on screen; one focused change by hunk id (#108, #109) — **accepted 2026-11-30**; **implemented on `main`** (handoff 129, reviews 255–259); moves to `done/` at the cut |
 | 025 | Slice 8 | Editor adapter prototype and kill-switch |
 | 026 | Post-slice-3 | Cross-platform WebView compatibility |
 | 030 | Post-slice-5 | User documentation and onboarding |
