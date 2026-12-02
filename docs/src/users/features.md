@@ -75,7 +75,8 @@
 - Status per file: the same icons as the Explorer, plus a symlink that is not followed.
 - Filter results: **Different** / **All** / **Equal only**.
 - **Per-file copy** — explicit `Copy to right` / `Copy to left` buttons; confirmation shows full source and destination paths; `.bak` backup created when destination exists.
-- **Batch copy** — explicit direction buttons (`Copy to right N` / `Copy to left N`); confirmation and result summary; restore manifest written to `$XDG_DATA_HOME/forskscope/manifests/`.
+- **Batch copy** — explicit direction buttons (`Copy to right N` / `Copy to left N`); confirmation and result summary; restore manifest written to `$XDG_DATA_HOME/forskscope/manifests/` on Linux,
+`%APPDATA%\forskscope\manifests\` on Windows.
 
 ---
 

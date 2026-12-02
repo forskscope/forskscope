@@ -99,7 +99,7 @@ An **empty directory present on only one side** is listed too, under the same `�
 
 **Batch copy:** when differing files exist, **Copy to right N** and **Copy to left N** buttons appear in the toolbar. Clicking shows a confirmation with the file count and a note that a restore manifest will be saved.
 
-After a batch copy completes, a **result summary** shows the number of files succeeded and failed, and the path to the manifest JSON file written to `$XDG_DATA_HOME/forskscope/manifests/`. The manifest records every file copied, its backup path, and any errors — it can be used to audit or reverse the operation.
+After a batch copy completes, a **result summary** shows the number of files succeeded and failed, and the path to the manifest JSON file written to `$XDG_DATA_HOME/forskscope/manifests/` on Linux, `%APPDATA%\forskscope\manifests\` on Windows. The manifest records every file copied, its backup path, and any errors — it can be used to audit or reverse the operation.
 
 ---
 

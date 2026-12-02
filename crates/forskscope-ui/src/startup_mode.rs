@@ -134,32 +134,58 @@ fn real_config_dir() -> Option<PathBuf> {
 /// same "nothing kept" outcome through the existing optional-manifest path
 /// rather than a new one.
 pub(crate) fn manifest_dir() -> Option<PathBuf> {
-    match DATA_LOCATION.get() {
+    manifest_dir_for(
+        DATA_LOCATION.get(),
+        is_portable_read_only(),
+        real_data_dir(),
+    )
+}
+
+/// The pure half of [`manifest_dir`], split out exactly like
+/// [`mode_display_for`] — `DATA_LOCATION`/`PORTABLE_WRITABLE` are
+/// process-wide `OnceLock`s shared across every test in this binary, so
+/// nothing can set them to a specific value for one test alone — and
+/// taking the Installed platform root as a plain parameter rather than
+/// calling `dirs_next::data_dir()` itself, so a test can supply a fake
+/// stand-in for it directly (F247/handoff 131: the exact shape of F246's
+/// own root cause — a path-building branch a test could never reach is a
+/// branch nobody had actually checked).
+fn manifest_dir_for(
+    location: Option<&DataLocation>,
+    read_only: bool,
+    installed_root: Option<PathBuf>,
+) -> Option<PathBuf> {
+    match location {
         Some(DataLocation::Private) => None,
         Some(DataLocation::Portable(dir)) => {
-            if is_portable_read_only() {
+            if read_only {
                 None
             } else {
                 Some(dir.join("manifests"))
             }
         }
-        Some(DataLocation::Installed) | None => real_manifest_dir(),
+        Some(DataLocation::Installed) | None => {
+            installed_root.map(|root| root.join("forskscope").join("manifests"))
+        }
     }
 }
 
 /// F237: same split as [`real_config_dir`], for the data folder manifests
-/// are written under.
+/// are written under. `dirs_next::data_dir()` is also [`config_dir`]'s own
+/// Windows root (`%APPDATA%\Roaming`, the same folder as `config_dir`'s) —
+/// `real_config_dir` doesn't share this function because its own join adds
+/// `"forskscope"` only, not `"forskscope/manifests"`.
 #[cfg(not(test))]
-fn real_manifest_dir() -> Option<PathBuf> {
-    dirs_next::data_dir().map(|d| d.join("forskscope").join("manifests"))
+fn real_data_dir() -> Option<PathBuf> {
+    dirs_next::data_dir()
 }
 
 #[cfg(test)]
-fn real_manifest_dir() -> Option<PathBuf> {
+fn real_data_dir() -> Option<PathBuf> {
     panic!(
         "startup_mode::manifest_dir() called with DATA_LOCATION unset or Installed in a test \
-         — this would resolve the real platform data directory. Set DATA_LOCATION to \
-         Portable/Private for this test instead."
+         — this would resolve the real platform data directory. Call manifest_dir_for \
+         directly with a fake root instead."
     )
 }
 
@@ -240,5 +266,72 @@ mod tests {
     #[should_panic(expected = "manifest_dir() called")]
     fn manifest_dir_panics_with_no_data_location_set_in_a_test() {
         let _ = manifest_dir();
+    }
+
+    // ── F247 (handoff 131): manifest_dir_for, every mode ───────────────────
+
+    #[test]
+    fn manifest_dir_for_private_is_none() {
+        assert_eq!(
+            manifest_dir_for(Some(&DataLocation::Private), false, None),
+            None
+        );
+    }
+
+    #[test]
+    fn manifest_dir_for_portable_writable_is_the_folder_plus_manifests() {
+        let dir = PathBuf::from("/mnt/usb/data");
+        assert_eq!(
+            manifest_dir_for(Some(&DataLocation::Portable(dir.clone())), false, None),
+            Some(PathBuf::from("/mnt/usb/data/manifests"))
+        );
+    }
+
+    /// RFC-091 §2: a read-only Portable location writes nothing anywhere —
+    /// including manifests, not only settings/session.
+    #[test]
+    fn manifest_dir_for_portable_read_only_is_none() {
+        let dir = PathBuf::from("/mnt/usb/data");
+        assert_eq!(
+            manifest_dir_for(Some(&DataLocation::Portable(dir)), true, None),
+            None
+        );
+    }
+
+    /// The Installed join, the one branch that used to be unreachable in
+    /// any test (same shape as F246's own `config_file_path`) — the
+    /// expected path is the guide's own text (`directory-compare.md`,
+    /// `known-limitations.md`, `features.md`: `$XDG_DATA_HOME/forskscope/
+    /// manifests/`) written out literally, not rebuilt from `.join` calls
+    /// that would pass even if the production join were wrong the same
+    /// way. `installed_root` stands in for whatever `dirs_next::data_dir()`
+    /// would return — on Linux that is `$XDG_DATA_HOME`; on Windows it is
+    /// `%APPDATA%\Roaming`, the same root `config_dir()` uses, so this one
+    /// join proves both platforms' manifest path even though only Linux's
+    /// literal is spelled out here (the join itself has no `cfg(target_os)`
+    /// branch to test separately — see `real_data_dir`'s own doc).
+    ///
+    /// Falsify by reverting `manifest_dir_for`'s Installed arm to
+    /// `installed_root.map(|root| root.join("manifests"))` (drop the
+    /// `"forskscope"` component): this test then expects
+    /// `/home/person/.local/share/manifests` but gets
+    /// `/home/person/.local/share/forskscope/manifests` and fails.
+    #[test]
+    fn manifest_dir_for_installed_joins_the_guides_own_path() {
+        let installed_root = PathBuf::from("/home/person/.local/share");
+        assert_eq!(
+            manifest_dir_for(Some(&DataLocation::Installed), false, Some(installed_root)),
+            Some(PathBuf::from(
+                "/home/person/.local/share/forskscope/manifests"
+            ))
+        );
+    }
+
+    #[test]
+    fn manifest_dir_for_installed_with_no_root_found_is_none() {
+        assert_eq!(
+            manifest_dir_for(Some(&DataLocation::Installed), false, None),
+            None
+        );
     }
 }

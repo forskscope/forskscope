@@ -367,17 +367,7 @@ fn main() {
         }
     };
     if let DataLocation::Portable(dir) = &data_location {
-        // RFC-091 §1: "--data-dir's folder is created if it does not
-        // exist." The marker-folder case already exists by definition
-        // (that is how it was found); create_dir_all is a no-op on it.
-        //
-        // RFC-091 §2's "Read-only data location" criterion: a folder that
-        // cannot be created, or exists but fails the write probe, is not a
-        // reason to exit — ForskScope still starts, reads what it can from
-        // it, and saves nothing (startup_mode::is_portable_read_only, which
-        // every settings/session/manifest write site checks). Detected by
-        // an actual write attempt, not permission bits, which can lie.
-        let writable = std::fs::create_dir_all(dir).is_ok() && startup_resolve::probe_writable(dir);
+        let writable = startup_resolve::ensure_portable_dir_and_probe_writable(dir);
         let _ = startup_mode::PORTABLE_WRITABLE.set(writable);
     }
     // Set before anything else touches a settings/session/web-view path —

@@ -101,7 +101,8 @@ The Explorer's **Directory Report** mode supports per-file copy (both directions
 and batch copy via the **Copy to right N** / **Copy to left N** toolbar buttons.
 Each copy shows a confirmation with the full source and destination path; existing
 files receive a `.bak` backup. A restore manifest is written to
-`$XDG_DATA_HOME/forskscope/manifests/` after every batch operation.
+`$XDG_DATA_HOME/forskscope/manifests/` on Linux, `%APPDATA%\forskscope\manifests\`
+on Windows, after every batch operation.
 
 Delete and full directory-sync operations are not supported and are not planned
 for v1 (non-goal NG-004 in the product policy).
