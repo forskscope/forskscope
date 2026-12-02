@@ -2,8 +2,9 @@
 
 **Last updated:** 2026-12-02. **`0.204.0` is published** — step through changes, and your settings back: Previous and Next change stop at the ends and continue from what's on screen, Enter applies only the highlighted change it can see (RFC-103, #108, #109), Enter can no longer apply a different change from the one highlighted (F245), and settings and restored tabs lost by upgrading to `0.200.0`–`0.203.0` come back (F246). Cut early by the owner so F246 reaches users sooner. All assets verified against `SHA256SUMS`; each archive holds one program (the macOS image by its unchanged build script); the Linux binary links exactly 16 libraries and contains neither test switch nor the pseudo-language; `forskscope.exe` imports no `VCRUNTIME*` and contains no probe marker. The AUR carries `0.204.0-1` (checked from a fresh clone against the tag tarball's sha256; dry run first). **Next: `0.205.0` (F244, F242's Explorer part, F247, F249, F250, RFC-104). RFC-095 stage 3, the Flathub submission, is the owner's.** Latest published: **`0.204.0`**, 2026-12-01.
 **Current phase:** feature and hardening releases, one theme at a time, per the
-*Release plan*. The v1 stabilization work (B4's runtime matrix, Gate E) is paused
-until the owner asks for it.
+*Release plan*. **v1.0.0 is the first release after the Flathub listing is live**
+(owner, 2026-12-02), once B4 and Gate E have passed and F212's route is chosen;
+see *v1 release stabilization program*. B4 resumes now.
 **Planning basis:** ordered tasks, dependencies, and exit gates. Milestones
 carry no calendar windows or effort estimates; a milestone completes when its
 gate evidence exists.
@@ -74,6 +75,21 @@ post-v1.
 authoritative program design. RFC-075 through RFC-078 define the detailed
 workstreams. Milestones are ordered by dependency and completed by gate
 evidence. No milestone carries a target date or effort estimate.
+
+**When v1 ships** (owner, 2026-12-02): **v1.0.0 is the first release after
+ForskScope's Flathub listing is live** (RFC-095 stage 3, the owner's), and only
+when all of these hold:
+- **B4 has passed** (Gate D, RFC-078's platform runtime evidence). **Resumed
+  2026-12-02** after its pause; it's the longest part, and Flathub's review time
+  isn't ours.
+- **Gate E has passed** (M6: the refreshed handoff and an independent review).
+- **F212's route is chosen** (the web view moves to WebKitGTK 6, or the Flatpak
+  builds WebKitGTK 4.1 itself), so the v1 listing doesn't carry an unplanned
+  end date in September 2027.
+- **The 1.0.0 milestone's open issues are decided** (#74 today).
+
+F248 (both settings migrations removed, the first release on or after
+2027-01-01) lands before v1 in the normal course, so v1 starts without them.
 
 | # | Milestone | Scope | Depends on | Exit gate | Release |
 |---|---|---|---|---|---|
