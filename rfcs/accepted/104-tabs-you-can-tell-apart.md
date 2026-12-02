@@ -1,10 +1,11 @@
 # RFC 104: Tabs You Can Tell Apart
 
-**Status.** Proposed.
+**Status.** Accepted — review complete; implementer may start.
 **Proposed.** 2026-12-02 by the architect, for GitHub issue #76 ("tab title
 whole text"). The owner chose to include it in `0.205.0` the same day
 ("2. 0.205.0."); this RFC is the design for acceptance.
-**Scheduling.** `0.205.0`, after acceptance; handoff to follow.
+**Accepted.** 2026-12-02 by the project owner ("Yes. Authorized.").
+**Scheduling.** `0.205.0`, handoff 134.
 **Touches.**
 - `crates/forskscope-ui`: the tab bar (`ui/layout/tabs.rs`), the titles
   (`state::tab_title`, `state::dir_tab_title`), the window title (`app.rs`,
