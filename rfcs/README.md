@@ -203,6 +203,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-090 replaced lines stay distinct (handoff 080)](./handoffs/090-replaced-lines-in-the-red-green-safe-palette/080-rfc090-replaced-lines-stay-distinct.md)
 - [RFC-091 carry it with you (handoff 081)](./handoffs/091-portable-and-private-modes/081-rfc091-carry-it-with-you.md)
 - [RFC-091, F246: settings and the session back where they belong (handoff 130)](./handoffs/091-portable-and-private-modes/130-rfc091-f246-config-path.md)
+- [RFC-091, F247: every place ForskScope writes, tested against the guide (handoff 131)](./handoffs/091-portable-and-private-modes/131-rfc091-f247-write-locations.md)
 - [RFC-092 comparison reports (handoff 084)](./handoffs/092-comparison-reports/084-rfc092-comparison-reports.md)
 - [RFC-093 crate boundaries (handoff 086)](./handoffs/093-crate-boundaries/086-rfc093-crate-boundaries.md)
 - [RFC-094 headless comparison (handoff 087)](./handoffs/094-headless-comparison-for-scripts-and-agents/087-rfc094-headless-comparison.md)
