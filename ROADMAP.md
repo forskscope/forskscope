@@ -83,8 +83,9 @@ when all of these hold:
   2026-12-02** after its pause; it's the longest part, and Flathub's review time
   isn't ours. **The restart is scoped in RFC-078's proposed amendment** ("Restarting
   B4 for v1": evidence follows the guide's claims, a Flatpak row, three new cases,
-  stages A–C); **accepted by the owner 2026-12-02.** Stage A starts after `0.205.0`'s
-  development work.
+  stages A–C); **accepted by the owner 2026-12-02.** Windows 11 is CI only, with
+  the missing-WebView2 case added to CI (owner, the same day). Stage A starts after
+  `0.205.0`'s development work.
 - **Gate E has passed** (M6: the refreshed handoff and an independent review).
 - **F212's route is chosen** (the web view moves to WebKitGTK 6, or the Flatpak
   builds WebKitGTK 4.1 itself), so the v1 listing doesn't carry an unplanned

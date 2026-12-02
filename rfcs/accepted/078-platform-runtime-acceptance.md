@@ -5,7 +5,9 @@
 **Tracks.** Release-stabilization audit finding B4.
 **Amended.** 2026-12-02: restarting B4 for v1 ("Restarting B4 for v1" at the
 end), proposed by the architect and accepted by the owner the same day
-("1. Yes."). The frozen plan is unfrozen for stage A.
+("1. Yes."). The frozen plan is unfrozen for stage A. **The Windows row
+was amended again the same day** (CI only; R2), accepted by the owner
+("Yes.").
 **Touches.** Release candidate artifacts, GTK/WebKitGTK smoke tests, Windows
 and macOS runtime tests, save semantics, evidence records, and v1 go/no-go.
 
@@ -189,6 +191,8 @@ read as covering them:**
   one. **P01's prerequisite sub-case on Windows is marked manual-only**; the
   owner's occasional Windows 11 manual pass is what covers it, not CI. A
   Windows CI job passing P01 says nothing about F45 either way.
+  **Superseded 2026-12-02** by the amendment's R2: F45(a) is designed away
+  and checked statically, and the missing-WebView2 case runs in CI.
 - **F46 — macOS Gatekeeper.** Gatekeeper only refuses a file carrying the
   quarantine extended attribute, which a real browser/`curl` download applies
   and a CI `actions/checkout` does not. A `macos-latest` job launching a
@@ -520,7 +524,7 @@ platforms and its case, goes in `matrix-plan.md`.
 | `linux-x11` | Unchanged (CI) |
 | `linux-wayland` | **Executor: the dev team,** in the isolated GUI session (AT-SPI on a private bus, under the project's GUI rules). The owner only where a person must judge, for example hearing speech |
 | `linux-flatpak` | **New.** The Flathub build, in its sandbox: launch, home folder access, where settings live, behaviour without network permission (the update check), a screen reader (RFC-095 stage 1's method). Installed so that the owner's own Flatpak installation is never touched |
-| `windows-11` | Unchanged: CI, plus the owner's manual P01 on a clean Windows 11 (Windows Sandbox is a clean image), which is F45's remaining sub-case |
+| `windows-11` | **CI only** (below). No manual step for the owner |
 | `macos-aarch64` | Unchanged (CI). **F46 becomes "verified as documented":** CI quarantines the downloaded app, confirms Gatekeeper refuses it (`spctl`), and confirms the guide's `xattr -d` step lets it launch. Signing stays the owner's decision |
 | `windows-10` | Withdrawn (unchanged) |
 
@@ -538,6 +542,29 @@ platforms and its case, goes in `matrix-plan.md`.
   now records it starting on an Arch-based system.
 - **Each record states the runner's resolved image version,** as already
   required.
+
+**Why Windows 11 needs no manual pass any more.** §"Two cases are
+structurally invisible to CI" made F45 manual-only because CI's image has
+the VC++ runtime and WebView2 preinstalled and a clean machine may not. Both
+halves are now covered without one:
+- **The VC++ runtime:** the program no longer needs it (F45(a), the hybrid
+  CRT, `0.193.0`), and every release checks that the binary imports no
+  `VCRUNTIME` DLL (`packaging/windows/check-imports.ps1`, run by
+  `release.yml`).
+- **WebView2:** it is part of Windows 11 itself. The case where it's missing
+  becomes a CI case: the WebView2 check is made to fail for that one run (for
+  example by pointing WebView2 at an empty folder; stage B measures the
+  method, and `--break` proves it), and the case observes the documented
+  behaviour: the message, the stderr line and exit code 3.
+- **What CI can't claim:** `windows-latest` is Windows Server, not a retail
+  Windows 11, although they share a build line. Each record names the exact
+  image and build, and the guide and the Gate D verdict say "Windows 11
+  behaviour as observed on Windows Server (GitHub CI)", nothing more.
+- **F70 is measured again in stage B.** The Explorer listed no rows on
+  Windows CI in August, an environment limitation that the owner's manual
+  run settled. If it still holds, the Windows functional cases can't run in
+  CI, and the architect brings that to the owner before stage C. It isn't
+  waived silently.
 
 ### R3. New cases
 
