@@ -470,9 +470,9 @@ mod tests {
             .args([
                 "--exact",
                 "startup_resolve::tests::print_private_data_root_for_exit_check",
+                "--ignored",
                 "--nocapture",
             ])
-            .env("FORSKSCOPE_PRINT_PRIVATE_ROOT", "1")
             .output()
             .expect("re-running the test binary as a child process must succeed");
         assert!(
@@ -492,17 +492,18 @@ mod tests {
         );
     }
 
-    /// Not a check on its own — the companion `--exact`-invoked half of
-    /// [`the_private_folder_is_removed_once_the_process_that_created_it_exits`].
-    /// A no-op under a normal `cargo test` run (the env var is unset), so it
-    /// never creates a stray private folder of its own on an ordinary test
-    /// pass.
+    /// Not a check on its own — the companion `--exact --ignored`-invoked
+    /// half of
+    /// [`the_private_folder_is_removed_once_the_process_that_created_it_exits`],
+    /// which is its only caller. `#[ignore]` (review 260 §3.3) keeps a
+    /// plain `cargo test` from counting this as a check of its own: it
+    /// asserts nothing and would pass on every ordinary run regardless of
+    /// whether `FORSKSCOPE_PRINT_PRIVATE_ROOT` is set.
     #[test]
+    #[ignore = "companion of the_private_folder_is_removed_once_the_process_that_created_it_exits"]
     fn print_private_data_root_for_exit_check() {
-        if std::env::var("FORSKSCOPE_PRINT_PRIVATE_ROOT").is_ok() {
-            let dir = data_root(&DataLocation::Private).expect("temp dir must be writable");
-            println!("PRIVATE_ROOT={}", dir.display());
-        }
+        let dir = data_root(&DataLocation::Private).expect("temp dir must be writable");
+        println!("PRIVATE_ROOT={}", dir.display());
     }
 
     /// RFC-091 §2/review 167: the three XDG variables must actually end up

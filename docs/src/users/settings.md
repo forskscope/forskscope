@@ -272,6 +272,11 @@ Windows): `settings.json` for everything on this page, and `session.json` for
 your open tabs (see [My session was not restored](faq.md#my-session-was-not-restored-after-restarting)).
 Both files stay on this computer — nothing here is uploaded.
 
+A batch copy's restore manifest goes in your platform data directory instead
+(typically `~/.local/share/forskscope/manifests/` on Linux,
+`%APPDATA%\forskscope\manifests\` on Windows) — see [Deep compare
+mode](directory-compare.md#deep-compare-mode) for what it records.
+
 Running with `--data-dir` or `--private` changes where these files live, or
 whether they are read and written at all — see [Running
 portably](installation.md#running-portably).
