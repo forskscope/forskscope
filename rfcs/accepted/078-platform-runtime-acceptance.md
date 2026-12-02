@@ -3,6 +3,9 @@
 **Status.** Accepted — review complete; implementer may start. Moves to `done/` when the work ships (RFC-000, 5-folder variant, adopted 2026-09-02).
 **Scheduling.** Milestone M5 — **defines Gate D**, the current v1 blocker. Executed from `proposed/` by design. See `ROADMAP.md` § "Remaining proposed RFCs", which must list every file in `proposed/` and `accepted/` and nothing else (F83).
 **Tracks.** Release-stabilization audit finding B4.
+**Amendment proposed.** 2026-12-02 by the architect: restarting B4 for v1
+("Restarting B4 for v1" at the end). **Awaiting the owner;** until accepted,
+the frozen plan stands.
 **Touches.** Release candidate artifacts, GTK/WebKitGTK smoke tests, Windows
 and macOS runtime tests, save semantics, evidence records, and v1 go/no-go.
 
@@ -474,6 +477,109 @@ case IDs and results are mandatory.
 5. Fix failures; rebuild and invalidate affected evidence.
 6. Complete advisory dispositions and documentation.
 7. Produce refreshed handoff and request independent architecture review.
+
+## Restarting B4 for v1 (amendment proposed 2026-12-02, awaiting the owner)
+
+**Why now.** The owner set v1.0.0 as the first release after the Flathub
+listing is live, with B4 and Gate E passed (2026-12-02), and B4 resumes.
+
+**What changed since the plan was frozen (2026-08-13):**
+- **The last run was against `0.167.x`.** Its blockers are resolved:
+  - F44, by the vendored `muda`;
+  - F61 and F73, fixed and verified;
+  - F45(a), by the hybrid CRT;
+  - F70, found to be a limitation of the CI host, not a defect.
+
+  **But 37 releases have passed, and evidence from an older artifact
+  approves nothing** (§Preconditions). The matrix runs again, on the v1
+  candidate.
+- **The app has grown:**
+  - one program, with `compare` and `mcp` (RFC-096);
+  - portable and private modes (RFC-091);
+  - support for screen readers and forced colours (RFC-097, RFC-102);
+  - new channels: the Microsoft Store, the AUR and Flathub.
+
+  **P01–P12 predate all of these.**
+- **The harnesses** (`packaging/evidence/*`, `m5-evidence-*.yml`) are
+  hard-wired to `0.167.1` and to that version's interface.
+
+### R1. Evidence follows the guide's claims
+
+**Every platform-dependent claim in the user guide** (`docs/src/users`,
+`docs/src/intermediate`) is either:
+- covered by a case on each platform it names; or
+- narrowed in the guide before v1.
+
+**No claim stays unevidenced.** The inventory of claims, each with its
+platforms and its case, goes in `matrix-plan.md`.
+
+### R2. Rows
+
+| Row | Change |
+|---|---|
+| `linux-x11` | Unchanged (CI) |
+| `linux-wayland` | **Executor: the dev team,** in the isolated GUI session (AT-SPI on a private bus, under the project's GUI rules). The owner only where a person must judge, for example hearing speech |
+| `linux-flatpak` | **New.** The Flathub build, in its sandbox: launch, home folder access, where settings live, behaviour without network permission (the update check), a screen reader (RFC-095 stage 1's method). Installed so that the owner's own Flatpak installation is never touched |
+| `windows-11` | Unchanged: CI, plus the owner's manual P01 on a clean Windows 11 (Windows Sandbox is a clean image), which is F45's remaining sub-case |
+| `macos-aarch64` | Unchanged (CI). **F46 becomes "verified as documented":** CI quarantines the downloaded app, confirms Gatekeeper refuses it (`spctl`), and confirms the guide's `xattr -d` step lets it launch. Signing stays the owner's decision |
+| `windows-10` | Withdrawn (unchanged) |
+
+- **P01 runs on every shipped artifact:**
+  - the `tar.gz`, the AUR source build and the Flatpak;
+  - the zip and the MSIX;
+  - the DMG.
+
+  It includes the licence files (F250).
+- **The full functional cases** run on one artifact per platform: the
+  `tar.gz`, the zip and the DMG. The Flatpak row runs the cases its
+  sandbox can change.
+- **`matrix-plan.md` §1a** follows the guide on the `tar.gz`. It was
+  written as a Debian/Ubuntu-family artifact before F44's fix; the guide
+  now records it starting on an Arch-based system.
+- **Each record states the runner's resolved image version,** as already
+  required.
+
+### R3. New cases
+
+**Their exact steps are fixed by R1's inventory.** The new cases are:
+- **P13, one program:** `forskscope compare` and `forskscope mcp` from a
+  terminal: output and exit codes, on each platform. The Windows console
+  is the platform-specific risk.
+- **P14, where data lives:** in installed, portable and private modes,
+  ForskScope writes only where the guide says. This is F247's promise,
+  observed at runtime:
+  - Linux: a home-write capture;
+  - Windows: an equivalent observation;
+  - macOS: both modes refused, as documented.
+- **P15, accessibility:** names, focus and spoken notices, read through
+  each platform's accessibility interface (AT-SPI, UI Automation, the
+  macOS accessibility API), and forced colours on Windows. **Measured
+  against what the guide says, nothing more.**
+
+### R4. Stages
+
+1. **A, the plan (desk work):** R1's inventory and the refreshed
+   `matrix-plan.md`. **Starts after `0.205.0`'s development work.**
+   - **The architect reviews,** and the owner and architect agree the
+     unfrozen plan (the plan's own rule).
+2. **B, the harnesses and a rehearsal:**
+   - the harnesses take the tag as an input and match today's interface;
+   - every case is falsified (`--break`);
+   - one rehearsal runs against the latest published release. **Its
+     results don't count toward Gate D.**
+   - **Defects found are F-numbers,** fixed in normal releases, as
+     F61 and F73 were.
+3. **C, the v1 candidate:** a draft release, made after the Flathub
+   listing is live.
+   - **The whole matrix runs on it,** the owner's manual parts included;
+     advisory dispositions are refreshed.
+   - **The Gate D verdict** goes in `<tag>/README.md`.
+   - **A fix means a rebuild,** and the affected cases run again.
+
+**Not in this amendment:**
+- **Gate E** comes after Gate D.
+- **Signing and notarization** stay the owner's decision.
+- **Windows 10** stays withdrawn.
 
 ## Dependencies
 

@@ -81,7 +81,9 @@ ForskScope's Flathub listing is live** (RFC-095 stage 3, the owner's), and only
 when all of these hold:
 - **B4 has passed** (Gate D, RFC-078's platform runtime evidence). **Resumed
   2026-12-02** after its pause; it's the longest part, and Flathub's review time
-  isn't ours.
+  isn't ours. **The restart is scoped in RFC-078's proposed amendment** ("Restarting
+  B4 for v1": evidence follows the guide's claims, a Flatpak row, three new cases,
+  stages A–C); awaiting the owner.
 - **Gate E has passed** (M6: the refreshed handoff and an independent review).
 - **F212's route is chosen** (the web view moves to WebKitGTK 6, or the Flatpak
   builds WebKitGTK 4.1 itself), so the v1 listing doesn't carry an unplanned
