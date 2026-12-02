@@ -152,12 +152,14 @@ and ui-logic run anywhere Rust is installed.
 every push, **and** `release.yml`'s preflight — unlike `cargo audit`
 above, with no scheduled-only tier: both checks read only `Cargo.lock`
 and the manifests, so the result is deterministic from the commit
-alone, with none of a live advisory database's day-to-day drift.
+alone, with none of a live advisory database's day-to-day drift. Both
+workflows pin `cargo-deny` to `0.22.2` (released 2026-11-27).
 
 - **`licenses`** rejects any dependency whose licence isn't on
   `deny.toml`'s (or `xtask/deny.toml`'s) allow-list — see either file's
-  own comments for what's allowed and why, and for `option-ext`'s own
-  exception. `unused-allowed-license = "deny"` keeps either list from
+  own comments for what's allowed and why, including MPL-2.0's general
+  listing rather than a per-crate exception. `unused-allowed-license =
+  "deny"` keeps either list from
   drifting stale: an entry nothing actually needs fails the check
   itself, rather than needing to be remembered and pruned by hand.
 - **`sources`** rejects any dependency from anywhere but crates.io — a

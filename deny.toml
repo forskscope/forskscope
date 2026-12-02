@@ -46,6 +46,7 @@ allow = [
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
+    "MPL-2.0",
     "Zlib",
     "Unicode-3.0",
 ]
@@ -55,15 +56,18 @@ allow = [
 # check itself rather than needing to be remembered.
 unused-allowed-license = "deny"
 
-# option-ext@0.2.0 (MPL-2.0) is a real, unconditional dependency of
-# dirs-sys, used by both tray-icon and wry (dioxus-desktop's own
-# dependencies) - not Android/UEFI/fuzzing-only, it compiles into every
-# shipped binary. Reported to the owner 2026-12-02 (review 261 on reply
-# 220). Awaiting the owner's decision before this exception is added:
-#
-# [[licenses.exceptions]]
-# crate = "option-ext"
-# allow = ["MPL-2.0"]
+# MPL-2.0 is on the general list (owner's decision, 2026-12-02, review
+# 263 on reply 220) rather than a per-crate exception for option-ext -
+# the only crate it currently matches. MPL-2.0's copyleft is per-file
+# (§3.3: a Larger Work may be distributed "under terms of your choice"),
+# not whole-program, so it combines with this project's Apache-2.0
+# without relicensing anything of ours; the obligation that remains -
+# keeping an MPL crate's own notice and pointing to its source - is the
+# same regardless of where in this file the licence is allowed, so
+# scoping it to one crate name bought no extra safety. option-ext itself
+# is a real, unconditional dependency of dirs-sys, used by both tray-icon
+# and wry (dioxus-desktop's own dependencies); its own notice and source
+# pointer are covered by the third-party credits work tracked as F250.
 
 [licenses.private]
 # Our own crates are checked too, exactly like any dependency - not
