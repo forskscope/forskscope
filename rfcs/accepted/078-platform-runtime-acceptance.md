@@ -3,9 +3,9 @@
 **Status.** Accepted — review complete; implementer may start. Moves to `done/` when the work ships (RFC-000, 5-folder variant, adopted 2026-09-02).
 **Scheduling.** Milestone M5 — **defines Gate D**, the current v1 blocker. Executed from `proposed/` by design. See `ROADMAP.md` § "Remaining proposed RFCs", which must list every file in `proposed/` and `accepted/` and nothing else (F83).
 **Tracks.** Release-stabilization audit finding B4.
-**Amendment proposed.** 2026-12-02 by the architect: restarting B4 for v1
-("Restarting B4 for v1" at the end). **Awaiting the owner;** until accepted,
-the frozen plan stands.
+**Amended.** 2026-12-02: restarting B4 for v1 ("Restarting B4 for v1" at the
+end), proposed by the architect and accepted by the owner the same day
+("1. Yes."). The frozen plan is unfrozen for stage A.
 **Touches.** Release candidate artifacts, GTK/WebKitGTK smoke tests, Windows
 and macOS runtime tests, save semantics, evidence records, and v1 go/no-go.
 
@@ -478,7 +478,7 @@ case IDs and results are mandatory.
 6. Complete advisory dispositions and documentation.
 7. Produce refreshed handoff and request independent architecture review.
 
-## Restarting B4 for v1 (amendment proposed 2026-12-02, awaiting the owner)
+## Restarting B4 for v1 (amendment accepted 2026-12-02)
 
 **Why now.** The owner set v1.0.0 as the first release after the Flathub
 listing is live, with B4 and Gate E passed (2026-12-02), and B4 resumes.
