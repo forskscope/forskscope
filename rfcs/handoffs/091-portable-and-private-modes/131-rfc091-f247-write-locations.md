@@ -82,3 +82,16 @@ mine.** `git log origin/main..main` before every push. Tests never touch the
 real home folder (F237).
 
 Reply in `.git-exclude/review-request/219-write-locations.md`.
+
+## Round 2 (2026-12-02, review 260)
+
+**Approved, with one fix.** `manifest_dir()` now resolves the platform
+data folder in every mode, because `real_data_dir()` is passed eagerly.
+Make the root lazy, so only the Installed arm resolves it. Test: Private
+and Portable with a root closure that panics. Also:
+- correct the `%APPDATA%\Roaming` comments;
+- fix the backwards falsification note;
+- mark the companion test `#[ignore]`;
+- add one sentence in `settings.md` naming the manifests' folder.
+
+Reply in `.git-exclude/review-request/219b-write-locations.md`.
