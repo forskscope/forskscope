@@ -54,6 +54,13 @@ cargo audit
 # Enforce the reviewed dependency paths behind audit exceptions
 cargo xtask audit-deps
 
+# Dependency licences and crate sources (F249) - deterministic from
+# Cargo.lock and the manifests, so unlike cargo audit above this runs on
+# every push, not a schedule. Two deny.toml files, one per workspace -
+# see the root one's own top comment for why.
+cargo deny check licenses sources
+(cd xtask && cargo deny check licenses sources)
+
 # Every removed/added/replaced colour pair stays distinguishable under
 # simulated colour vision deficiency (RFC-088, RFC-090)
 cargo xtask colour-vision
@@ -138,6 +145,36 @@ and ui-logic run anywhere Rust is installed.
   `failure` with that advisory in the log. The branch was deleted. Unrelated pushes match none of the
   path-filtered triggers, so the non-determinism removed from `ci.yml`
   stays removed for the common case.
+
+## `cargo deny`'s two checks (F249)
+
+`cargo deny check licenses sources` runs in two places — `ci.yml`, on
+every push, **and** `release.yml`'s preflight — unlike `cargo audit`
+above, with no scheduled-only tier: both checks read only `Cargo.lock`
+and the manifests, so the result is deterministic from the commit
+alone, with none of a live advisory database's day-to-day drift.
+
+- **`licenses`** rejects any dependency whose licence isn't on
+  `deny.toml`'s (or `xtask/deny.toml`'s) allow-list — see either file's
+  own comments for what's allowed and why, and for `option-ext`'s own
+  exception. `unused-allowed-license = "deny"` keeps either list from
+  drifting stale: an entry nothing actually needs fails the check
+  itself, rather than needing to be remembered and pruned by hand.
+- **`sources`** rejects any dependency from anywhere but crates.io — a
+  git dependency or an unlisted registry fails, even if its licence
+  would otherwise be fine.
+- **Two `deny.toml` files, not one** — `xtask` is a separate workspace
+  with its own `Cargo.lock` and a much smaller dependency graph, so one
+  shared allow-list can't satisfy `unused-allowed-license = "deny"` for
+  both at once (confirmed directly: one file against both workspaces
+  makes `xtask`'s own run fail on licences its graph never uses). Both
+  files share the same `[graph] targets` and `[sources]` shape.
+- **`[graph] targets`** scopes both the licence and the source checks to
+  the triples actually built (`release.yml`'s matrix, plus
+  `ci.yml`'s Windows GNU clippy target) — without it, `cargo-deny`
+  resolves every platform at once and reports dependencies (Android-only,
+  UEFI-only, `cfg(fuzzing)`-only) that never compile into anything this
+  project ships or tests.
 
 ## What `cargo xtask i18n` actually guarantees (F39)
 

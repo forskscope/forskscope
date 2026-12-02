@@ -206,6 +206,22 @@ jobs:
       - name: Security dependency path check
         run: cargo xtask audit-deps
 
+      # F249: licences and crate sources, unlike cargo audit (F55 above),
+      # are deterministic from Cargo.lock and the manifests alone — no
+      # live database, so this belongs on the per-push gate. Two
+      # deny.toml files (root, xtask/) — see the root one's own top
+      # comment for why one shared allow-list can't satisfy both
+      # workspaces' `unused-allowed-license = "deny"` at once.
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.22.2 --locked
+
+      - name: cargo deny (licences and sources)
+        run: cargo deny check licenses sources
+
+      - name: cargo deny (licences and sources, xtask's own lockfile)
+        run: cargo deny check licenses sources
+        working-directory: xtask
+
       - name: cargo test (headless release gate)
         run: cargo test -p forskscope-commands -p forskscope-compare -p forskscope-desktop -p forskscope-edit -p forskscope-report -p forskscope-ui-logic
 

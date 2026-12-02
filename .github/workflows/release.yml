@@ -93,6 +93,9 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.22.2 --locked
 
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.22.2 --locked
+
       - name: cargo fmt
         run: cargo fmt --check
 
@@ -116,6 +119,16 @@ jobs:
 
       - name: Security dependency path check
         run: cargo xtask audit-deps
+
+      # F249: a tag must not ship with an unchecked licence or crate
+      # source, same as it must not ship with an unaudited advisory above.
+      # Two deny.toml files - see the root one's own top comment for why.
+      - name: Licence and crate source check
+        run: cargo deny check licenses sources
+
+      - name: Licence and crate source check (xtask's own lockfile)
+        run: cargo deny check licenses sources
+        working-directory: xtask
 
       - name: Version metadata sync check
         run: cargo xtask version-sync "${GITHUB_REF_NAME}"

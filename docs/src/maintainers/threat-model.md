@@ -1029,10 +1029,17 @@ patch active reports no entry for `muda` at all, neither as a finding nor as
 an acknowledged-and-skipped package — RustSec advisories are matched by
 registry source and version, and a `path` dependency carries neither. An
 advisory against `muda` 0.17.x would not be reported for our copy even if one
-is published while the patch exists. `cargo deny` is not used in this
-project and would have the same blind spot: its advisory check is also
-RustSec-against-registry-source, with no notion of "this path dependency is
-really version X of a published crate."
+is published while the patch exists. `cargo deny` is now used (F249) for
+licences and crate sources, but deliberately not for advisories — `cargo
+audit` stays the one advisory check (`deny.toml`'s own top comment says
+so), to avoid keeping two ignore lists. Even if `cargo deny check
+advisories` were enabled, it would have the same blind spot: its
+advisory check is also RustSec-against-registry-source, with no notion
+of "this path dependency is really version X of a published crate." The
+licence check `cargo deny` *does* run would still see `muda`'s patched
+copy correctly, though — it reads the declared `license` field from the
+patched source itself (`vendor/muda/Cargo.toml`), unaffected by the
+version-matching gap above.
 
 **What covers the gap, since no tool does:**
 - The copy is tiny and reviewed in full (above, and in `vendor/README.md`):

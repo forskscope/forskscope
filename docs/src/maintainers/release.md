@@ -32,16 +32,24 @@ rebuilds for it. That is worth doing only when the app changed.
    - It covers the tests, the three `clippy` forms, both `fmt --check`s, and
      every `cargo xtask` gate (`css --check`, `i18n`, `colour-vision`,
      `contrast`, `keyboard-docs`, `xlsx-fixtures --check`, `audit-deps`,
-     `version-sync`, `rfc-sync`, `ui-logic-connectivity`, `ui-logic-docs`).
+     `version-sync`, `rfc-sync`, `ui-logic-connectivity`, `ui-logic-docs`),
+     plus `cargo deny check licenses sources` for both workspaces (F249).
 2. **The security audit passes** under the checked-in policy: `cargo audit`.
    - The release workflow runs it again and stops on any advisory published
      since. That is how the first `0.191.0` tag stopped: four `rustls`
      advisories appeared the day before.
    - Run it on the day of the cut, not only when `main` last changed.
-3. **The release tag matches the workspace version:**
+3. **Every dependency's licence and source passes** under `deny.toml`/
+   `xtask/deny.toml` (F249): `cargo deny check licenses sources`, for both
+   workspaces. The release workflow runs it again at the same ref the tag
+   points to, so a change that reached `main` after the local check but
+   before the cut still blocks the tag — same reasoning as the audit step
+   above, deterministic rather than a live database, so this runs on
+   every push too (`ci.yml`), not only here.
+4. **The release tag matches the workspace version:**
    `cargo xtask version-sync "${GITHUB_REF_NAME}"`.
-4. **`CHANGELOG.md`:** the version's section is written and dated.
-5. **The version is set in all five places** that `cargo xtask version-sync`
+5. **`CHANGELOG.md`:** the version's section is written and dated.
+6. **The version is set in all five places** that `cargo xtask version-sync`
    checks:
    - the workspace `Cargo.toml` (`[workspace.package]`);
    - `xtask/Cargo.toml`;
@@ -60,16 +68,16 @@ rebuilds for it. That is worth doing only when the app changed.
    **The lock cannot be gated.** A `version-sync` check was written and removed,
    because running `cargo xtask` rebuilds xtask and repairs the lock *before*
    the check reads it, so the gate could never fail.
-6. **Completed RFCs move** from `rfcs/accepted/` to `rfcs/done/` once the
+7. **Completed RFCs move** from `rfcs/accepted/` to `rfcs/done/` once the
    release is published (RFC-000, 5-folder variant). Update the RFC's
    **Status**, `rfcs/README.md`, the *Amended by* pointers in the RFCs it
    amends, and ROADMAP's *Remaining proposed RFCs* (`cargo xtask rfc-sync`).
-7. **`ROADMAP.md`**: the header line names the published version.
-8. F109: dispatch `windows-check.yml` (`gh workflow run windows-check.yml`)
+8. **`ROADMAP.md`**: the header line names the published version.
+9. F109: dispatch `windows-check.yml` (`gh workflow run windows-check.yml`)
     for the release commit and confirm the run is green — proves the
     WebView2 detection check on a real `windows-latest` runner before the
     release build ships it.
-9. **The hybrid-CRT import gate (RFC-091 §4, F45, F206) runs automatically —
+10. **The hybrid-CRT import gate (RFC-091 §4, F45, F206) runs automatically —
    nothing to dispatch by hand.** `packaging/windows/check-imports.ps1` is the
    one script behind all three places it runs:
    - **`release.yml`'s Windows job**, on `target/release/forskscope.exe`,
@@ -79,7 +87,7 @@ rebuilds for it. That is worth doing only when the app changed.
      0.193.0 — only `windows-check.yml`'s dispatchable copy did, and the
      release's own Windows job never called it.)
    - **`windows-check.yml`'s `crt-import-check` job**, dispatched on demand
-     (step 8's same mechanism), for proving the gate ahead of a cut without
+     (step 9's same mechanism), for proving the gate ahead of a cut without
      needing a tag.
    - **`store-build.ps1`**, on the binary it packs — the Store package keeps
      the same promise.

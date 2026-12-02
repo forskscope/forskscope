@@ -1,0 +1,41 @@
+# F249: licences and crate sources, for `xtask`'s own workspace (its own
+# Cargo.toml and Cargo.lock, separate from the main app's - see
+# `[workspace]`'s own doc comment in `xtask/Cargo.toml`, DEC-005/F119).
+#
+# Not shared with the root `deny.toml` - see its own top comment for why
+# one allow-list can't satisfy `unused-allowed-license = "deny"` for both
+# workspaces. `[graph]` and `[sources]` are otherwise identical by intent;
+# keep them in sync if either changes.
+#
+# Advisories and bans are NOT enabled here, same reasoning as the root
+# file: `cargo audit` stays the one advisory check, and bans is out of
+# this handoff's scope. Only `cargo deny check licenses sources` is ever
+# invoked against this config.
+
+[graph]
+# Same four targets as the root `deny.toml` - see its own comment.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+]
+
+[licenses]
+# Only what xtask's own dependency graph actually uses - smaller than the
+# main workspace's list on purpose (see `unused-allowed-license` below).
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Zlib",
+]
+unused-allowed-license = "deny"
+
+[licenses.private]
+ignore = false
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

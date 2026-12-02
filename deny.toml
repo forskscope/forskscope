@@ -1,0 +1,84 @@
+# F249: licences and crate sources, for the main app's workspace.
+#
+# This is NOT shared with `xtask/deny.toml` (its own separate Cargo.toml
+# and Cargo.lock), even though both files are otherwise identical in
+# shape - `unused-allowed-license = "deny"` below means each workspace's
+# allow-list must match exactly what that workspace's own dependency
+# graph uses, and the two graphs are different enough (xtask depends on
+# none of BSD-2/3-Clause, ISC, Unicode-3.0 or the LLVM exception) that
+# one shared allow-list can't satisfy both at "deny". Confirmed by trying
+# one file against both workspaces directly: xtask's own run then fails
+# with "license was not encountered" for every entry it doesn't use.
+#
+# Advisories (vulnerabilities, yanked crates) and bans (duplicate
+# versions, banned crates) are NOT enabled here, on purpose. `cargo audit`
+# stays the one advisory check, with its own ignore list in
+# `.cargo/audit.toml` - this file never runs `check advisories`, so we
+# don't end up keeping two advisory ignore lists. `bans` is simply out of
+# this handoff's scope. Only `cargo deny check licenses sources` is ever
+# invoked against this config.
+
+[graph]
+# Must match what we actually build: `.github/workflows/release.yml`'s
+# build matrix (Linux GNU, Windows MSVC - the default host, not GNU -
+# and macOS aarch64) plus `.github/workflows/ci.yml`'s own Windows GNU
+# clippy target (never released, but built in CI). Update this list if
+# either workflow's targets change - crates that only compile for a
+# target *not* listed here (Android, UEFI, `cfg(fuzzing)`, …) are
+# correctly invisible to every check below.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+]
+
+[licenses]
+# Only licences that are both present today and permissive. A licence
+# that's merely an *alternative* in some crate's "A OR B" expression (for
+# example `adler2`'s "0BSD OR MIT OR Apache-2.0") doesn't need to be
+# listed here, since MIT/Apache-2.0 alone already satisfies it - listing
+# it anyway would make `unused-allowed-license` pointless as a check.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+]
+# Every entry above must actually be needed by some crate's licence
+# expression, with no permissive alternative already on this list -
+# "deny", not the default "warn", so a stale entry is caught by this
+# check itself rather than needing to be remembered.
+unused-allowed-license = "deny"
+
+# option-ext@0.2.0 (MPL-2.0) is a real, unconditional dependency of
+# dirs-sys, used by both tray-icon and wry (dioxus-desktop's own
+# dependencies) - not Android/UEFI/fuzzing-only, it compiles into every
+# shipped binary. Reported to the owner 2026-12-02 (review 261 on reply
+# 220). Awaiting the owner's decision before this exception is added:
+#
+# [[licenses.exceptions]]
+# crate = "option-ext"
+# allow = ["MPL-2.0"]
+
+[licenses.private]
+# Our own crates are checked too, exactly like any dependency - not
+# skipped just because they're unpublished. Each must declare
+# license = "Apache-2.0" in its own Cargo.toml.
+ignore = false
+
+[sources]
+# crates.io only. Everything else - another registry, a git dependency -
+# is denied outright, not merely warned about. The vendored `muda` patch
+# (`[patch.crates-io]` in the root `Cargo.toml`, a path dependency under
+# `vendor/muda`) is not a registry or git source at all, so it is
+# unaffected by either setting below; its licence is still checked
+# normally by `[licenses]` above, like any other crate.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

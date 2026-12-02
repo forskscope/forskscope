@@ -216,3 +216,8 @@ Refs: RFC-024, RFC-035
 
 By contributing you agree that your contributions are licensed under the
 project's [Apache-2.0 licence](LICENSE).
+
+**A new dependency's own licence must pass `deny.toml`'s allow-list**
+(`cargo deny check licenses`, F249) — it fails CI otherwise. Widening the
+allow-list to accept a licence that currently isn't on it is the owner's
+decision, not something a PR adds on its own; open an issue or ask first.
