@@ -95,3 +95,7 @@ and Portable with a root closure that panics. Also:
 - add one sentence in `settings.md` naming the manifests' folder.
 
 Reply in `.git-exclude/review-request/219b-write-locations.md`.
+
+## Closed (2026-12-02, review 262)
+
+**Complete.** F247 is done (`b854395`, `d966d54`; reviews 260 and 262).
