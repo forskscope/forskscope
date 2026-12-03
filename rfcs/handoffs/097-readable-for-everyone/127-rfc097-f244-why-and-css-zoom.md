@@ -133,3 +133,61 @@ rather than report 0 against 0.
 **GUI rules as before,** and the home folders listed after the run.
 
 Reply in `.git-exclude/review-request/215c-f244-why-and-css-zoom.md`.
+
+## Round 3 (2026-12-03, review 266)
+
+**Read review 266 first.** Arm B stands. **Arm A's instrument was
+satisfied without any zoom** (`0->100` "verified" 400 of 400). **Arm C was
+cut off at 4 s,** not 8 s, so it mixes "late" with "never". Same branch,
+local only.
+
+### 1. One definition of "applied", for every arm
+
+**Applied** means **the width equals the expected width,** held across two
+reads 50 ms apart:
+- the expected width is the window's inner width divided by the zoom,
+  within one pixel (640 for 800 at 125 %);
+- **not** "different from the width before".
+
+**One reader per launch.** Replace `verify_passive`'s "changed" test and
+`verify_zoom`'s for these runs. Never run both against the same launch.
+
+### 2. Time until it lands
+
+**For each launch, record:**
+- the time from the zoom call to "applied";
+- or **"not landed"** at **15 s**, with the last width read.
+
+**Report each arm in buckets:** ≤ 1 s, ≤ 4 s, ≤ 8 s, ≤ 15 s, not landed.
+
+### 3. Falsify the instrument first
+
+**Before the run:** 10 launches of arm A with the start-up zoom call
+removed. **All 10 must report "not landed"** at 15 s with width 800. If
+any reports "applied", the instrument is still fooled; stop and report.
+
+### 4. The run
+
+**Every arm:** passive (no nudge), 800×560, Explorer.
+
+**The arms, 200 each, rotated per iteration:**
+- **A:** a saved 125 % at launch, no change;
+- **B:** a fresh launch at 100 %, a fixed 5 s idle, then 125 %. Say the
+  value used;
+- **C:** today's scene: the change right after the 100 % measurement.
+
+**Log the 1-minute load per launch,** as you did this round.
+
+**Keep every launch's raw lines** (widths, times, the arm) in one file
+until I've reviewed it.
+
+### 5. Then stop
+
+**No remedy.** I decide from the buckets:
+- **"Not landed" in A or B:** F244 is a user-facing defect on that path;
+- **A and B land, C is only late:** F244 narrows to a start-up lag the
+  probe meets.
+
+**GUI rules as before,** and the home folders listed after the run.
+
+Reply in `.git-exclude/review-request/215d-f244-why-and-css-zoom.md`.
