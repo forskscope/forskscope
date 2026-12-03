@@ -75,3 +75,61 @@ bus, fixtures only). **After any real-UI run,** list the home folder's
 config, cache, data and state folders (names and times only).
 
 Reply in `.git-exclude/review-request/215-f244-why-and-css-zoom.md`.
+
+## Round 2 (2026-12-03, review 265)
+
+**Read review 265 first.** No remedy and no CSS `zoom`: **first measure
+whether a user meets F244 at all.** Same branch, local only.
+
+### 1. The counts §1 left out
+
+For every batch already run with the probe's own nudge active, give:
+- the build (product remedy on or off);
+- the iterations, with `Verified`, `RecoveredByReapply` and `StillStuck`.
+
+**Answer one question with them:** does the probe's re-apply recover every
+stuck case? If not, say so. That settles §1.
+
+### 2. Three arms, interleaved in one run
+
+**Setup for every arm:**
+- today's `main` mechanism (`set_zoom_level`, no product remedy);
+- 800×560, Explorer, 100 % → 125 %;
+- the probe passive: no nudge, and `GIVE_UP_AFTER_MS` 8 s;
+- the hold as "applied".
+
+**The three arms, 200 iterations each:**
+- **A, a saved size at launch:** `settings.json` seeded at 125 %, a fresh
+  launch, no change. Is the start-up zoom applied?
+- **B, a change in a settled app:** a fresh launch at 100 %. Wait until the
+  first stable layout plus 5 s, then change to 125 % **through the same
+  call Settings makes.**
+- **C, today's harness (the control):** the change right after launch, as
+  in reply 212.
+
+**Rotate A, B, C per iteration,** so machine load hits all three alike.
+
+**For each stuck case, record** the time from the page's first layout to
+the change. Report each arm's counts.
+
+**If C shows no failures in the run, the run says nothing.** Run again
+rather than report 0 against 0.
+
+### 3. Then stop
+
+**No remedy, and no new mechanism.** I decide from the counts:
+- **A or B fails:** a real defect, and we know the path to fix;
+- **A and B both 0 in 200, C not 0:** F244 is the probe's own early-change
+  race, which its relaunch already handles.
+
+### Also
+
+- **Annotate `b2c01506`'s numbers on the branch** (a note in the commit
+  message or a file): the nudge called `set_zoom_level`, so the 335, the
+  stuck rate and the Windows result mix the two zooms.
+- **Say whether the five Linux diagnostic launches** ran with the nudge
+  disabled.
+
+**GUI rules as before,** and the home folders listed after the run.
+
+Reply in `.git-exclude/review-request/215c-f244-why-and-css-zoom.md`.
