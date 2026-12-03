@@ -984,6 +984,13 @@ def p12(binary, break_mode=False):
        real input synthesis, under a window-manager-less Xvfb display.
        Documented as a real, reportable limitation (not silently worked
        around) rather than continuing to hunt for a fourth mechanism.
+
+       Not a bare-Xvfb-no-window-manager artifact, as guessed above:
+       handoff 127 round 4 (review 267/268) found the same thing under a
+       real window manager (niri via Xwayland) - while the popup is
+       open, AT-SPI reports every option row at the closed select's own
+       box, not its real on-screen position, under either environment.
+
     2. Open a compare (2 args), terminate, relaunch with **no** args and
        confirm the tab restores (session saves reactively on every tab
        change, per `app.rs`'s `use_effect` — no clean-shutdown sequence
