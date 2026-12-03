@@ -191,3 +191,51 @@ until I've reviewed it.
 **GUI rules as before,** and the home folders listed after the run.
 
 Reply in `.git-exclude/review-request/215d-f244-why-and-css-zoom.md`.
+
+## Round 4 (2026-12-03, review 267)
+
+**Read review 267 first.** The round-3 instrument stands (the expected
+width, held, falsified). Arm C's raw logs show the change **always** landed
+when the page was busy at that moment (0 of 82 lost), and was lost 17 of
+118 times otherwise. **The question is now whether a user's path meets
+it.** Same branch, local only.
+
+**Small this time:** two arms, 30 launches each, interleaved, with stop
+rules. **No 600-launch run.**
+
+### A′: a real launch with a saved size
+
+- `settings.json` seeded at 125 %, and **nothing else from the probe:** no
+  window resize, no plan views, no measurements. The window opens at the
+  size a real launch uses. Give it in the reply.
+- **The only reader:** the round-3 check, with the expected width taken
+  from the window's actual inner width.
+- **Stop at the first "never"** (8 s): the defect is confirmed on the
+  launch path. Otherwise, 0 in 30.
+
+### B′: a change made the way a user makes it
+
+- A fresh launch at 100 %, Settings open, then a fixed 5 s idle.
+- **Then a real pointer click** on *Text size* → 125 %, on the session's
+  own X11 display (`xdotool`, the private session only).
+  - **Find the control's position once,** in a launch that isn't counted.
+    The window size and layout are fixed, so it doesn't move. **No script
+    call in the measured launch before the click.** That would make the
+    page busy, which is the very thing being tested.
+  - **Check after each click** that the setting changed (`settings.json`
+    says 125). A missed click is reported as such, never as "never".
+- **The reader starts after the click.**
+- **Stop at the first "never":** confirmed on the user's path. Otherwise,
+  0 in 30.
+
+### Show
+
+- **Each arm's count,** and each "never" launch's raw lines.
+- **The falsification still holds:** one sabotaged launch, reported as
+  "never".
+- **The home folders** after the run (names and times). It was missing
+  last round.
+
+**No remedy.** I decide from the two counts.
+
+Reply in `.git-exclude/review-request/215e-f244-why-and-css-zoom.md`.
