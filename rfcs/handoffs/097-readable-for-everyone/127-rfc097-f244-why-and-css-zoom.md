@@ -286,3 +286,42 @@ under Xvfb. In its own commit.
 - The home folders after the run.
 
 **No remedy.** Reply in `.git-exclude/review-request/215f-f244-why-and-css-zoom.md`.
+
+## Round 6 (2026-12-04, review 269)
+
+**Read review 269 first.** A″ is accepted: a real launch with a saved size
+landed 60 of 60. **One arm left:** B″, as round 5 wrote it. **Tabbing
+from *Close* is out:** that's F251, a separate finding.
+
+### B″, 30 launches, stop at the first "never"
+
+- `session.sh --size 800x560`, no plan. A fresh launch at 100 %, Settings
+  opened by the click that already works.
+- **Focus *Text size*** in one of two ways. Measure each once, uncounted,
+  and say which you used:
+  - AT-SPI `grab_focus` on the select; or
+  - a pointer click on the **closed** control, then `Escape` to close its
+    popup. **Check that Settings is still open** afterwards.
+- **The focus check:** search for the focused descendant
+  (`find_descendant` with the focused state, F171's method), not the
+  `scroll pane` at the top. Falsify it once: with focus on *Close*, the
+  check must fail.
+- **A fixed 5 s idle,** with nothing running in the page.
+- **Check focus again,** then press the key that moves to the next option
+  (`Down`, or whatever the uncounted launch showed).
+- **`settings.json` must say 125.** If it doesn't, report a missed key,
+  never "never".
+- **The reader starts after the key.**
+
+### Also
+
+**`45881445`** (the p12 note) goes on `main` in its own commit, pushed
+after `git log origin/main..main` shows only it.
+
+### Show
+
+- The count, and the raw lines of any "never".
+- Which focus method was used, and its falsification.
+- The home folders after the run.
+
+Reply in `.git-exclude/review-request/215g-f244-why-and-css-zoom.md`.
