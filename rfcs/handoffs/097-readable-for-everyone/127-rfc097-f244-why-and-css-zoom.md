@@ -239,3 +239,50 @@ rules. **No 600-launch run.**
 **No remedy.** I decide from the two counts.
 
 Reply in `.git-exclude/review-request/215e-f244-why-and-css-zoom.md`.
+
+## Round 5 (2026-12-04, review 268)
+
+**Read review 268 first.** A′ ran at 1000 px, so the start-up resize and
+the `719px` breakpoint are confounded. B′'s popup can't be clicked
+reliably; **the keyboard path needs no popup.** Same instrument, same
+branch, local only.
+
+**Both arms at 800 px:** `session.sh --size 800x560`, and say the
+settled `clientWidth`. No plan, no resize. 30 launches each, interleaved.
+**Stop an arm at its first "never".**
+
+### A″: a real launch with a saved size, at 800 px
+
+A′ exactly, at 800 px: a seeded 125 %, expecting 640.
+
+### B″: a change by keyboard
+
+- A fresh launch at 100 %. Open Settings with the click that already
+  works.
+- **Focus *Text size*** (AT-SPI `grab_focus`, or a click on the closed
+  control followed by `Escape`). **Check it has focus.**
+- **Wait a fixed 5 s.** Nothing runs in the page meanwhile.
+- **Check focus again,** then press the key that moves the value to the
+  next option. Measure once, uncounted, which key that is (for example
+  `Down`), and say which you used.
+- **Check `settings.json` says 125.** A key that didn't change it is
+  reported as a missed key, never as "never".
+- **The reader starts after the key.**
+
+**Keys are allowed here because the keyboard is the path under test** (the
+GUI rules), on the session's own display only, with the focus check
+before each key.
+
+### Also
+
+**`linux_harness.py`'s p12 note:** one line saying the popup's options
+report the closed control's box under a real window manager too, not only
+under Xvfb. In its own commit.
+
+### Show
+
+- Each arm's count, and the raw lines of any "never".
+- The falsification still holds (one sabotaged launch).
+- The home folders after the run.
+
+**No remedy.** Reply in `.git-exclude/review-request/215f-f244-why-and-css-zoom.md`.
