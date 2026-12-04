@@ -1659,3 +1659,196 @@ fn the_japanese_refusal_messages_are_real_translations_not_the_english_fallback(
         other => panic!("expected Refused, got {other:?}"),
     }
 }
+
+// ── RFC-104 §4: opening an already-open pair selects it, not a duplicate ──
+
+fn dedup_test_pair(tag: &str) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(tag);
+    let left = dir.join("left.txt");
+    let right = dir.join("right.txt");
+    fs::write(&left, "left\n").unwrap();
+    fs::write(&right, "right\n").unwrap();
+    (left, right)
+}
+
+/// Falsify by removing `find_duplicate_tab`'s call from `open_compare_request`:
+/// this then fails, since each `open_compare` would push its own tab.
+#[test]
+fn the_same_pair_opened_again_selects_the_existing_tab_not_a_new_one() {
+    let (left, right) = dedup_test_pair("f104-dedup-same-pair");
+    let config_home = left.parent().unwrap().join("config");
+    fs::create_dir_all(&config_home).unwrap();
+    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home);
+
+    crate::state::with_test_store(|store| {
+        open_compare(store, left.clone(), right.clone());
+        assert_eq!(store.tabs.read().len(), 1, "test premise");
+
+        open_compare(store, left.clone(), right.clone());
+        assert_eq!(
+            store.tabs.read().len(),
+            1,
+            "opening the same pair again must not add a second tab"
+        );
+        assert_eq!(
+            *store.active.read(),
+            Some(0),
+            "the existing tab must be selected"
+        );
+    });
+}
+
+/// RFC-104 §4: "Pairs are the same when both paths name the same files
+/// (compared after resolving symbolic links...)".
+#[test]
+fn the_same_pair_through_a_symbolic_link_selects_the_existing_tab() {
+    let (left, right) = dedup_test_pair("f104-dedup-symlink");
+    let dir = left.parent().unwrap().to_path_buf();
+    let config_home = dir.join("config");
+    fs::create_dir_all(&config_home).unwrap();
+    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home);
+
+    let left_link = dir.join("left-link.txt");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&left, &left_link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(&left, &left_link).unwrap();
+
+    crate::state::with_test_store(|store| {
+        open_compare(store, left.clone(), right.clone());
+        assert_eq!(store.tabs.read().len(), 1, "test premise");
+
+        open_compare(store, left_link.clone(), right.clone());
+        assert_eq!(
+            store.tabs.read().len(),
+            1,
+            "the same file reached through a symlink must not open a second tab"
+        );
+        assert_eq!(*store.active.read(), Some(0));
+    });
+}
+
+/// RFC-104 §4: "A tab with unsaved changes is selected, never replaced, so
+/// the changes aren't lost." Modeled directly on the tab vector (no real
+/// load needed): if the duplicate path replaced the entry instead of
+/// selecting it, `allocate_compare_tab_id` would hand out a new id and
+/// this tab's own `id` would no longer be `1`.
+#[test]
+fn an_existing_tabs_entry_is_never_replaced_by_a_duplicate_open() {
+    let (left, right) = dedup_test_pair("f104-dedup-never-replaced");
+    let mut existing = loading_tab(1, 1);
+    existing.left_path = Some(left.clone());
+    existing.right_path = Some(right.clone());
+    existing.state = TabState::Ready;
+    existing.can_save = true;
+    let config_home = left.parent().unwrap().join("config");
+    fs::create_dir_all(&config_home).unwrap();
+    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home);
+
+    crate::state::with_test_store(|store| {
+        store.tabs.write().push(existing);
+
+        open_compare_request(store, normal_request(left.clone(), right.clone()));
+
+        let tabs = store.tabs.read();
+        assert_eq!(tabs.len(), 1, "the duplicate must not add a second entry");
+        assert_eq!(
+            tabs[0].id,
+            id(1),
+            "the existing tab must be selected, never replaced by a new one"
+        );
+    });
+}
+
+/// RFC-104 §2's own carve-out ("a merge-tool tab is a different
+/// comparison... its '(merge)' suffix already tells it apart") applies to
+/// §4 too: a normal request is never deduplicated against a mergetool
+/// tab comparing the same two paths.
+#[test]
+fn a_mergetool_tab_is_never_treated_as_a_duplicate_of_a_normal_request() {
+    let (left, right) = dedup_test_pair("f104-dedup-mergetool-carveout");
+    let mut mergetool_tab = loading_tab(1, 1);
+    mergetool_tab.left_path = Some(left.clone());
+    mergetool_tab.right_path = Some(right.clone());
+    mergetool_tab.launch_mode = CompareLaunchMode::MergeTool {
+        merged: left.parent().unwrap().join("merged.txt"),
+    };
+    let config_home = left.parent().unwrap().join("config");
+    fs::create_dir_all(&config_home).unwrap();
+    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home);
+
+    crate::state::with_test_store(|store| {
+        store.tabs.write().push(mergetool_tab);
+
+        open_compare(store, left.clone(), right.clone());
+
+        assert_eq!(
+            store.tabs.read().len(),
+            2,
+            "a normal open of the same two paths must open its own tab, \
+             not select the mergetool tab"
+        );
+    });
+}
+
+/// RFC-104 §4, directory tabs: see the file-tab version above for the
+/// same reasoning.
+#[test]
+fn the_same_folder_pair_opened_again_selects_the_existing_dir_tab() {
+    let dir = temp_dir("f104-dedup-dir-pair");
+    let left = dir.join("left-dir");
+    let right = dir.join("right-dir");
+    fs::create_dir_all(&left).unwrap();
+    fs::create_dir_all(&right).unwrap();
+    let config_home = dir.join("config");
+    fs::create_dir_all(&config_home).unwrap();
+    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home);
+
+    crate::state::with_test_store(|store| {
+        open_dir_compare(store, left.clone(), right.clone());
+        assert_eq!(store.dir_tabs.read().len(), 1, "test premise");
+
+        open_dir_compare(store, left.clone(), right.clone());
+        assert_eq!(
+            store.dir_tabs.read().len(),
+            1,
+            "opening the same folder pair again must not add a second tab"
+        );
+        assert_eq!(*store.active_dir.read(), Some(0));
+    });
+}
+
+/// RFC-104 §0/§4: "re-opening from an error tab" — an existing tab that
+/// failed to load still carries its own `left_path`/`right_path`
+/// (`open_startup_mismatch_error`/a failed `load_and_diff` both set them
+/// at creation and never clear them), so opening the same pair again
+/// must select it, not stack a second tab next to the error.
+#[test]
+fn reopening_the_same_pair_as_an_existing_error_tab_selects_it() {
+    let (left, right) = dedup_test_pair("f104-dedup-error-tab");
+    let mut existing = loading_tab(1, 1);
+    existing.left_path = Some(left.clone());
+    existing.right_path = Some(right.clone());
+    existing.state = TabState::Error(crate::i18n::TranslatableMessage::new("could-not-open"));
+    let config_home = left.parent().unwrap().join("config");
+    fs::create_dir_all(&config_home).unwrap();
+    let _config_root = crate::state::ConfigRootOverrideGuard::set(config_home);
+
+    crate::state::with_test_store(|store| {
+        store.tabs.write().push(existing);
+
+        open_compare(store, left.clone(), right.clone());
+
+        let tabs = store.tabs.read();
+        assert_eq!(
+            tabs.len(),
+            1,
+            "re-opening a pair whose existing tab errored must not add a second tab"
+        );
+        assert_eq!(
+            tabs[0].id,
+            id(1),
+            "the error tab must be selected, not replaced"
+        );
+    });
+}

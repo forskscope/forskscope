@@ -146,6 +146,33 @@ fn restore_tabs_falls_back_to_the_first_tab_when_the_active_pair_was_skipped() {
     });
 }
 
+/// RFC-104 §4: "A restored session that holds a duplicate, written by
+/// an earlier version, opens it once." Falsify by reverting
+/// `open_compare`'s own dedup (RFC-104 §4): this then fails on the tab
+/// count alone, with `store.active` landing on an index past the end of
+/// a 1-element vector besides.
+#[test]
+fn restore_tabs_opens_a_duplicate_pair_only_once() {
+    let fx = restore_fixture("duplicate-pair");
+    let a = fx.pair("a");
+    // The same pair twice, as an earlier version (pre-dating RFC-104)
+    // could have written it — `active_tab` names the *second*
+    // occurrence, the shape most likely to expose a stale index if the
+    // fix ever regresses to counting attempted opens instead of reading
+    // `store.active` back.
+    let resolution = resolution_of(vec![a.clone(), a], Some(1));
+
+    with_test_store(|store| {
+        restore_tabs(store, &resolution);
+        assert_eq!(
+            store.tabs.read().len(),
+            1,
+            "a duplicate pair in the session file must open only one tab"
+        );
+        assert_eq!(*store.active.read(), Some(0));
+    });
+}
+
 #[test]
 fn build_save_payload_keeps_only_pairs_with_both_paths() {
     let pairs = vec![

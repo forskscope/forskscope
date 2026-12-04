@@ -188,25 +188,29 @@ pub fn resolve_session(store: &mut Store) -> (SessionRuntimeResolution, Option<N
 ///
 /// F67: also restores which tab was active. `active_tab` is an index into
 /// the *file's* `tabs` list, but a pair whose files are both gone is skipped
-/// above, so the index actually opened can differ from the file's — tracked
-/// here as `opened` increments only for a pair that was actually opened.
-/// Falls back to the first restored tab (`Some(0)`) when `active_tab` is
-/// absent, out of range, or names a pair that was skipped; `open_compare`
-/// already leaves `store.active` on the *last* opened tab by its own side
+/// above, so the index actually opened can differ from the file's — read
+/// straight off `store.active` right after that pair's own `open_compare`
+/// call, rather than counted separately, since RFC-104 §4 means a pair
+/// already restored earlier in this same list opens no new tab at all
+/// (its own duplicate is selected instead) — a plain opened-pairs counter
+/// would then overcount past the real tab vector's length. Falls back to
+/// the first restored tab (`Some(0)`) when `active_tab` is absent, out of
+/// range, or names a pair that was skipped; `open_compare` already leaves
+/// `store.active` on the *last* opened (or selected) tab by its own side
 /// effect, so this still has to run, even to confirm that fallback is right.
 pub fn restore_tabs(store: &mut Store, resolution: &SessionRuntimeResolution) {
-    let mut opened = 0usize;
+    let mut opened_any = false;
     let mut active_idx = None;
     for (i, pair) in resolution.value.tabs.iter().enumerate() {
         if pair.left.exists() || pair.right.exists() {
             open_compare(store, pair.left.clone(), pair.right.clone());
+            opened_any = true;
             if resolution.value.active_tab == Some(i) {
-                active_idx = Some(opened);
+                active_idx = *store.active.read();
             }
-            opened += 1;
         }
     }
-    if opened > 0 {
+    if opened_any {
         set_active_tab(store, Some(active_idx.unwrap_or(0)));
     }
 }

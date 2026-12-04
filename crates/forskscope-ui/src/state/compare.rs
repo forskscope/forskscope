@@ -284,6 +284,32 @@ pub fn open_compare(store: &mut Store, left: PathBuf, right: PathBuf) {
     );
 }
 
+/// RFC-104 §4: the path that identifies one side of a comparison, after
+/// resolving symbolic links — "falling back to the paths as given if
+/// that fails": a path that doesn't exist (yet, or any more) or whose
+/// link is broken is still worth matching on literally, rather than
+/// refusing to dedupe at all.
+fn resolved_identity(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// An existing tab whose own two paths resolve to the same files as
+/// `left`/`right` — `None` when there is no such tab. Never matches a
+/// Git mergetool tab (RFC-077): RFC-104 §2 calls that "a different
+/// comparison... its '(merge)' suffix already tells it apart", so it
+/// never participates in this check — only ever reached from
+/// [`open_compare_request`]'s own `SaveDestination::RightInput` arm,
+/// which is itself never a mergetool request.
+fn find_duplicate_tab(tabs: &[CompareTab], left: &Path, right: &Path) -> Option<usize> {
+    let left = resolved_identity(left);
+    let right = resolved_identity(right);
+    tabs.iter().position(|tab| {
+        matches!(tab.launch_mode, CompareLaunchMode::Normal)
+            && tab.left_path.as_deref().map(resolved_identity).as_ref() == Some(&left)
+            && tab.right_path.as_deref().map(resolved_identity).as_ref() == Some(&right)
+    })
+}
+
 /// Open a comparison from a fully-formed request — the one entry point that
 /// understands both normal compare and Git mergetool mode (RFC-077).
 /// `app.rs`'s startup wiring is the only caller that constructs a
@@ -291,7 +317,30 @@ pub fn open_compare(store: &mut Store, left: PathBuf, right: PathBuf) {
 /// [`open_compare`]. Checked: the size guard is consulted before anything
 /// is allocated — a `ConfirmPrompt` outcome creates no tab at all, so
 /// cancelling leaves nothing to clean up (handoff 011 §5).
+///
+/// RFC-104 §4: a `RightInput` (normal) request whose pair is already open
+/// selects that tab instead of opening a second one — before the size
+/// guard even runs, so re-opening a pair already loaded never re-reads
+/// either file or re-prompts a large-file confirm it already answered.
+/// A tab with unsaved changes is selected, never replaced, so nothing
+/// already applied is at risk of being lost. Never reached for a
+/// mergetool request (`Explicit`), which this never classifies as a
+/// duplicate of anything (see [`find_duplicate_tab`]).
 pub fn open_compare_request(store: &mut Store, request: CompareRequest) {
+    let duplicate = matches!(request.save_destination, SaveDestination::RightInput)
+        .then(|| {
+            find_duplicate_tab(
+                &store.tabs.read(),
+                &request.left_input,
+                &request.right_input,
+            )
+        })
+        .flatten();
+    if let Some(index) = duplicate {
+        super::session::set_active_tab(store, Some(index));
+        store.active_dir.set(None);
+        return;
+    }
     let opts = {
         let settings = store.settings.read();
         settings
@@ -634,7 +683,29 @@ pub(crate) fn dir_tab_title(l: &std::path::Path, r: &std::path::Path) -> String 
     }
 }
 
+/// RFC-104 §4: directory tabs follow the same "already open" rule file
+/// tabs do (§2's own wording for the labelling rule applies equally
+/// here) — matched the same way, by both paths after resolving symbolic
+/// links.
+fn find_duplicate_dir_tab(
+    dir_tabs: &[(PathBuf, PathBuf)],
+    left: &Path,
+    right: &Path,
+) -> Option<usize> {
+    let left = resolved_identity(left);
+    let right = resolved_identity(right);
+    dir_tabs
+        .iter()
+        .position(|(l, r)| resolved_identity(l) == left && resolved_identity(r) == right)
+}
+
 pub fn open_dir_compare(store: &mut Store, left: PathBuf, right: PathBuf) {
+    let duplicate = find_duplicate_dir_tab(&store.dir_tabs.read(), &left, &right);
+    if let Some(index) = duplicate {
+        super::session::set_active_tab(store, None);
+        store.active_dir.set(Some(index));
+        return;
+    }
     store.dir_tabs.write().push((left, right));
     let idx = store.dir_tabs.read().len() - 1;
     super::session::set_active_tab(store, None);
