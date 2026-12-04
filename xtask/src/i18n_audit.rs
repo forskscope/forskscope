@@ -13,7 +13,9 @@
 //! - no message is unused;
 //! - each translation uses exactly the English placeholders;
 //! - plural forms match each language's rule;
-//! - no code joins two translated results, except the named exceptions.
+//! - no code joins two translated results, except the named exceptions;
+//! - F253: no listed British spelling in an en.catalog *value* (keys,
+//!   like every identifier, are untouched — see `BRITISH_SPELLINGS`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -377,6 +379,68 @@ fn is_call_start(bytes: &[u8], i: usize, prefix: &[u8]) -> bool {
 
 fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// F253 (handoff 136, owner 2026-12-04): user-facing English is American
+/// spelling. Every exact (case-sensitive) British form found in the
+/// interface text while making that change — not a suffix rule (-ise/
+/// -our/…), which would also flag words unrelated to this list (e.g.
+/// "disguise", "contour") and isn't worth the false positives for a
+/// list this short. Each entry's partner, right after it, is what it
+/// must become.
+const BRITISH_SPELLINGS: &[(&str, &str)] = &[
+    ("colour", "color"),
+    ("Colour", "Color"),
+    ("colours", "colors"),
+    ("Colours", "Colors"),
+    ("behaviour", "behavior"),
+    ("Behaviour", "Behavior"),
+    ("centre", "center"),
+    ("Centre", "Center"),
+    ("centred", "centered"),
+    ("grey", "gray"),
+    ("greyed", "grayed"),
+    ("cancelled", "canceled"),
+    ("Cancelled", "Canceled"),
+    ("cancelling", "canceling"),
+    ("Cancelling", "Canceling"),
+    ("labelled", "labeled"),
+    ("licence", "license"),
+    ("Licence", "License"),
+    ("licences", "licenses"),
+    ("Licences", "Licenses"),
+    ("unrecognised", "unrecognized"),
+    ("localisation", "localization"),
+    ("capitalisation", "capitalization"),
+];
+
+/// Every whole-word, case-sensitive hit of a [`BRITISH_SPELLINGS`] entry
+/// in `text`, reported as `(british, american)`. Word boundaries via
+/// [`is_ident_byte`] - same definition `find_translate_calls`'s own id
+/// matching uses - so this doesn't flag "colour" inside some longer
+/// identifier-like run that happens to contain it (none do today, but
+/// the check should still only ever mean what it says).
+fn find_british_spellings(text: &str) -> Vec<(&'static str, &'static str)> {
+    let bytes = text.as_bytes();
+    let mut found: Vec<(usize, &'static str, &'static str)> = Vec::new();
+    for &(british, american) in BRITISH_SPELLINGS {
+        let mut from = 0;
+        while let Some(rel) = text[from..].find(british) {
+            let start = from + rel;
+            let end = start + british.len();
+            let before_ok = start == 0 || !is_ident_byte(bytes[start - 1]);
+            let after_ok = end == bytes.len() || !is_ident_byte(bytes[end]);
+            if before_ok && after_ok {
+                found.push((start, british, american));
+            }
+            from = end;
+        }
+    }
+    // Report in the order each hit appears in `text`, not list order -
+    // reads naturally in a failure message, and makes this function's
+    // own output order independent of `BRITISH_SPELLINGS`'s.
+    found.sort_by_key(|&(start, ..)| start);
+    found.into_iter().map(|(_, b, a)| (b, a)).collect()
 }
 
 /// `ui::view::TranslatedText { id: "literal-id", .. }` (review 232
@@ -897,6 +961,20 @@ pub fn run(root: &Path) {
         ));
     }
 
+    // ── F253: no British spelling in an en.catalog value ───────────────
+    if let Some(en) = catalogs.get("en") {
+        for (id, forms) in en {
+            for text in forms.texts() {
+                for (british, american) in find_british_spellings(text) {
+                    failures.push(format!(
+                        "en.catalog's {id:?} value uses {british:?} - American spelling is \
+                         {american:?} (F253, owner 2026-12-04); the key itself is untouched"
+                    ));
+                }
+            }
+        }
+    }
+
     if !failures.is_empty() {
         eprintln!("i18n audit failed:");
         for f in &failures {
@@ -911,4 +989,41 @@ pub fn run(root: &Path) {
         catalogs.len(),
         english_ids.len(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_british_spellings_matches_whole_words_only() {
+        assert_eq!(
+            find_british_spellings("Colour vision"),
+            vec![("Colour", "Color")]
+        );
+        // Falsified by removing the word-boundary checks in
+        // `find_british_spellings` (matching on a plain substring
+        // instead): "discoloured" and "encyclopaedia" would then also
+        // flag on "colour"/"grey"-shaped substrings they don't contain
+        // as whole words - this asserts they don't.
+        assert_eq!(find_british_spellings("discoloured"), vec![]);
+        assert_eq!(
+            find_british_spellings("a grey area, greyed out"),
+            vec![("grey", "gray"), ("greyed", "grayed")]
+        );
+        assert_eq!(find_british_spellings("color, license, center"), vec![]);
+    }
+
+    #[test]
+    fn find_british_spellings_is_case_sensitive_per_entry() {
+        // "colour"/"Colour" are separate list entries (case matters for
+        // the replacement: a sentence-initial "Colour" must become
+        // "Color", not "color") - falsified by lower-casing the text
+        // before matching, which would still find "colour" here but
+        // report the wrong-cased replacement.
+        assert_eq!(
+            find_british_spellings("Colour and colour"),
+            vec![("Colour", "Color"), ("colour", "color")]
+        );
+    }
 }
