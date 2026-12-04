@@ -88,3 +88,29 @@ mine.** `git log origin/main..main` before every push. **Unready work stays
 on a local branch.**
 
 Reply in `.git-exclude/review-request/222-tabs-you-can-tell-apart.md`.
+
+## Round 2 (2026-12-04, review 273)
+
+**Read review 273 first.** The product work is approved in substance.
+Four things before the push:
+
+1. **The live check's re-open step, again, with no keys.**
+   - Select the two files as AT-SPI table rows and activate *Compare
+     selected*; or restore a session holding the pair twice.
+   - Say which `DISPLAY` the earlier `xdotool type` used.
+   - The driver aborts unless `SESSION_DIR` is set and inside
+     `.git-exclude/`.
+2. **`layout-check` asserts §3.**
+   - **For every tab with a context:** if the context is cut, the name is
+     already at its floor. Falsified by swapping the two `flex-shrink`
+     values.
+   - **The context shows in full** with only the two colliding tabs open,
+     at the narrowest window (100 % text).
+3. **Split `04f91dec` into the handoff's five commits,** tests with their
+   code, `cargo test` green at each.
+4. **The window title:** say the live check proves the wiring. The unit
+   test covers the composition only.
+
+**No spelling changes.** Then reply. I approve the push after reading it.
+
+Reply in `.git-exclude/review-request/222b-tabs-you-can-tell-apart.md`.

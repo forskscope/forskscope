@@ -96,6 +96,13 @@ paths in the panes.
 
 ### 3. The context is never cut off
 
+**Clarified by the architect, 2026-12-04 (review 273):** in a tab bar so
+crowded that a tab can't hold even its context, everything shrinks: tabs
+have no minimum width (RFC-087). **The context gives way only after the
+name is gone,** because it's the part that tells the two tabs apart.
+`layout-check` asserts that order.
+
+
 - **The name shrinks first,** with its "…" as today.
 - **The context keeps its width,** up to a limit of about 12 characters,
   beyond which it shortens at its own end.
