@@ -15,13 +15,66 @@
 //! `role="tablist"`, so the tab list's own arrow-key navigation never
 //! reaches them.
 
+use std::path::Path;
+
 use dioxus::html::input_data::keyboard_types::Key;
 use dioxus::prelude::*;
 
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::keyboard::focus_handle;
-use crate::state::{self, Modal, Store, tab_nav};
+use crate::state::{self, Lang, Modal, Store, tab_nav};
 use crate::ui::view::BidiText;
+
+/// RFC-104 §1: both full paths, one per line - the tab's native tooltip
+/// and its accessible description (`aria-describedby`) share this exact
+/// text, so hovering and listening never disagree. `merged` is only ever
+/// `Some` for a Git mergetool tab (RFC-077); directory tabs never pass it.
+///
+/// Each line is its own complete catalog message (`tab-tooltip-left`/
+/// `-right`/`-result`, each with its own `{ $path }`) joined with
+/// `Vec::join`, never spliced together with `format!`/`push_str` -
+/// RFC-101 §1 forbids joining two or more translated results in code,
+/// and `cargo xtask i18n` enforces it; `.join` is the same shape the
+/// Deep Compare summary (`deep_compare.rs`) already uses for its own
+/// list of independent counts.
+///
+/// Plain-string display throughout (`escape_to_plain_marker`, not
+/// `BidiText`): neither the native tooltip nor the hidden description
+/// element supports markup, same reasoning F235 already applies to
+/// `aria_label`.
+fn full_paths_text(
+    lang: Lang,
+    left: Option<&Path>,
+    right: Option<&Path>,
+    merged: Option<&Path>,
+) -> String {
+    let shown = |p: &Path| -> String {
+        forskscope_compare::escape_to_plain_marker(
+            &forskscope_desktop::platform::display_path(p)
+                .display()
+                .to_string(),
+        )
+    };
+    let display = |p: Option<&Path>| p.map(shown).unwrap_or_else(|| "—".to_string());
+    let mut lines = vec![
+        tf(lang, "tab-tooltip-left", &[("path", &display(left))], None),
+        tf(
+            lang,
+            "tab-tooltip-right",
+            &[("path", &display(right))],
+            None,
+        ),
+    ];
+    if let Some(merged) = merged {
+        lines.push(tf(
+            lang,
+            "tab-tooltip-result",
+            &[("path", &shown(merged))],
+            None,
+        ));
+    }
+    lines.join("\n")
+}
 
 #[component]
 pub fn TabBar() -> Element {
@@ -121,9 +174,14 @@ fn TabItem(
     onclick: EventHandler<()>,
     #[props(default)] on_delete: Option<EventHandler<()>>,
     #[props(default)] close_button: Option<Element>,
+    /// RFC-104 §1: both full paths, already rendered by [`full_paths_text`].
+    /// `None` for the Explorer tab, which this never applies to.
+    #[props(default)]
+    tooltip: Option<String>,
     children: Element,
 ) -> Element {
     let mut store = use_context::<Store>();
+    let desc_id = format!("tab-desc-{position}");
 
     rsx! {
         div {
@@ -142,6 +200,8 @@ fn TabItem(
                 tabindex: if is_active { "0" } else { "-1" },
                 aria_selected: if is_active { "true" } else { "false" },
                 aria_label: "{aria_label}",
+                title: if let Some(text) = &tooltip { "{text}" },
+                aria_describedby: if tooltip.is_some() { "{desc_id}" },
                 onmounted: move |e| { store.tab_handles.write().insert(position, e.data()); },
                 onclick: move |_| onclick.call(()),
                 onkeydown: move |e: Event<KeyboardData>| {
@@ -169,6 +229,12 @@ fn TabItem(
                 {children}
             }
             if let Some(btn) = close_button { {btn} }
+            // RFC-104 §1: visually hidden (`.sr-only`, never display:none -
+            // that would also drop it from the accessibility tree the
+            // `aria-describedby` above points to), read after the name.
+            if let Some(text) = &tooltip {
+                span { id: "{desc_id}", class: "sr-only", "{text}" }
+            }
         }
     }
 }
@@ -192,14 +258,24 @@ fn FileTabItem(
     let mut store = use_context::<Store>();
     let lang = store.lang();
 
-    let (title, is_dirty, is_loading) = {
+    let (title, is_dirty, is_loading, paths_text) = {
         let tabs = store.tabs.read();
         let Some(tab) = tabs.get(index) else {
             return rsx! {};
         };
         let dirty = tab.can_save && tab.merge.is_dirty();
         let loading = tab.state == crate::state::TabState::Loading;
-        (tab.title.clone(), dirty, loading)
+        let merged = match &tab.launch_mode {
+            crate::state::tab::CompareLaunchMode::MergeTool { merged } => Some(merged.as_path()),
+            crate::state::tab::CompareLaunchMode::Normal => None,
+        };
+        let paths_text = full_paths_text(
+            lang,
+            tab.left_path.as_deref(),
+            tab.right_path.as_deref(),
+            merged,
+        );
+        (tab.title.clone(), dirty, loading, paths_text)
     };
 
     // RFC-087 §1: "not colour alone" — a dot or a spinner is decorative
@@ -228,6 +304,7 @@ fn FileTabItem(
         TabItem {
             position, total, file_count, dir_count, is_active,
             aria_label: label,
+            tooltip: Some(paths_text),
             onclick: move |_| state::activate_tab_at(&mut store, position, file_count, dir_count),
             on_delete: move |_| {
                 state::request_close_file_tab(&mut store, index);
@@ -713,12 +790,15 @@ fn DirTabItem(
     let mut store = use_context::<Store>();
     let lang = store.lang();
 
-    let title = {
+    let (title, paths_text) = {
         let tabs = store.dir_tabs.read();
         let Some((l, r)) = tabs.get(index) else {
             return rsx! {};
         };
-        state::dir_tab_title(l, r)
+        (
+            state::dir_tab_title(l, r),
+            full_paths_text(lang, Some(l), Some(r), None),
+        )
     };
 
     // F235: `aria_label` is a plain AT string, no markup support, so the
@@ -736,6 +816,7 @@ fn DirTabItem(
         TabItem {
             position, total, file_count, dir_count, is_active,
             aria_label: aria_title,
+            tooltip: Some(paths_text),
             onclick: move |_| state::activate_tab_at(&mut store, position, file_count, dir_count),
             on_delete: move |_| {
                 crate::state::close_dir_tab(&mut store, index);
