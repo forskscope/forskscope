@@ -605,7 +605,18 @@ fn PassiveLiveRegion(
 ) -> Element {
     rsx! {
         span {
-            class: "visually-hidden",
+            // F254 (review 276 §4): "visually-hidden" was never a
+            // defined class - only `.sr-only` exists
+            // (02-layout-shell.css) - so since RFC-102 stage B, every
+            // passive notice's text rendered *visibly*, as a stray
+            // inline span, wherever this component sits. `cargo xtask
+            // css` can't catch it (it checks the generated bundle
+            // matches the source CSS, never which classes the Rust
+            // side actually uses); `layout-check` never caught it
+            // either, because nothing in its own plan raises a passive
+            // notice (`raise_passive_toast`/`passive_toast_delay_ms`
+            // exist, but no `ViewPlan` turns them on).
+            class: "sr-only",
             role: "status",
             aria_live: "polite",
             if let Some(message) = message {
