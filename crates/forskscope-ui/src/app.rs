@@ -351,6 +351,19 @@ pub fn App() -> Element {
     let toast = store.toast.read().cloned();
     let lang = store.lang();
 
+    // Handoff 135 (F251, RFC-009): `inert` on the main content while any
+    // dialog is open is the whole mechanism — the content behind the
+    // dialog can then be neither focused, clicked nor reached by a screen
+    // reader, so `Tab` has nowhere to go but the dialog's own controls.
+    // `ModalState::is_open` is the exact same "is a dialog open" read
+    // `global_key_action`'s own modal-swallow rule already uses (unit-
+    // tested there, `keyboard::tests::is_open_is_true_for_every_dialog_state_but_none`)
+    // — never a second copy of that classification. The live keyboard
+    // check (handoff 135 §Show) is what proves the wiring below actually
+    // traps focus; this doc comment states the limit a unit test alone
+    // can't reach, the same split RFC-089's `window_title` test uses.
+    let dialog_open = crate::keyboard::ModalState::from_modal(&store.modal.read()).is_open();
+
     // RFC-102 §3 (amended 2026-11-25, review 239 — the Windows
     // measurement, reply 203): every passive (info/success) notice is
     // announced through this one permanent, visually hidden live
@@ -493,38 +506,62 @@ pub fn App() -> Element {
                     }
                 }
             },
-            TabBar {}
-            crate::keyboard::ControlZone {
-                class: "body",
-                role: "tabpanel",
-                // RFC-087 §1: the content area is labelled by the tab that
-                // is actually selected, by the same flat position its own
-                // `id="tab-{position}"` (tabs.rs) is rendered with.
-                aria_labelledby: {
-                    let file_count = store.tabs.read().len();
-                    let position = crate::state::tab_nav::position_of(
-                        active,
-                        *store.active_dir.read(),
-                        file_count,
-                    );
-                    format!("tab-{position}")
-                },
-                match (active, *store.active_dir.read()) {
-                    (_, Some(dir_idx)) => {
-                        let dir_tabs = store.dir_tabs.read();
-                        if let Some((l, r)) = dir_tabs.get(dir_idx).cloned() {
-                            let lang = store.lang();
-                            drop(dir_tabs);
-                            rsx! { crate::ui::view::deep_compare::DeepCompareView { left_root: l, right_root: r, lang } }
-                        } else {
-                            rsx! { Explorer {} }
+            div {
+                // Handoff 135 (F251): everything but the dialog layer
+                // (`ModalLayer`) and the permanent notice regions
+                // (`PassiveLiveRegion`) — `Toast` is excluded too, on
+                // purpose: RFC-102/F225 already require it to stay
+                // reachable (and, for a focus-taking notice, focused)
+                // whether or not a dialog is open at the same time, so
+                // making it inert here would silently break that
+                // already-shipped promise.
+                class: "main-content",
+                // `inert: dialog_open` (a plain `bool`) would be wrong -
+                // found live, first run: `dioxus-interpreter-js`'s own
+                // `isBoolAttr` (set_attribute.js) is a hardcoded list of
+                // known HTML boolean attributes that does not include
+                // `inert` (newer than that list), so a bare `bool` value
+                // reaches `setAttribute("inert", "false")` unconditionally
+                // - and HTML's `inert`, like every boolean attribute, is
+                // presence-based: `inert="false"` is still inert. The
+                // `if` form below is Dioxus's own optional-attribute
+                // shorthand, which skips the `SetAttribute` mutation
+                // entirely (not a JS call at all) when `dialog_open` is
+                // `false`, sidestepping `isBoolAttr` altogether.
+                inert: if dialog_open { "true" },
+                TabBar {}
+                crate::keyboard::ControlZone {
+                    class: "body",
+                    role: "tabpanel",
+                    // RFC-087 §1: the content area is labelled by the tab that
+                    // is actually selected, by the same flat position its own
+                    // `id="tab-{position}"` (tabs.rs) is rendered with.
+                    aria_labelledby: {
+                        let file_count = store.tabs.read().len();
+                        let position = crate::state::tab_nav::position_of(
+                            active,
+                            *store.active_dir.read(),
+                            file_count,
+                        );
+                        format!("tab-{position}")
+                    },
+                    match (active, *store.active_dir.read()) {
+                        (_, Some(dir_idx)) => {
+                            let dir_tabs = store.dir_tabs.read();
+                            if let Some((l, r)) = dir_tabs.get(dir_idx).cloned() {
+                                let lang = store.lang();
+                                drop(dir_tabs);
+                                rsx! { crate::ui::view::deep_compare::DeepCompareView { left_root: l, right_root: r, lang } }
+                            } else {
+                                rsx! { Explorer {} }
+                            }
                         }
+                        (None, None)        => rsx! { Explorer {} },
+                        (Some(index), None) => rsx! { DiffWorkspace { index } },
                     }
-                    (None, None)        => rsx! { Explorer {} },
-                    (Some(index), None) => rsx! { DiffWorkspace { index } },
                 }
+                StatusBar {}
             }
-            StatusBar {}
             ModalLayer {}
             // RFC-102 §3: the one permanent, visually hidden live region,
             // mounted unconditionally (not inside `if let Some(notice) =

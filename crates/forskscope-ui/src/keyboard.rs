@@ -41,7 +41,12 @@ impl ModalState {
         }
     }
 
-    fn is_open(self) -> bool {
+    /// `true` for every variant but `None` — the one "is a dialog open"
+    /// decision, shared unchanged by `global_key_action`'s own modal-swallow
+    /// rule above and, per handoff 135/F251, `app.rs`'s own `inert` switch
+    /// on the app's main content: both read this, not a second copy of the
+    /// same classification, so the two can never drift apart.
+    pub(crate) fn is_open(self) -> bool {
         !matches!(self, Self::None)
     }
 }
@@ -384,6 +389,25 @@ mod tests {
         assert_eq!(
             ModalState::from_modal(&Modal::SessionRecovery(resolution)),
             ModalState::Recovery
+        );
+    }
+
+    // ── ModalState::is_open (handoff 135, F251) ─────────────────────────────
+
+    /// Handoff 135 §3: "a unit test of the decision (dialog open → inert;
+    /// last dialog closed → not)" — `app.rs`'s `inert` switch reads exactly
+    /// this value. Falsify by inverting `is_open`'s own `matches!`: every
+    /// assertion below flips, including the `None` one.
+    #[test]
+    fn is_open_is_true_for_every_dialog_state_but_none() {
+        assert!(!ModalState::None.is_open(), "no dialog open: not inert");
+        assert!(
+            ModalState::Other.is_open(),
+            "an ordinary dialog open: inert"
+        );
+        assert!(
+            ModalState::Recovery.is_open(),
+            "a recovery dialog open: inert"
         );
     }
 

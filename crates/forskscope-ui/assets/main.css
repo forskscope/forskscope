@@ -311,6 +311,22 @@ body,
   user-select: none;
 }
 
+/* Handoff 135 (F251): the `inert` wrapper `app.rs` puts around the tab
+   bar, the body and the status bar (never `ModalLayer`/`PassiveLiveRegion`/
+   `Toast` — see its own comment there) has to repeat `.app`'s own
+   `display: flex; flex-direction: column` - it is now the single flex
+   child `.app` lays out, standing in for the three that used to be direct
+   children, so without this `.body`'s own `flex: 1 1 auto` (below) would
+   size against this wrapper's default (content-sized) height, not
+   `.app`'s full one, and collapse to nothing. */
+.main-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .spacer { flex: 1; }
 /* F215 (handoff 094): a button's own fill (`--surface-3`) never clears
    3:1 against the surfaces it actually sits on (1.08-1.42:1, measured
