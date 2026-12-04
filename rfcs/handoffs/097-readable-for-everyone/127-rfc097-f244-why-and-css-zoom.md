@@ -333,3 +333,10 @@ at launch with a saved size, and 30 of 30 for a change in Settings. Every
 loss needs something only the probe does. **Closing F244 is the owner's
 decision.** Until then, `wip/f244-why` stays local and nothing further is
 needed here.
+
+## Closed (2026-12-04, the owner)
+
+**F244 is closed as not a defect users meet** (owner, 2026-12-04, review
+270). A user's paths lost no zoom in 90 measured launches. The probe's own
+losses are handled by its relaunch. **`wip/f244-why` and `wip/f244-remedy`
+stay local until `0.205.0` ships, then are deleted.**
