@@ -1447,7 +1447,7 @@ were in `proposed/`. Nothing checks this — see **F83**.
 | 004 | Slice 8 | Editor adapter and CodeMirror bridge |
 | 010 | Post-slice-5 | Packaging, diagnostics, QA |
 | 016 | Slice 8 | Editor bridge security and contract |
-| 104 | `0.205.0`, handoff 134 | Tabs you can tell apart (#76): both full paths on hover and as the description; the nearest differing folder when two tabs would look the same; the same pair opened twice selects the open tab — **accepted 2026-12-02**
+| 104 | `0.205.0`, handoff 134 | Tabs you can tell apart (#76): both full paths on hover and as the description; the nearest differing folder when two tabs would look the same; the same pair opened twice selects the open tab — **accepted 2026-12-02; implemented on `main`** (`1efdb953`…`8e8ff95a`; reviews 273, 274; CI `47315408206`); moves to `done/` when `0.205.0` ships
 | 095 | After `0.195.0`; stage 1 (screen readers in the sandbox) is a gate | ForskScope as a Flatpak on Flathub: home folder access required, no network permission, the owner writes the manifest — **accepted 2026-10-21**; stage 1 passed (review 185); stage 2 done on `main` (review 189), shipping in `0.196.0`; **stage 3, the Flathub submission, deferred by the owner (2026-10-22)** so the one program ships first |
 | 025 | Slice 8 | Editor adapter prototype and kill-switch |
 | 026 | Post-slice-3 | Cross-platform WebView compatibility |

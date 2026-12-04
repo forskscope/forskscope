@@ -125,3 +125,8 @@ Windows GNU clippy included.
 - **Reply files take a round suffix from now on.**
 
 Reply in `.git-exclude/review-request/222c-tabs-you-can-tell-apart.md`.
+
+## Closed (2026-12-04, review 275)
+
+**RFC-104 is implemented on `main`** (`1efdb953`…`8e8ff95a`; reviews
+273–275; CI `47315408206`). It moves to `done/` when `0.205.0` ships.
