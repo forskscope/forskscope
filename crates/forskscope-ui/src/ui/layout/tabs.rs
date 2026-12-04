@@ -35,6 +35,12 @@ pub fn TabBar() -> Element {
 
     let explorer_active = active_file.is_none() && active_dir.is_none();
 
+    // RFC-104 §2: computed once per render, for every open tab, so a
+    // position here is the one source `FileTabItem`/`DirTabItem` below and
+    // the window title (app.rs) both read from - they can never disagree
+    // on which tabs currently collide.
+    let (file_contexts, dir_contexts) = state::tab_labels::contexts(&store);
+
     rsx! {
         crate::keyboard::ControlZone { class: "tabbar",
             div {
@@ -53,12 +59,14 @@ pub fn TabBar() -> Element {
                     FileTabItem {
                         index: i, position: 1 + i, total, file_count, dir_count,
                         is_active: active_file == Some(i) && active_dir.is_none(),
+                        context: file_contexts.get(i).cloned().flatten(),
                     }
                 }
                 for j in 0..dir_count {
                     DirTabItem {
                         index: j, position: 1 + file_count + j, total, file_count, dir_count,
                         is_active: active_dir == Some(j),
+                        context: dir_contexts.get(j).cloned().flatten(),
                     }
                 }
             }
@@ -173,6 +181,13 @@ fn FileTabItem(
     file_count: usize,
     dir_count: usize,
     is_active: bool,
+    /// RFC-104 §2: the nearest folder that tells this tab apart from
+    /// another open tab sharing its title, or `None` when the title alone
+    /// is already unique. Computed once, for every open tab, by
+    /// `TabBar` — never here, where only this one tab's paths are in
+    /// scope.
+    #[props(default)]
+    context: Option<String>,
 ) -> Element {
     let mut store = use_context::<Store>();
     let lang = store.lang();
@@ -192,15 +207,21 @@ fn FileTabItem(
     // words, the same split F187's filter dot established.
     //
     // F235: `aria_label` is a plain OS/AT string, like the window title —
-    // no markup support, so the name is escaped with `<U+XXXX>` here, not
-    // marked with `BidiText` (that's only for the visible `span` below).
+    // no markup support, so the name (title and context alike) is escaped
+    // with `<U+XXXX>` here, not marked with `BidiText` (that's only for
+    // the visible `span`s below). RFC-104 §2: "one label everywhere" - the
+    // same `with_context` the window title (app.rs) calls.
     let escaped_title = forskscope_compare::escape_to_plain_marker(&title);
+    let escaped_context = context
+        .as_deref()
+        .map(forskscope_compare::escape_to_plain_marker);
+    let display_title = state::tab_labels::with_context(&escaped_title, escaped_context.as_deref());
     let label = if is_loading {
-        format!("{escaped_title}, {}", t(lang, "loading-2"))
+        format!("{display_title}, {}", t(lang, "loading-2"))
     } else if is_dirty {
-        format!("{escaped_title}, {}", t(lang, "unsaved"))
+        format!("{display_title}, {}", t(lang, "unsaved"))
     } else {
-        escaped_title
+        display_title
     };
 
     rsx! {
@@ -234,6 +255,12 @@ fn FileTabItem(
                 if is_loading { span { class: "tab-loading-spinner", aria_hidden: "true", "⟳ " } }
                 else if is_dirty { span { class: "dirty-dot", aria_hidden: "true", "●" } }
                 span { class: "tab-title-text", BidiText { text: title.clone(), lang } }
+                if let Some(ctx) = &context {
+                    span { class: "tab-context",
+                        span { class: "tab-context-sep", aria_hidden: "true", " · " }
+                        span { class: "tab-context-text", BidiText { text: ctx.clone(), lang } }
+                    }
+                }
             }
         }
     }
@@ -611,6 +638,63 @@ mod tests {
             "expected the <U+202E> escape among the aria-label values: {labels:?}"
         );
     }
+
+    /// RFC-104 §2/§Checks: "a bidi control character in a context folder" -
+    /// the same F235 coverage as the two tests above, for the context span
+    /// itself. Two file tabs share one title ("main.rs") so the labelling
+    /// rule gives each a context; the first tab's differing ancestor folder
+    /// carries a bidi control character. Falsify by reverting
+    /// `FileTabItem`'s `BidiText { text: ctx.clone(), lang }` back to a
+    /// bare `"{ctx}"`: the raw character then reaches a `CreateTextNode`
+    /// and this fails.
+    #[test]
+    fn a_bidi_control_character_in_a_context_folder_never_reaches_the_rendered_page_raw() {
+        fn root() -> Element {
+            let store = use_context_provider(|| {
+                let mut tab_a = dirty_tab();
+                tab_a.id = CompareTabId::new(1).unwrap();
+                tab_a.title = "main.rs".to_string();
+                tab_a.left_path = Some(std::path::PathBuf::from(
+                    "/tmp/invoice\u{202E}fdp.exe/main.rs",
+                ));
+                tab_a.right_path = Some(std::path::PathBuf::from("/tmp/b/main.rs"));
+                let mut tab_b = dirty_tab();
+                tab_b.id = CompareTabId::new(2).unwrap();
+                tab_b.title = "main.rs".to_string();
+                tab_b.left_path = Some(std::path::PathBuf::from("/tmp/c/main.rs"));
+                tab_b.right_path = Some(std::path::PathBuf::from("/tmp/d/main.rs"));
+                let mut store = Store::new(AppSettings::default(), Default::default(), false);
+                store.tabs.write().push(tab_a);
+                store.tabs.write().push(tab_b);
+                store.active.set(Some(0));
+                store
+            });
+            let _ = store;
+            rsx! { TabBar {} }
+        }
+
+        let mut vdom = VirtualDom::new(root);
+        let mutations = vdom.rebuild_to_vec();
+
+        let texts: Vec<String> = mutations
+            .edits
+            .iter()
+            .filter_map(|m| match m {
+                dioxus_core::Mutation::CreateTextNode { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect();
+        for text in &texts {
+            assert!(
+                !text.chars().any(forskscope_compare::is_bidi_control),
+                "a bidi control character reached a rendered text node: {text:?}"
+            );
+        }
+        assert!(
+            texts.iter().any(|t| t.contains("RLO")),
+            "expected the RLO marker token among the rendered text nodes: {texts:?}"
+        );
+    }
 }
 
 #[component]
@@ -621,6 +705,10 @@ fn DirTabItem(
     file_count: usize,
     dir_count: usize,
     is_active: bool,
+    /// RFC-104 §2: see `FileTabItem`'s own doc on this prop - directory
+    /// tabs follow the same rule, with the folders themselves.
+    #[props(default)]
+    context: Option<String>,
 ) -> Element {
     let mut store = use_context::<Store>();
     let lang = store.lang();
@@ -634,9 +722,15 @@ fn DirTabItem(
     };
 
     // F235: `aria_label` is a plain AT string, no markup support, so the
-    // name is escaped with `<U+XXXX>` here; the visible `span` below
-    // marks it with `BidiText` instead.
-    let aria_title = forskscope_compare::escape_to_plain_marker(&title);
+    // name (title and context alike) is escaped with `<U+XXXX>` here; the
+    // visible `span`s below mark it with `BidiText` instead. RFC-104 §2:
+    // "one label everywhere" - the same `with_context` the window title
+    // (app.rs) and `FileTabItem` call.
+    let escaped_title = forskscope_compare::escape_to_plain_marker(&title);
+    let escaped_context = context
+        .as_deref()
+        .map(forskscope_compare::escape_to_plain_marker);
+    let aria_title = state::tab_labels::with_context(&escaped_title, escaped_context.as_deref());
 
     rsx! {
         TabItem {
@@ -661,7 +755,16 @@ fn DirTabItem(
                     "×"
                 }
             },
-            span { class: "tab-title", "📁 ", span { class: "tab-title-text", BidiText { text: title.clone(), lang } } }
+            span { class: "tab-title",
+                "📁 ",
+                span { class: "tab-title-text", BidiText { text: title.clone(), lang } }
+                if let Some(ctx) = &context {
+                    span { class: "tab-context",
+                        span { class: "tab-context-sep", aria_hidden: "true", " · " }
+                        span { class: "tab-context-text", BidiText { text: ctx.clone(), lang } }
+                    }
+                }
+            }
         }
     }
 }

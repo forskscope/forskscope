@@ -224,20 +224,35 @@ pub fn App() -> Element {
     // one underlying cell.
     let last_window_title = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(String::new())));
     {
+        // RFC-104 §2: "one label everywhere" - the window title follows
+        // the same title+context the tab bar shows, via the same
+        // `tab_labels::contexts`/`with_context` pair `TabBar` uses.
+        let (file_contexts, dir_contexts) = crate::state::tab_labels::contexts(&store);
         let (selected_title, dirty): (Option<String>, bool) =
             match (*store.active.read(), *store.active_dir.read()) {
                 (Some(i), _) => {
                     let tabs = store.tabs.read();
                     match tabs.get(i) {
-                        Some(t) => (Some(t.title.clone()), t.can_save && t.merge.is_dirty()),
+                        Some(t) => {
+                            let context = file_contexts.get(i).cloned().flatten();
+                            let title = crate::state::tab_labels::with_context(
+                                &t.title,
+                                context.as_deref(),
+                            );
+                            (Some(title), t.can_save && t.merge.is_dirty())
+                        }
                         None => (None, false),
                     }
                 }
                 (None, Some(j)) => {
                     let dir_tabs = store.dir_tabs.read();
-                    let title = dir_tabs
-                        .get(j)
-                        .map(|(l, r)| crate::state::dir_tab_title(l, r));
+                    let title = dir_tabs.get(j).map(|(l, r)| {
+                        let context = dir_contexts.get(j).cloned().flatten();
+                        crate::state::tab_labels::with_context(
+                            &crate::state::dir_tab_title(l, r),
+                            context.as_deref(),
+                        )
+                    });
                     (title, false)
                 }
                 (None, None) => (None, false),
@@ -683,6 +698,30 @@ fn window_title(selected: Option<&str>, dirty: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::window_title;
+    use crate::state::tab_labels::with_context;
+
+    /// RFC-104 §Checks: "the window title of a tab with a context" gets
+    /// the same label the tab bar shows - `with_context` (tested on its
+    /// own in `state::tab_labels::tests`) feeds straight into
+    /// `window_title` (tested on its own just below), and this is the
+    /// "cheapest level that reaches" their combination the handoff asks
+    /// for: the App component's own wiring (selecting which tab's context
+    /// applies) is the only part left untested here, needing a real
+    /// window to reach. Falsify by passing `&t.title` alone to
+    /// `window_title` at the App's own call site, dropping `with_context`:
+    /// this assertion's dirty case would then lose its context entirely.
+    #[test]
+    fn window_title_of_a_tab_with_a_context_carries_the_same_label() {
+        assert_eq!(
+            window_title(Some(&with_context("main.rs", Some("a/…"))), false),
+            "main.rs · a/… — ForskScope",
+        );
+        assert_eq!(
+            window_title(Some(&with_context("main.rs", Some("a/…"))), true),
+            "● main.rs · a/… — ForskScope",
+            "a context-bearing title with unsaved changes"
+        );
+    }
 
     /// RFC-089 §2's table, one row per case. Falsify by deleting any one
     /// arm's distinguishing behaviour (the dirty-bullet prefix, or the

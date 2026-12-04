@@ -170,6 +170,32 @@ select option { background: var(--surface); color: var(--text); }
 .tab-title-text {
   display: inline-block; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; min-width: 0; max-width: 100%;
+  /* A much bigger shrink factor than `.tab-context`'s own (below) — found
+     live, measuring a crowded tab bar under `cargo xtask layout-check`:
+     with `.tab-context` at `flex-shrink: 0`, a tab squeezed below name +
+     ~12ch context simply overflowed, unconditionally, however little
+     `.tab-slot`'s own 22ch cap actually left it.
+     Review 273 §2: `flex-shrink` splits overflow *proportionally*
+     between siblings, always, for any amount - it never gives one item
+     priority over the other outright. A 20:1 ratio (this rule's first
+     version) still let `.tab-context` absorb a visible sliver of even a
+     small overflow, which `cargo xtask layout-check`'s own
+     `context_not_at_floor` then caught measuring `1000x700` at 100%:
+     the context clipped by 2-8px while the name sat 50-70px above its
+     own floor. A ratio this lopsided instead keeps `.tab-context`'s own
+     share of any overflow this tab bar can realistically produce under
+     a pixel, in practice - name-first in substance, not only in
+     direction - while CSS flexbox's own freeze/redistribute step still
+     hands `.tab-context` everything once the name's `min-width: 0`
+     floor is actually exhausted, exactly as the 20:1 version did for
+     the overflow large enough to reach that floor.
+     Review 274 §1: why 300 is a bound, not a tuned-by-eye number - the
+     name can only shrink by its own width, at most `.tab-slot`'s 22ch
+     cap minus `.tab-context`'s own ~12ch, about 10ch. While the name
+     still has room, `.tab-context`'s own share of any overflow is at
+     most 10ch / 301 - under one pixel at every text size this matrix
+     uses. */
+  flex-shrink: 300;
 }
 /* RFC-097 stage 3 §3: full strength on every tab, always - revealed by
    state (there is none to reveal by here; it's simply always relevant),
@@ -183,6 +209,27 @@ select option { background: var(--surface); color: var(--text); }
 .tab-close { flex-shrink: 0; }
 .dirty-dot { color: var(--warn); font-size: 10px; line-height: 1; }
 .tab-loading-spinner { display: inline-block; font-size: 10px; animation: spin 1.2s linear infinite; }
+/* RFC-104 §2/§3: the folder that tells two same-titled tabs apart.
+   `flex-shrink: 1` (`.tab-title-text`'s own 300, above) so the name is
+   what gives way first inside `.tab`'s shrinking flex row — "the name
+   shrinks first" — down to its own floor before this gives up any of
+   its own ~12ch. `--muted` (secondary text) is already tuned to clear
+   `cargo xtask contrast` in every theme (01-tokens.css); reused here
+   rather than a new token. */
+.tab-context { display: flex; align-items: center; min-width: 0; flex-shrink: 1; color: var(--muted); }
+.tab-context-sep { flex-shrink: 0; }
+/* Its own ~12-character cap and ellipsis, independent of `.tab-title-text`'s
+   own — "beyond which it shortens at its own end", never the tab's overall
+   `max-width` (`.tab-slot`, unchanged). `min-width: 0`: once the name is
+   already at its own floor and `.tab-context` itself still has to give up
+   some of its 12ch (a tab crowded enough that even that isn't free), this
+   is what actually lets it keep shrinking rather than overflow the tab -
+   the same reason `.tab-title-text` above needs it, not only its own
+   `overflow: hidden`. */
+.tab-context-text {
+  display: inline-block; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; max-width: 12ch; min-width: 0;
+}
 
 /* ---- body: active-workspace flex slot ----
    MUST be display:flex so that flex:1 on workspace children takes effect.

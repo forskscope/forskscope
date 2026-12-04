@@ -549,6 +549,14 @@ pub struct ResultRow {
     /// `.path-segments[data-full-path]`. No allowance.
     #[serde(default)]
     pub seed_not_applied: Vec<Measurement>,
+    /// RFC-104 §3 / review 273 §2: a tab's context (`.tab-context-text`)
+    /// found cut while its own title (`.tab-title-text`) is still wider
+    /// than roughly one character - the title must give way to the
+    /// context first (the lopsided `flex-shrink` in `02-layout-shell.css`
+    /// is meant to guarantee this), never the other way around. No
+    /// allowance.
+    #[serde(default)]
+    pub context_not_at_floor: Vec<Measurement>,
     /// Review 253 §1: the outcome of this `(view, text_size)` pair's own
     /// zoom-application check, exactly once per pair (the first row
     /// under it in the plan's own iteration order — every other row
@@ -785,6 +793,7 @@ async fn run(mut store: Store, desktop: dioxus_desktop::DesktopContext, plan_pat
                         overflow_button_mismatch: Vec::new(),
                         shallow_path_shifted: Vec::new(),
                         seed_not_applied: Vec::new(),
+                        context_not_at_floor: Vec::new(),
                         zoom_check,
                     };
                     match serde_json::to_string(&marker) {
@@ -1137,6 +1146,7 @@ async fn measure_one(
                 overflow_button_mismatch: Vec::new(),
                 shallow_path_shifted: Vec::new(),
                 seed_not_applied: Vec::new(),
+                context_not_at_floor: Vec::new(),
                 zoom_check,
             };
         }
@@ -1170,6 +1180,7 @@ async fn measure_one(
             overflow_button_mismatch: m.overflow_button_mismatch,
             shallow_path_shifted: m.shallow_path_shifted,
             seed_not_applied: m.seed_not_applied,
+            context_not_at_floor: m.context_not_at_floor,
             zoom_check,
         },
         Err(e) => ResultRow {
@@ -1199,6 +1210,7 @@ async fn measure_one(
             overflow_button_mismatch: Vec::new(),
             shallow_path_shifted: Vec::new(),
             seed_not_applied: Vec::new(),
+            context_not_at_floor: Vec::new(),
             zoom_check,
         },
     }
@@ -1499,6 +1511,8 @@ struct MeasurementOutcome {
     shallow_path_shifted: Vec<Measurement>,
     #[serde(default)]
     seed_not_applied: Vec<Measurement>,
+    #[serde(default)]
+    context_not_at_floor: Vec<Measurement>,
 }
 
 /// Selector for every element the hit-area/off-screen checks treat as an
@@ -2504,6 +2518,37 @@ fn measurement_script(
       }}
     }}
 
+    // Review 273 §2: RFC-104 §3's "the context is never cut off" was a
+    // CSS design choice (a lopsided `flex-shrink`, `.tab-title-text`'s
+    // own 20 against `.tab-context`'s 1, so the context - the only thing
+    // telling two colliding tabs apart - gives way last) with nothing
+    // checking it. For every tab carrying a context, if the context
+    // itself is cut, the title must already be at (or very near) its own
+    // floor - otherwise the title kept room the context needed more.
+    // `1ch` has no direct DOM equivalent; `.tab-title-text`'s own
+    // computed font size is used as a generous upper bound on it (real
+    // character widths run narrower), so this only fires on a floor this
+    // check can't explain away as rounding.
+    const context_not_at_floor = [];
+    const tabEls = document.querySelectorAll('.tab');
+    for (let i = 0; i < tabEls.length; i++) {{
+      const tab = tabEls[i];
+      const contextEl = tab.querySelector('.tab-context-text');
+      const titleEl = tab.querySelector('.tab-title-text');
+      if (!contextEl || !titleEl) {{ continue; }}
+      const contextCut = contextEl.scrollWidth > contextEl.clientWidth + 1;
+      if (!contextCut) {{ continue; }}
+      const floor = parseFloat(getComputedStyle(titleEl).fontSize) || 16;
+      if (titleEl.clientWidth > floor) {{
+        context_not_at_floor.push({{
+          element: describe(tab, i), text: '',
+          detail: 'context is cut (scrollWidth ' + contextEl.scrollWidth + ' > clientWidth ' +
+            contextEl.clientWidth + ') but the title is still ' + Math.round(titleEl.clientWidth) +
+            'px wide, above its own floor (~' + Math.round(floor) + 'px) - the title should give way first',
+        }});
+      }}
+    }}
+
     // Review 218 §2: a probe-level proof that `.toast`, when raised, is
     // actually hit at its own centre point - not covered by `.scrim` or
     // anything else. `elementFromPoint` answers "what's really on top
@@ -2526,6 +2571,7 @@ fn measurement_script(
       settled, settle_ms, overflow, clipped, off_screen, hit_area, small_text,
       rendered_contrast, label_placement, dialog_occlusion, overlap, toast_check,
       current_folder_clipped, overflow_button_mismatch, shallow_path_shifted, seed_not_applied,
+      context_not_at_floor,
     }}));
     }} catch (e) {{
       dioxus.send(JSON.stringify({{

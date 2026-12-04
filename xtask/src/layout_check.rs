@@ -100,6 +100,9 @@ struct Fixtures {
     bidi_right: PathBuf,
     bidi_names_left: PathBuf,
     bidi_names_right: PathBuf,
+    /// RFC-104 §3: see [`write_tab_context_fixture`].
+    tab_context_left: PathBuf,
+    tab_context_right: PathBuf,
     /// F240 (review 241 §3, option A): both Explorer panes' seeded
     /// `last_left_dir`/`last_right_dir` (`launch_and_wait`'s own
     /// `write_explorer_dir_settings`) - a single deep path, not a pair,
@@ -238,6 +241,7 @@ pub fn run(root: &Path, opts: &RunOptions) {
     let (merge_local, merge_remote, merge_merged) = write_mergetool_fixture(&fixtures_dir);
     let (bidi_left, bidi_right) = write_bidi_fixture(&fixtures_dir);
     let (bidi_names_left, bidi_names_right) = write_bidi_names_fixture(&fixtures_dir);
+    let (tab_context_left, tab_context_right) = write_tab_context_fixture(&fixtures_dir);
     let deep_path = write_deep_path_fixture(&fixtures_dir);
     // Review 243 §2's own third item: one line in CI's own log naming
     // the deep-path fixture's own resolved path - said once, plainly,
@@ -260,6 +264,8 @@ pub fn run(root: &Path, opts: &RunOptions) {
         bidi_right,
         bidi_names_left,
         bidi_names_right,
+        tab_context_left,
+        tab_context_right,
         deep_path,
     };
 
@@ -332,6 +338,41 @@ pub fn run(root: &Path, opts: &RunOptions) {
             format!("contrast {window_label}@{text_size}%"),
             elapsed.as_millis(),
         ));
+
+        for row in rows {
+            all_rows.push(row);
+        }
+    }
+
+    // RFC-104 §3 / review 273 §2: the crowded-matrix run above (the twin
+    // view opened last, every other view already accumulated) only ever
+    // proves the context gives way *last* among a crowded tab bar - never
+    // that it's fully visible when there's nothing to give way to in the
+    // first place. A separate, minimal plan - the narrowest window, 100%
+    // text, and only the two colliding tabs ever opened - closes that: if
+    // `context_not_at_floor` fires here, the context was cut with the
+    // title nowhere near its own floor, which an uncrowded bar has no
+    // excuse for.
+    {
+        let plan_path = out_dir.join("plan-tab-context-roomy.json");
+        let results_path = out_dir.join("results-tab-context-roomy.jsonl");
+        let data_dir = out_dir.join("data-tab-context-roomy");
+        write_tab_context_roomy_plan(&plan_path, &results_path, &fixtures);
+
+        println!(
+            "layout-check: running the tab-context roomy check (narrowest window, 100% text, two tabs only)..."
+        );
+        let (elapsed, rows) = launch_and_wait_with_zoom_relaunch(
+            &bin,
+            &plan_path,
+            &data_dir,
+            &bus_conf,
+            &display,
+            &fixtures.deep_path,
+            &results_path,
+            &mut zoom_counts,
+        );
+        per_window_ms.push(("tab-context roomy".to_string(), elapsed.as_millis()));
 
         for row in rows {
             all_rows.push(row);
@@ -667,6 +708,30 @@ fn write_file_comparison_fixture(dir: &Path) -> (PathBuf, PathBuf) {
     (left, right)
 }
 
+/// RFC-104 §3: a second file pair sharing [`write_file_comparison_fixture`]'s
+/// own basenames, in a sibling directory - opened as its own
+/// `"file-comparison"` view, after that one, whose own tab is never
+/// closed between views (`close_view`'s `FileComparison` arm is a no-op,
+/// the same reason the plan's own tabs accumulate for every other kind
+/// too). By the time this view opens, both tabs share the identical
+/// title `tab_title` derives from a basename alone, so the labelling
+/// rule (`forskscope_ui_logic::tab_contexts`) gives each a context - the
+/// one scenario RFC-104 §3's own check table needs a real render of, at
+/// every window size and text size this matrix already sweeps,
+/// including the narrowest window and 200% text its own check names.
+fn write_tab_context_fixture(dir: &Path) -> (PathBuf, PathBuf) {
+    let twin_dir = dir.join("tab-context-twin");
+    fs::create_dir_all(&twin_dir)
+        .unwrap_or_else(|e| panic!("cannot create {}: {e}", twin_dir.display()));
+    let left = twin_dir.join("file-comparison-left.txt");
+    let right = twin_dir.join("file-comparison-right.txt");
+    fs::write(&left, "twin left\n")
+        .unwrap_or_else(|e| panic!("cannot write {}: {e}", left.display()));
+    fs::write(&right, "twin right\n")
+        .unwrap_or_else(|e| panic!("cannot write {}: {e}", right.display()));
+    (left, right)
+}
+
 /// A folder pair exercising every status a fixture can produce, built the
 /// same shape as `.git-exclude/fixtures/dirs/status-all` (not reused
 /// directly - CI cannot see `.git-exclude/`, the RFC's own point 2).
@@ -912,6 +977,19 @@ fn all_views_json(fixtures: &Fixtures) -> serde_json::Value {
             "left": fixtures.bidi_names_left,
             "right": fixtures.bidi_names_right,
         },
+        // RFC-104 §3: last on purpose - opened once every tab above it is
+        // already open (none of them close between views), so it collides
+        // with the first file-comparison tab's title and shows a context,
+        // without growing the tab count any earlier view's own check has to
+        // fit. Placed second instead, every later view's tab bar would be
+        // one tab more crowded than before this view existed at all - this
+        // measured as real overflow failures on deep-compare/merge-tool/
+        // bidi-fixture's own tabs, none of which this feature touches.
+        {
+            "kind": "file-comparison",
+            "left": fixtures.tab_context_left,
+            "right": fixtures.tab_context_right,
+        },
     ])
 }
 
@@ -956,6 +1034,35 @@ fn write_contrast_plan(
         "contrasts": CONTRAST_CONTRASTS,
         "colour_visions": CONTRAST_COLOUR_VISIONS,
         "window_size": window_label,
+    });
+    fs::write(plan_path, serde_json::to_string_pretty(&plan).unwrap())
+        .unwrap_or_else(|e| panic!("cannot write {}: {e}", plan_path.display()));
+}
+
+/// RFC-104 §3 / review 273 §2: a minimal plan for the "roomy" half of
+/// "the context is never cut off" - the narrowest of [`DEFAULT_WINDOWS`]
+/// by width (`"800x560"`, not its first entry - `DEFAULT_WINDOWS[0]` is
+/// `"1000x700"`, wider), 100% text (the RFC's own case names only this,
+/// not the 200% the crowded matrix above already covers), and exactly
+/// two views: the ordinary file-comparison fixture, then its own
+/// same-basename twin (`fixtures.tab_context_left`/`_right`) - nothing
+/// else ever open, so nothing else can crowd the tab bar.
+fn write_tab_context_roomy_plan(plan_path: &Path, results_path: &Path, fixtures: &Fixtures) {
+    const NARROWEST_WINDOW: &str = "800x560";
+    debug_assert!(DEFAULT_WINDOWS.contains(&NARROWEST_WINDOW));
+    let plan = serde_json::json!({
+        "results_path": results_path,
+        "views": [
+            {"kind": "file-comparison", "left": fixtures.file_left, "right": fixtures.file_right},
+            {
+                "kind": "file-comparison",
+                "left": fixtures.tab_context_left,
+                "right": fixtures.tab_context_right,
+            },
+        ],
+        "text_sizes": [100],
+        "languages": ["en"],
+        "window_size": NARROWEST_WINDOW,
     });
     fs::write(plan_path, serde_json::to_string_pretty(&plan).unwrap())
         .unwrap_or_else(|e| panic!("cannot write {}: {e}", plan_path.display()));
@@ -1713,6 +1820,7 @@ fn report(
             "overflow_button_mismatch",
             "shallow_path_shifted",
             "seed_not_applied",
+            "context_not_at_floor",
         ] {
             if let Some(list) = row.get(kind).and_then(|v| v.as_array()) {
                 for finding in list {

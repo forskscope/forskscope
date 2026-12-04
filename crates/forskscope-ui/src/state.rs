@@ -13,6 +13,7 @@ pub mod profile;
 pub mod session;
 pub mod settings;
 pub mod tab;
+pub(crate) mod tab_labels;
 pub(crate) mod tab_nav;
 pub mod types;
 
