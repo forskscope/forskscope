@@ -325,3 +325,11 @@ after `git log origin/main..main` shows only it.
 - The home folders after the run.
 
 Reply in `.git-exclude/review-request/215g-f244-why-and-css-zoom.md`.
+
+## Round 6 accepted (2026-12-04, review 270)
+
+**The investigation is complete.** A user's paths lost no zoom: 60 of 60
+at launch with a saved size, and 30 of 30 for a change in Settings. Every
+loss needs something only the probe does. **Closing F244 is the owner's
+decision.** Until then, `wip/f244-why` stays local and nothing further is
+needed here.
