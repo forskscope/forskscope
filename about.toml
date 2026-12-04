@@ -1,0 +1,45 @@
+# F250: third-party licence credits for what actually ships.
+#
+# Reads the same policy `deny.toml` already enforces - this file renders
+# credits for dependencies `deny.toml` has already approved; it doesn't
+# gate anything itself. `cargo deny check licenses` stays the one check
+# that can reject a dependency's licence.
+
+# Same four triples as `deny.toml`'s own `[graph] targets` - see its
+# comment for why. Keeps this file's graph to exactly what we build,
+# the same way.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+]
+
+# Not a user's own dependency - never shipped. Build dependencies and
+# proc-macros are left in on purpose (review 263 §3.1): crediting more
+# than ships does no harm, crediting less does.
+ignore-dev-dependencies = true
+
+# Same allow-list as `deny.toml`'s `[licenses] allow`, in the same
+# order, for the same crates. Used to pick a licence for a crate that
+# offers a choice ("A OR B") - not a policy gate itself.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MPL-2.0",
+    "Zlib",
+    "Unicode-3.0",
+]
+
+# Our own crates aren't third-party. `publish = false` (`Cargo.toml`'s
+# `[workspace.package]`, F250) makes every one of them match this - not
+# a name list to keep in sync by hand. The vendored `muda` patch
+# (`vendor/muda`, a path dependency, not a workspace member) has no
+# `publish` field and so isn't touched by this - it still gets credited,
+# as a real third-party crate should.
+[private]
+ignore = true

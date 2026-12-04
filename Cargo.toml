@@ -18,6 +18,11 @@ rust-version    = "1.91"
 license         = "Apache-2.0"
 authors         = ["nabbisen"]
 repository      = "https://github.com/forskscope/forskscope"
+# F250: none of these crates are published to crates.io - this also lets
+# `about.toml`'s `[private] ignore = true` exclude them from the
+# third-party credits file by the same mechanism cargo-about already has
+# for unpublished crates, rather than a separate, hand-maintained name list.
+publish         = false
 
 [workspace.dependencies]
 forskscope-commands          = { version = "0", path = "crates/forskscope-commands" }
