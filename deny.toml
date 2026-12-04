@@ -34,7 +34,8 @@ targets = [
 ]
 
 [licenses]
-# Only licences that are both present today and permissive. A licence
+# Only licences that are both present today and permissive, plus
+# MPL-2.0 (per-file copyleft, owner's decision, below). A licence
 # that's merely an *alternative* in some crate's "A OR B" expression (for
 # example `adler2`'s "0BSD OR MIT OR Apache-2.0") doesn't need to be
 # listed here, since MIT/Apache-2.0 alone already satisfies it - listing
