@@ -3,6 +3,8 @@
 //! Usage:
 //!   cargo xtask css           — regenerate assets/main.css from assets/css/*.css
 //!   cargo xtask css --check   — verify main.css is current (exits non-zero if stale)
+//!   cargo xtask third-party-licenses           — regenerate THIRD-PARTY-LICENSES.txt from about.toml (F250)
+//!   cargo xtask third-party-licenses --check   — verify it's current (exits non-zero if stale)
 //!   cargo xtask audit-deps    — verify sensitive dependencies are reached only through reviewed paths (dependency *shape*; no vulnerability-database lookup — see F140)
 //!   cargo xtask i18n          — verify Japanese translations cover UI keys
 //!   cargo xtask version-sync [expected] — verify version metadata is in sync (no-arg mode also rejects an already-published version; [expected] mode additionally requires non-empty CHANGELOG content, F24)
@@ -37,6 +39,7 @@ mod layout_check;
 mod metainfo_release;
 mod pages_check;
 mod rfc_sync;
+mod third_party_licenses;
 mod ui_logic_connectivity;
 mod ui_logic_docs;
 mod xlsx_fixtures;
@@ -53,6 +56,10 @@ fn main() {
         Some("css") => {
             let check = args.iter().any(|a| a == "--check");
             run_css(check);
+        }
+        Some("third-party-licenses") if args.len() <= 2 => {
+            let check = args.iter().any(|a| a == "--check");
+            third_party_licenses::run(&workspace_root(), check);
         }
         Some("audit-deps") if args.len() == 1 => run_audit_deps(),
         Some("i18n") if args.len() == 1 => run_i18n_audit(),
@@ -122,6 +129,7 @@ fn main() {
 
 fn print_usage() {
     eprintln!("usage: cargo xtask css [--check]");
+    eprintln!("       cargo xtask third-party-licenses [--check]");
     eprintln!("       cargo xtask audit-deps");
     eprintln!("       cargo xtask i18n");
     eprintln!("       cargo xtask version-sync [expected]");
