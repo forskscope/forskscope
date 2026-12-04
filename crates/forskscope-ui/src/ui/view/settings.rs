@@ -245,10 +245,88 @@ pub fn reset_settings(
 
 // ── Modal dispatcher ──────────────────────────────────────────────────────────
 
+/// Handoff 135 round 2 (review 276 §1): `inert` on `main-content`
+/// (`app.rs`) is what traps focus inside a dialog, but it also removes
+/// *everything after the dialog in the document* - so `Tab` from the
+/// dialog's own last control had nowhere to go: it left the web view
+/// for one press (AT-SPI finds no element focused at all, confirmed
+/// live), before the window handed focus back on the next one. Never
+/// inert itself (unlike `main-content`), so the browser's native Tab
+/// order still reaches it.
+///
+/// These two empty spans sit immediately before and after the one open
+/// dialog, both inside `ModalLayer`. Landing on either (`Tab` wrapping
+/// forward past the dialog's last control, or `Shift+Tab` wrapping back
+/// past its first) redirects focus into the dialog through the one
+/// shared [`focus_dialog_edge`] below - so `Tab` and `Shift+Tab` both
+/// just wrap within the dialog's own controls, the same as a native
+/// `<dialog>` already does. Deliberately no `role` and no text (the
+/// handoff's own words) - this is a focus relay, never a control a
+/// screen reader should describe, and giving it `aria-hidden` instead
+/// would hide the very moment the live keyboard check (handoff 135
+/// §Show) needs to measure: whether AT-SPI ever reports *this* element
+/// focused, even briefly, rather than nothing.
+#[component]
+fn DialogFocusGuard(to_last: bool) -> Element {
+    rsx! {
+        span {
+            tabindex: "0",
+            onfocus: move |_| focus_dialog_edge(to_last),
+        }
+    }
+}
+
+/// The one script both [`DialogFocusGuard`]s call, parameterized only by
+/// which end of the dialog's own focusable controls to land on -
+/// `to_last: true` from the *before* guard (`Shift+Tab` wrapping back),
+/// `false` from the *after* guard (`Tab` wrapping forward). Queries
+/// `[role="dialog"]`'s own descendants only, so it can never find a
+/// guard span itself (a sibling of the dialog, not inside it) - the
+/// standard focusable-element shape (review 276 §1 doesn't ask for a
+/// shared constant list elsewhere in this codebase to reuse, so this is
+/// its own short, well-known selector).
+fn focus_dialog_edge(to_last: bool) {
+    spawn(async move {
+        let index = if to_last { "f.length - 1" } else { "0" };
+        let js = format!(
+            "const d = document.querySelector('[role=\"dialog\"]'); \
+             const f = d && d.querySelectorAll(\
+                 'a[href], button:not([disabled]), input:not([disabled]), \
+                  select:not([disabled]), textarea:not([disabled]), \
+                  [tabindex]:not([tabindex=\"-1\"])'\
+             ); \
+             if (f && f.length) {{ f[{index}].focus(); }}"
+        );
+        let _ = dioxus::document::eval(&js).await;
+    });
+}
+
 #[component]
 pub fn ModalLayer() -> Element {
     let store = use_context::<Store>();
     let modal = store.modal.read().cloned();
+    modal_layer_body(modal)
+}
+
+/// The real work, split out from [`ModalLayer`] as a thin dispatcher over
+/// it (same split as `app.rs`'s `onkeydown`/`global_key_action`) so a
+/// test can drive every `Modal` value directly, through a `VirtualDom`,
+/// without a `Store` or its context in the loop at all. A plain function
+/// rather than a second `#[component]` - `Modal` (`state.rs`) carries no
+/// `PartialEq` for `#[component]`'s own prop-memoization to require, and
+/// adding one just for this would be a wider, unrelated change.
+fn modal_layer_body(modal: Modal) -> Element {
+    if matches!(modal, Modal::None) {
+        return rsx! {};
+    }
+    rsx! {
+        DialogFocusGuard { to_last: true }
+        {modal_dialog(modal)}
+        DialogFocusGuard { to_last: false }
+    }
+}
+
+fn modal_dialog(modal: Modal) -> Element {
     match modal {
         Modal::None => rsx! {},
         Modal::Settings => rsx! { SettingsModal {} },
@@ -320,5 +398,67 @@ pub(crate) fn lf(s: &str) -> Lang {
     match s {
         "ja" => Lang::Ja,
         _ => Lang::En,
+    }
+}
+
+#[cfg(test)]
+mod modal_layer_tests {
+    use dioxus::prelude::*;
+
+    use super::modal_layer_body;
+    use crate::state::{AppSettings, Modal, Store};
+
+    /// How many elements this render wired an `onfocus` handler onto.
+    /// `tabindex="0"` itself is a static literal - like `PassiveLiveRegion`'s
+    /// `role="status"` (`app.rs`'s own doc comment on that component), it
+    /// is baked into the compiled `Template` and never appears as its own
+    /// `SetAttribute` mutation, so a guard can only be counted by the one
+    /// *dynamic* thing it mounts: its `onfocus` listener.
+    fn focus_listener_count(mutations: &dioxus_core::Mutations) -> usize {
+        mutations
+            .edits
+            .iter()
+            .filter(|m| matches!(m, dioxus_core::Mutation::NewEventListener { name, .. } if *name == "focus"))
+            .count()
+    }
+
+    /// Handoff 135 round 2 (review 276 §1): with no dialog open, there is
+    /// nothing to wrap focus around, so `ModalLayer` renders neither
+    /// focus guard. Falsify by moving the two `DialogFocusGuard`s outside
+    /// the `Modal::None` early return: this assertion then finds two.
+    #[test]
+    fn no_dialog_open_renders_no_focus_guard() {
+        fn root() -> Element {
+            modal_layer_body(Modal::None)
+        }
+        let mut vdom = VirtualDom::new(root);
+        let mutations = vdom.rebuild_to_vec();
+        assert_eq!(
+            focus_listener_count(&mutations),
+            0,
+            "with no dialog open, ModalLayer must render no focus guard"
+        );
+    }
+
+    /// The same round: an open dialog is bracketed by exactly two focus
+    /// guards, one before and one after. Falsify by dropping the second
+    /// `DialogFocusGuard { to_last: false }` (the "after" guard review
+    /// 276 §1 asks for): this assertion then finds one, not two.
+    #[test]
+    fn a_dialog_open_is_bracketed_by_exactly_two_focus_guards() {
+        fn root() -> Element {
+            // `AboutModal` (the body `Modal::About` dispatches to) reads
+            // `Store` from context on its own - this provides one, same
+            // default as every other test that mounts a real modal.
+            use_context_provider(|| Store::new(AppSettings::default(), Default::default(), false));
+            modal_layer_body(Modal::About)
+        }
+        let mut vdom = VirtualDom::new(root);
+        let mutations = vdom.rebuild_to_vec();
+        assert_eq!(
+            focus_listener_count(&mutations),
+            2,
+            "an open dialog must be bracketed by exactly two focus guards"
+        );
     }
 }
