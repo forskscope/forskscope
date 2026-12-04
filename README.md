@@ -41,7 +41,7 @@ ForskScope began as one more option among the GUI tools for comparing and mergin
 - **It does not claim more than it checked.** A file is marked identical only after its contents were compared. When only the sizes match, it says so, and **Verify** reads every byte to find out.
 - **Spreadsheets too.** `.xlsx` workbooks are compared sheet by sheet and cell by cell, read-only, with rows lined up by content where that shows fewer changes.
 - **Made to be usable by everyone.** Every change carries a mark (`+`, `−`,
-  `≠`) as well as a colour, and a red–green safe palette is one setting away.
+  `≠`) as well as a color, and a red–green safe palette is one setting away.
   Moving between changes, applying them, searching and switching panes all
   work without the mouse, and buttons, rows and their states are named for
   assistive technology. In English and Japanese.
@@ -142,7 +142,7 @@ so the person sees exactly what the agent saw. See
 - **Safe saves** — atomic write (never a partial file; not a power-loss guarantee — see [Merging](docs/src/users/merging.md)), `.bak` backup, external-change detection
 - **Search within diff** — Ctrl+F highlights matching rows across both panes
 - **Navigation history** — back/forward per explorer pane
-- **Dark, Light, and Night themes**, and a red–green safe colour palette; every change is marked by a sign as well as a colour
+- **Dark, Light, and Night themes**, and a red–green safe color palette; every change is marked by a sign as well as a color
 - **English and Japanese UI** (i18n)
 - **Spreadsheets** — `.xlsx` sheet and cell comparison, read-only
 - **Binary files** — off by default; turn on in Settings → Advanced for a hex preview

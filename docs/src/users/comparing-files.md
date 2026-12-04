@@ -31,7 +31,7 @@ the whole text, even when the tab itself is too narrow for it.
 
 When two open tabs would otherwise show the same name — two different projects'
 `main.rs`, say — each also shows the nearest folder that tells them apart, in a
-quieter colour: `main.rs · app-a` and `main.rs · app-b`. This context appears the
+quieter color: `main.rs · app-a` and `main.rs · app-b`. This context appears the
 moment it's needed and disappears again once the tabs no longer collide; it is never
 announced on its own. The window's title bar shows the same label as the active tab,
 context included.
@@ -59,7 +59,7 @@ the left and `+` on the right, the same marks a pure deletion or insertion
 uses, with the pale amber background as the third cue that it is one change,
 not two unrelated ones.
 
-Colour-coding reinforces the symbols but is never the sole indicator — every change has a glyph, making the view readable in high-contrast mode.
+Color-coding reinforces the symbols but is never the sole indicator — every change has a glyph, making the view readable in high-contrast mode.
 
 ---
 
@@ -69,11 +69,11 @@ Colour-coding reinforces the symbols but is never the sole indicator — every c
 |--------|----------|
 | Next change | **F8** or the **▶ Next change** button |
 | Previous change | **F7** or the **◀ Previous change** button |
-| Jump to hunk on screen | Click the hunk or use ▲/▼ in the centre gutter |
+| Jump to hunk on screen | Click the hunk or use ▲/▼ in the center gutter |
 
 **Next**/**Previous** stop at the first/last change rather than cycling
 around — at either end, the other direction is still available, and the one
-that would go further is greyed out. If you've scrolled away from the
+that would go further is grayed out. If you've scrolled away from the
 focused change, the next press starts from what's actually on screen instead
 of jumping back to the old position.
 
@@ -109,6 +109,6 @@ For replace hunks (a line changed rather than added or deleted), you can see exa
 
 Unicode has a handful of invisible characters that change the *direction* text is read in — left-to-right or right-to-left — without showing anything themselves. Normal right-to-left text (Hebrew, Arabic and others) doesn't need them: it reads in the correct order within its own line automatically. These characters show up on their own, usually when something — deliberately or not — has placed one in a file that otherwise has no reason to contain one. The "Trojan Source" technique (CVE-2021-42574) uses them to make source code *read* one way to a person and *run* another way to a compiler: a comment that looks like it ends early, or a string that looks like it ends sooner than it does.
 
-ForskScope never lets one of these reach the screen as itself. Instead, each one shows as a small bordered label in place of the character — `RLO`, `LRI`, and so on — in the warning colour, with a full name (for example "right-to-left override character") as its accessible name and tooltip. The label is what gets copied if you select and copy that text, never the invisible character. A file containing one of these also gets a line in the status bar: "Contains *N* direction-control characters".
+ForskScope never lets one of these reach the screen as itself. Instead, each one shows as a small bordered label in place of the character — `RLO`, `LRI`, and so on — in the warning color, with a full name (for example "right-to-left override character") as its accessible name and tooltip. The label is what gets copied if you select and copy that text, never the invisible character. A file containing one of these also gets a line in the status bar: "Contains *N* direction-control characters".
 
 This changes nothing about what's *in* the file — saving, applying a change with **Use**, merging, and exporting a patch all work on the real, unmodified text. It only changes what you *see*, so a line can never display differently from what it actually contains.

@@ -50,5 +50,5 @@ The tab shows a dot (●) when the result has unsaved changes.
 ## Settings
 
 Click **Settings** at the right end of the tab bar to change the theme,
-colour vision palette, language, or diff font size.  Settings are saved
+color vision palette, language, or diff font size.  Settings are saved
 automatically.

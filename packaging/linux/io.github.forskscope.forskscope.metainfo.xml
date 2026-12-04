@@ -29,7 +29,7 @@
     </p>
     <p>
       ForskScope works as a Git difftool and mergetool. Every change is
-      marked by a sign as well as a colour, a red–green safe palette is
+      marked by a sign as well as a color, a red–green safe palette is
       available, and the interface is in English and Japanese.
     </p>
   </description>
@@ -147,7 +147,7 @@
     </release>
     <release version="0.191.0" date="2026-10-15">
       <description>
-        <p>Colours for red-green colour blindness, and one bar at the top.</p>
+        <p>Colors for red-green color blindness, and one bar at the top.</p>
       </description>
     </release>
   </releases>

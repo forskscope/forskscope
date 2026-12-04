@@ -18,9 +18,9 @@ This means it is safe to experiment: apply hunks, undo them, reapply, and only c
 
 ## Applying a change
 
-Every changed hunk (Replace, Delete, Insert) shows a **▶ Use** button in the centre gutter.
+Every changed hunk (Replace, Delete, Insert) shows a **▶ Use** button in the center gutter.
 
-Clicking it copies the left-side content into the right-side result buffer for that hunk. The hunk turns grey with a ✓ to indicate it has been applied.
+Clicking it copies the left-side content into the right-side result buffer for that hunk. The hunk turns gray with a ✓ to indicate it has been applied.
 
 **Keyboard:** Press **Enter** to apply the focused (highlighted) hunk and automatically advance to the next one. If you've scrolled away and the focused hunk is off screen, the first **Enter** just scrolls it into view instead of applying it — press **Enter** again once it's visible. Combined with **F8** to navigate, a full merge can be done without touching the mouse:
 

@@ -192,7 +192,7 @@ them.
   return only the text.
   Only one `compare` call runs at a time per server; a second one while
   the first is still running is refused immediately, not queued.
-  Cancelling a call (MCP's `notifications/cancelled`) stops a folder
+  Canceling a call (MCP's `notifications/canceled`) stops a folder
   comparison mid-walk.
 - **`show_to_person`**, only when the server was started with
   `--allow-show` — opens the window on the pair, so a person can look at

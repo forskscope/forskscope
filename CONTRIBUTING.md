@@ -85,7 +85,7 @@ request for anything beyond a one-line fix.
    ELOC it is strongly recommended (`local-dev.md`). It is a soft threshold:
    several existing files are above it, and they are split when they are
    touched (F13).
-5. **Update docs** if the change affects user-visible behaviour or the
+5. **Update docs** if the change affects user-visible behavior or the
    public API.
 6. **Record what must survive.** A reason, a limit you discovered, or
    evidence that a check can actually fail belongs in a tracked document —
@@ -103,7 +103,7 @@ case or add a feature, add a fixture pair that exercises it:
 1. Create matching `left_*.txt` and `right_*.txt` files in the appropriate
    subdirectory (`text/`, `newlines/`, `whitespace/`).
 2. Add a test in `crates/forskscope-compare/tests/diff_corpus.rs` that loads
-   the pair and asserts the expected diff behaviour.
+   the pair and asserts the expected diff behavior.
 3. Update `tests/fixtures/README.md` with a description of the pair.
 
 Fixture files should be minimal — the smallest input that demonstrates the
@@ -144,8 +144,10 @@ and open an issue about this file.
 ## Translations
 
 ForskScope's interface is in English and Japanese. Both are maintained by
-the project. **A wrong or out-of-date translation confuses people more
-than English does,** so a new language is added on these terms
+the project. **User-facing English is American spelling** (color, not
+colour; license, not licence) — `cargo xtask i18n` fails on a listed
+British spelling. **A wrong or out-of-date translation confuses people
+more than English does,** so a new language is added on these terms
 (owner-accepted 2026-11-21; the groundwork is
 [RFC 101](rfcs/done/101-translation-groundwork.md)):
 
@@ -212,12 +214,12 @@ Refs: RFC-024, RFC-035
 
 ---
 
-## Licence
+## License
 
 By contributing you agree that your contributions are licensed under the
-project's [Apache-2.0 licence](LICENSE).
+project's [Apache-2.0 license](LICENSE).
 
-**A new dependency's own licence must pass `deny.toml`'s allow-list**
+**A new dependency's own license must pass `deny.toml`'s allow-list**
 (`cargo deny check licenses`, F249) — it fails CI otherwise. Widening the
-allow-list to accept a licence that currently isn't on it is the owner's
+allow-list to accept a license that currently isn't on it is the owner's
 decision, not something a PR adds on its own; open an issue or ask first.

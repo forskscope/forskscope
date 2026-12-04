@@ -65,20 +65,20 @@ Changes take effect immediately.
 | **High** | Stronger contrast: all text at 7:1 or more, field and button edges and the diff's marks at 4.5:1 or more, a thicker focus ring, and disabled buttons with a dashed edge. |
 | **System** | *High* when your system asks for more contrast, otherwise *Standard*. |
 
-Combines with every theme and colour-vision choice. Changes take effect
+Combines with every theme and color-vision choice. Changes take effect
 immediately.
 
-### Colour vision
+### Color vision
 
 | Value | Description |
 |-------|-------------|
-| **Standard** (default) | Today's diff colours. |
-| **Red–green safe (blue and orange)** | Removed lines and marks use orange, added lines and marks use blue, and replaced lines use a muted teal, instead of red, green and amber — distinguishable under deuteranopia and protanopia, the common forms of red–green colour vision deficiency. |
+| **Standard** (default) | Today's diff colors. |
+| **Red–green safe (blue and orange)** | Removed lines and marks use orange, added lines and marks use blue, and replaced lines use a muted teal, instead of red, green and amber — distinguishable under deuteranopia and protanopia, the common forms of red–green color vision deficiency. |
 
 Combines with every theme — it is a second, independent choice beside
 *Theme*, not a fourth theme. Changes take effect immediately. Every change is
-still marked with a `+`/`−`/`=`/`≠` glyph as well as colour, in both
-palettes, so colour is never the only cue.
+still marked with a `+`/`−`/`=`/`≠` glyph as well as color, in both
+palettes, so color is never the only cue.
 
 ### Diff font size
 
@@ -135,7 +135,7 @@ The comparison runs asynchronously so the app does not freeze on large binaries.
 
 Controls how entries are displayed in the two-pane Explorer.
 
-| Value | Behaviour |
+| Value | Behavior |
 |---|---|
 | **Aligned** | Same-name entries share a row across panes; spacer rows fill gaps where one side is missing. The panes scroll together. |
 | **Compact (no spacer rows, default)** | Each pane packs its own entries, and row *n* shows each pane's *n*-th entry; the two are not the same entry. The panes scroll together. This is the default for new installs. Existing installs keep the layout they have. |
@@ -151,7 +151,7 @@ off forgets the stored locations so they are not kept on disk.
 Number of unchanged lines shown above and below each change before the rest
 collapses.
 
-| Value | Behaviour |
+| Value | Behavior |
 |-------|-----------|
 | **0 (show all)** | Never collapse — show the entire file. |
 | **3 (default)** | Three lines of context on each side of a change. |

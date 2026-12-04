@@ -27,12 +27,12 @@ use std::process::{self, Command};
 pub const OUTPUT_FILE: &str = "THIRD-PARTY-LICENSES.txt";
 
 const HEADER: &str = "\
-Third-party licences
+Third-party licenses
 =====================
 
 ForskScope includes open-source software from the crates credited
-below, grouped by identical licence text. Where a crate ships a
-separate NOTICE-like file that cargo-about's own licence-text
+below, grouped by identical license text. Where a crate ships a
+separate NOTICE-like file that cargo-about's own license-text
 detection doesn't already surface above, its text follows in its own
 section (Apache License, Version 2.0, section 4(d)).
 

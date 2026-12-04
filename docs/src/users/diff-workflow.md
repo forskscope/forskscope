@@ -5,13 +5,13 @@ source or earlier version; **Right / New** is the target or later version.
 
 Changed lines are highlighted:
 
-| Colour | Meaning |
+| Color | Meaning |
 |--------|---------|
 | Red background | Deleted — exists only on the left |
 | Green background | Inserted — exists only on the right |
 | Orange/amber background | Replaced — present on both sides but different |
 
-Non-colour indicators (for accessibility): a `−` mark in the left gutter for
+Non-color indicators (for accessibility): a `−` mark in the left gutter for
 deleted/replaced lines, a `+` mark in the right gutter for inserted/replaced
 lines.
 
@@ -27,7 +27,7 @@ When a change is focused it gets a highlight outline. Both panes scroll together
 to keep the focused change visible.
 
 **◀**/**▶** stop at the first/last change instead of cycling back around —
-the button for a direction with nowhere left to go is greyed out, while the
+the button for a direction with nowhere left to go is grayed out, while the
 other direction stays available. If you scroll away from the focused change
 yourself, the next **◀**/**▶** press picks up from what's on screen rather
 than jumping back to wherever focus was left.
@@ -84,8 +84,8 @@ The number of context lines shown above and below each change is set in
 
 | Mark | Location | Meaning |
 |------|----------|---------|
-| **▶ Use** | Centre action column | This hunk can be applied (merged left → right) |
-| **✓** | Centre action column | This hunk has been applied in this session |
+| **▶ Use** | Center action column | This hunk can be applied (merged left → right) |
+| **✓** | Center action column | This hunk has been applied in this session |
 | **−** | Left gutter | Line deleted or replaced on this side |
 | **+** | Right gutter | Line inserted or replaced on this side |
 

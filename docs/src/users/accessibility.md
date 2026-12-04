@@ -23,7 +23,7 @@ works the same everywhere.
 
 ## Contrast and text
 
-In every theme and colour-vision option:
+In every theme and color-vision option:
 - text meets the WCAG AA contrast minimum of 4.5:1;
 - the edges of fields and buttons meet 3:1;
 - no text is smaller than 12 px.
@@ -36,8 +36,8 @@ For more, choose [Settings → Contrast → High](settings.md#contrast), or
 
 ### Windows contrast themes
 
-Under a Windows contrast theme, Windows replaces the app's colours with the
-theme's own. Changed lines then keep a bar in the theme's highlight colour
+Under a Windows contrast theme, Windows replaces the app's colors with the
+theme's own. Changed lines then keep a bar in the theme's highlight color
 beside their line numbers, as well as their `−`/`+` marks.
 
 ---
@@ -58,10 +58,10 @@ ForskScope: it follows the system on Windows, macOS and Linux.
 
 ---
 
-## Colour vision
+## Color vision
 
-See [Settings → Colour vision](settings.md#colour-vision): a red–green-safe
-diff palette, and every change is marked with a glyph as well as colour, in
+See [Settings → Color vision](settings.md#color-vision): a red–green-safe
+diff palette, and every change is marked with a glyph as well as color, in
 both palettes.
 
 ## Screen readers
@@ -70,7 +70,7 @@ Every control has a name a screen reader can read, and the whole app works
 from the keyboard (see the [Keyboard reference](../intermediate/keyboard.md)).
 
 **Errors and warnings are spoken everywhere.** An error or a warning (for
-example, an unrecognised encoding replaced with UTF-8, or a failed save)
+example, an unrecognized encoding replaced with UTF-8, or a failed save)
 briefly takes keyboard focus when it appears, with its own *Dismiss*
 button named and described by the message — so your screen reader speaks
 it, on every platform, Linux included. Escape, or *Dismiss*, closes it and

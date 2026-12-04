@@ -48,7 +48,7 @@ no unsigned file format can promise that on its own.
 ## Printing a report to PDF
 
 The HTML report is written to print cleanly: every change keeps its `−`/`+`
-mark and a visible label even without colour, and a print stylesheet keeps
+mark and a visible label even without color, and a print stylesheet keeps
 a change's lines together where it can. Open the saved `.html` file in any
 browser and use **Print → Save as PDF**.
 

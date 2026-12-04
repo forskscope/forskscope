@@ -153,7 +153,7 @@ spreadsheet-comparison inputs.
 Very large files trigger a pre-diff prompt asking whether to proceed. The
 thresholds (and what changes at each level) are:
 
-| Class | Default threshold | Behaviour change |
+| Class | Default threshold | Behavior change |
 |-------|------------------|-------------------|
 | Small | ≤ 512 KiB | Full diff + inline diff computed eagerly |
 | Medium | 512 KiB – 4 MiB | Full diff proceeds with a warning banner; inline diff disabled |

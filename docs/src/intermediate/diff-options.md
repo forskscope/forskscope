@@ -43,7 +43,7 @@ The line `Hello World` and `hello world` are treated as equal.
 
 Useful for:
 - Case-insensitive file comparisons (Windows path strings, SQL keywords)
-- Reviewing prose where capitalisation changed without semantic meaning
+- Reviewing prose where capitalization changed without semantic meaning
 
 Toggle: **Ignore case: off/on** in the advanced toolbar.
 

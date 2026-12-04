@@ -6,7 +6,7 @@
   a fixed divider. Each pane has its own horizontal scroll bar, mirrored
   between panes so matched content stays aligned as you scroll either side.
 - **Line-level diff** — insertions (green), deletions (red), and replacements
-  (amber) with colour-independent gutter marks: `−` on the left/old side of a
+  (amber) with color-independent gutter marks: `−` on the left/old side of a
   removed or replaced line, `+` on the right/new side of an added or replaced
   line.
 - **Hunk navigation** — ◀ ▶ buttons (F7/F8) jump between changes; a position
@@ -159,11 +159,11 @@ See [Using ForskScope from scripts and AI agents](../intermediate/scripts-and-ag
 
 ---
 
-## Appearance and localisation
+## Appearance and localization
 
 - Three built-in themes: **Dark** (default), **Light**, **Night**.
-- A **red–green safe** colour palette (Settings → Colour vision). In either
-  palette every change also carries a `+`/`−`/`=`/`≠` mark, so colour is never
+- A **red–green safe** color palette (Settings → Color vision). In either
+  palette every change also carries a `+`/`−`/`=`/`≠` mark, so color is never
   the only cue.
 - Buttons, rows and their states are **named for assistive technology**, and
   moving between changes, applying them, searching and switching panes all
