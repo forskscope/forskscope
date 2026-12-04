@@ -112,6 +112,7 @@ on screen. Open it, or press **Alt+↑**, to reach a hidden folder.
 |----------|--------|
 | **Enter**     | Activate the focused button (the default action is autofocused) |
 | **Escape**    | Cancel / close without action |
+| **Tab** / **Shift+Tab** | Cycle through the dialog's own controls only — it never reaches the view behind the dialog |
 
 ---
 
