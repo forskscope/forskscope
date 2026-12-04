@@ -333,6 +333,34 @@ jobs:
       - name: cargo build (UI — ensures it compiles)
         run: cargo build -p forskscope
 
+      # F250: `cargo xtask third-party-licenses` reads local crate source
+      # (NOTICE files, licence text) rather than only Cargo.lock metadata,
+      # so it needs every shipped crate's source on disk for `--offline`
+      # to read. `cargo build -p forskscope` above only fetches for this
+      # runner's own host target - about.toml's other three targets
+      # (Windows MSVC/GNU, macOS aarch64; same four as deny.toml's
+      # `[graph] targets`) need their own platform-specific crates
+      # (windows-sys, objc2, core-foundation, …) fetched explicitly, or
+      # `--offline` fails on a clean runner even though it passes here
+      # where they're already cached from other jobs.
+      - name: Fetch dependencies for every release target (F250)
+        run: |
+          cargo fetch --locked \
+            --target x86_64-unknown-linux-gnu \
+            --target x86_64-pc-windows-msvc \
+            --target x86_64-pc-windows-gnu \
+            --target aarch64-apple-darwin
+
+      # Costs about 40s on a push with no cargo-about binary cached (~38s
+      # to install, ~4s to run) - under a minute, so this runs per push
+      # like cargo-deny's own install above does, not only on dependency
+      # changes.
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+
+      - name: Third-party licence credits check (F250)
+        run: cargo xtask third-party-licenses --check
+
   layout-check:
     # RFC-098: every check, every view, on every push and pull request -
     # the layout-checks axis group (text size x language x window x

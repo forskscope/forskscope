@@ -58,4 +58,8 @@ package() {
     fi
     install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 "NOTICE" "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+    # F250: already committed in the source tree (see THIRD-PARTY-LICENSES.txt's
+    # own --check gate) - nothing extra to build or fetch here.
+    install -Dm644 "THIRD-PARTY-LICENSES.txt" \
+        "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-LICENSES.txt"
 }

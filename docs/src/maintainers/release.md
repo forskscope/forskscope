@@ -115,10 +115,37 @@ verify a source archive at all.
 
 | File | Contents |
 |------|----------|
-| `forskscope-vX.Y.Z-linux-x86_64.tar.gz` | Linux x86_64 release binary |
-| `forskscope-vX.Y.Z-macos-aarch64.dmg` | macOS aarch64 DMG |
-| `forskscope-vX.Y.Z-windows-x64.zip` | Windows x64 release zip with README, license, notice, changelog, and executable |
+| `forskscope-vX.Y.Z-linux-x86_64.tar.gz` | Linux x86_64 release binary, plus a `forskscope-licenses/` folder (F250) |
+| `forskscope-vX.Y.Z-macos-aarch64.dmg` | macOS aarch64 app bundle, with the licence files under `Contents/Resources/` (F250) |
+| `forskscope-vX.Y.Z-windows-x64.zip` | Windows x64 release zip with README, license, notice, third-party licence credits, changelog, and executable |
 | `SHA256SUMS` | SHA-256 of the three files above, in `sha256sum` format (F181). The release notes say how to check a download against it. |
+
+**F250: the verification step "the tar holds `forskscope` only" becomes**
+**"`forskscope` and `forskscope-licenses/` with exactly these three files":**
+`LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.txt`. The same three files, by
+the same names, are what to check for in each of the other downloads too
+- inside `Contents/Resources/` for the `.dmg`, beside the zip's existing
+`README.md`/`LICENSE`/`NOTICE`/`CHANGELOG.md`, and at the MSIX's own
+package root:
+
+```sh
+# Linux
+tar -tzf forskscope-v*-linux-x86_64.tar.gz
+# expect: forskscope, forskscope-licenses/, forskscope-licenses/LICENSE,
+# forskscope-licenses/NOTICE, forskscope-licenses/THIRD-PARTY-LICENSES.txt
+
+# Windows
+unzip -l forskscope-v*-windows-x64.zip
+# expect LICENSE, NOTICE, and THIRD-PARTY-LICENSES.txt among the entries
+
+# macOS - after mounting the .dmg (volume name is "ForskScope X.Y.Z")
+ls "/Volumes/ForskScope X.Y.Z/ForskScope.app/Contents/Resources/"
+```
+
+**MSIX:** `store-validate.ps1` checks for the same three files at the
+package's own root automatically (`makeappx.exe unpack`, not a plain
+`unzip` - Windows-only tooling, so there is no one-line equivalent to
+run from here) - nothing extra to check by hand.
 
 **Gates on the artifacts themselves**, in `release.yml`:
 

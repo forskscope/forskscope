@@ -26,6 +26,9 @@ tar -xzf forskscope-v*-linux-x86_64.tar.gz
 ./forskscope
 ```
 
+The tarball also extracts a `forskscope-licenses/` folder beside the
+binary, holding `LICENSE`, `NOTICE`, and `THIRD-PARTY-LICENSES.txt`.
+
 You need WebKitGTK 4.1 and GTK 3 at runtime:
 
 ```sh
@@ -119,8 +122,8 @@ before relying on it.
 
 Download `forskscope-vX.Y.Z-windows-x64.zip` from the
 [Releases page](https://github.com/forskscope/forskscope/releases), extract, and
-run `forskscope.exe`. The archive also contains the README, license, notice, and
-changelog.
+run `forskscope.exe`. The archive also contains the README, license, notice,
+third-party licence credits, and changelog.
 
 **Tested on Windows 11.** ForskScope will *install* on Windows 10 version
 1809 or later — that is the Store manifest's declared `MinVersion`, and the
@@ -145,6 +148,8 @@ the [Visual C++ redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe)
 Download `forskscope-vX.Y.Z-macos-aarch64.dmg` (Apple silicon), open it, and drag
 ForskScope to Applications. Requires **macOS 13.0 or later** (matches
 `Info.plist`'s `LSMinimumSystemVersion`, which macOS enforces at launch).
+The license, notice, and third-party licence credits are inside the app
+bundle, at `ForskScope.app/Contents/Resources/`.
 
 > **The build is not signed with an Apple Developer ID and is not notarized.**
 > macOS may therefore refuse to open it on first launch. Right-click the app and

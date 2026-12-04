@@ -117,6 +117,17 @@ foreach ($rel in ($RequiredFiles | Select-Object -Unique)) {
     }
 }
 
+# F250: not referenced by the manifest, so not in $RequiredFiles above -
+# checked here by the same name store-build.ps1 stages them under.
+foreach ($rel in @("LICENSE", "NOTICE", "THIRD-PARTY-LICENSES.txt")) {
+    $full = Join-Path $UnpackDir $rel
+    if (-not (Test-Path $full)) {
+        Fail-Check "package is missing $rel"
+    } else {
+        Write-Host "OK: package contains $rel"
+    }
+}
+
 if ($Fail) {
     Write-Host "::error::validation failed before the expensive install+launch check - stopping here"
     exit 1

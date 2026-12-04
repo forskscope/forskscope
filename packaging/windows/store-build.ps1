@@ -122,10 +122,11 @@ $BuiltExe = Join-Path $TargetDir "release/forskscope.exe"
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot "check-imports.ps1") -ExePath $BuiltExe
 if ($LASTEXITCODE -ne 0) { throw "import gate failed - see above" }
 
-# ── Stage exactly four things: executable, manifest, tile assets. Nothing
-#    else - packaging/windows/README.md and store-*.ps1 must never end up
-#    inside the package (the same trap this script's own manual-path
-#    ancestor, packaging/windows/README.md, documents and fixed). ─────────
+# ── Stage exactly these: executable, manifest, tile assets, and (F250)
+#    the three licence files, from $RepoRoot same as Assets - packaging/
+#    windows/README.md and store-*.ps1 must never end up inside the
+#    package (the same trap this script's own manual-path ancestor,
+#    packaging/windows/README.md, documents and fixed). ───────────────────
 $Stage = Join-Path $OutDir "stage"
 if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 New-Item -ItemType Directory -Path $Stage | Out-Null
@@ -133,6 +134,9 @@ New-Item -ItemType Directory -Path $Stage | Out-Null
 Copy-Item $BuiltExe (Join-Path $Stage "forskscope.exe")
 Copy-Item $ManifestPath (Join-Path $Stage "AppxManifest.xml")
 Copy-Item (Join-Path $RepoRoot "packaging/windows/Assets") (Join-Path $Stage "Assets") -Recurse
+Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $Stage "LICENSE")
+Copy-Item (Join-Path $RepoRoot "NOTICE") (Join-Path $Stage "NOTICE")
+Copy-Item (Join-Path $RepoRoot "THIRD-PARTY-LICENSES.txt") (Join-Path $Stage "THIRD-PARTY-LICENSES.txt")
 
 # ── Pack. makeappx.exe's path is versioned by the installed Windows SDK -
 #    discover it rather than hard-coding a version that will break when the

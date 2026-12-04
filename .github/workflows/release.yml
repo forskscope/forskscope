@@ -146,6 +146,25 @@ jobs:
       - name: i18n coverage check
         run: cargo xtask i18n
 
+      # F250: a tag must not ship a stale third-party credits file, same
+      # as it must not ship with an unchecked licence above. Needs every
+      # release target's own crate sources on disk first - see ci.yml's
+      # matching step for why the preflight job's own narrower
+      # cargo test/clippy above (headless crates only) isn't enough.
+      - name: Fetch dependencies for every release target (F250)
+        run: |
+          cargo fetch --locked \
+            --target x86_64-unknown-linux-gnu \
+            --target x86_64-pc-windows-msvc \
+            --target x86_64-pc-windows-gnu \
+            --target aarch64-apple-darwin
+
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+
+      - name: Third-party licence credits check
+        run: cargo xtask third-party-licenses --check
+
   # ── Linux x86_64 ────────────────────────────────────────────────────────────
   linux:
     name: Linux x86_64
@@ -258,8 +277,19 @@ jobs:
       - name: Package
         run: |
           VER="${GITHUB_REF_NAME}"
+          STAGE="target/stage-linux-x86_64"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/forskscope-licenses"
+          cp target/release/forskscope "$STAGE/forskscope"
+          cp LICENSE NOTICE THIRD-PARTY-LICENSES.txt "$STAGE/forskscope-licenses/"
+          # F250: forskscope stays at the tar's top level (not inside a
+          # version-named wrapper directory) so the guide's install
+          # snippet - extract here, run ./forskscope - keeps working
+          # unchanged. forskscope-licenses/ can't collide with a file a
+          # user already has, the way a bare LICENSE/NOTICE at the top
+          # level could.
           tar -czf "forskscope-v${VER}-linux-x86_64.tar.gz" \
-              -C target/release forskscope
+              -C "$STAGE" forskscope forskscope-licenses
 
       - name: Report binary size
         run: ls -la target/release/forskscope
@@ -350,7 +380,7 @@ jobs:
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
           cp target/release/forskscope.exe "$STAGE/forskscope.exe"
-          cp README.md LICENSE NOTICE CHANGELOG.md "$STAGE/"
+          cp README.md LICENSE NOTICE THIRD-PARTY-LICENSES.txt CHANGELOG.md "$STAGE/"
           (cd target && 7z a "../forskscope-v${VER}-windows-x64.zip" "$(basename "$STAGE")/")
 
       - name: Report binary size

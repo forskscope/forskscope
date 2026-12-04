@@ -10,6 +10,7 @@ VER="$(awk '/^\[workspace\.package\]/{f=1} f&&/^version[[:space:]]*=/{gsub(/[^0-
 BINARY="target/aarch64-apple-darwin/release/forskscope"
 DMG_DIR="target/dmg"
 APP_DIR="$DMG_DIR/ForskScope.app/Contents/MacOS"
+RESOURCES_DIR="$DMG_DIR/ForskScope.app/Contents/Resources"
 OUT="target/forskscope-v$VER-macos-aarch64.dmg"
 
 if [[ ! -f "$BINARY" ]]; then
@@ -18,11 +19,14 @@ if [[ ! -f "$BINARY" ]]; then
 fi
 
 rm -rf "$DMG_DIR"
-mkdir -p "$APP_DIR"
+mkdir -p "$APP_DIR" "$RESOURCES_DIR"
 cp "$BINARY" "$APP_DIR/forskscope"
 # RFC-096 §4: "On macOS, ForskScope.app/Contents/MacOS/forskscope compare
 # …" - the same executable the bundle already carries, not a second one.
 # The guide (scripts-and-agents.md) says how to put it on PATH.
+
+# F250: the bundle had shipped no LICENSE/NOTICE at all until this.
+cp LICENSE NOTICE THIRD-PARTY-LICENSES.txt "$RESOURCES_DIR/"
 
 # Minimal Info.plist
 cat > "$DMG_DIR/ForskScope.app/Contents/Info.plist" << 'PLIST'
