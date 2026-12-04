@@ -108,3 +108,30 @@ only.
 **Windows keys wait for B4's stage B** (RFC-078 P15). No dispatch.
 
 Reply in `.git-exclude/review-request/223b-dialog-focus.md`.
+
+## Round 3 (2026-12-05, review 278)
+
+**Read review 278 first.** The falsification, the markup guard and F254 are
+accepted. Same branch, local only.
+
+1. **Make the guards' redirect synchronous, in the page.** Today focusing a
+   guard goes to Rust and back before focus moves, so for that moment the
+   guard holds focus and a second quick `Tab` leaves the web view.
+   - **One `focusin` listener on `document`,** capture phase, installed
+     once at start-up with `document::eval` (as `diff.rs:428` does).
+   - **The guards carry `data-focus-guard="before"` or `"after"`** and no
+     Rust `onfocus`. The listener focuses the last or first control of the
+     guard's own sibling dialog.
+   - **Skip controls that aren't rendered** (`getClientRects().length === 0`).
+   - **The two `VirtualDom` guard tests count `data-focus-guard`
+     attributes** instead of `onfocus` listeners.
+2. **Measure:**
+   - Settings and the overwrite dialog, both directions, **10 runs each**:
+     the exact first or last control every time.
+   - **Two quick presses,** each direction, 5 runs each per dialog: the
+     second lands on the second or second-to-last control, never outside.
+   - **One miss stops that arm;** report the whole-app AT-SPI scan.
+3. **Remove your worktrees** `.git-exclude/tmp/main-worktree-f251-falsify`
+   and `.git-exclude/tmp/wt-base` when done.
+
+Reply in `.git-exclude/review-request/223c-dialog-focus.md`.
