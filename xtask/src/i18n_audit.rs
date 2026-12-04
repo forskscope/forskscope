@@ -14,8 +14,11 @@
 //! - each translation uses exactly the English placeholders;
 //! - plural forms match each language's rule;
 //! - no code joins two translated results, except the named exceptions;
-//! - F253: no listed British spelling in an en.catalog *value* (keys,
-//!   like every identifier, are untouched — see `BRITISH_SPELLINGS`).
+//! - F253: no listed British spelling in an en.catalog *value*, the user
+//!   guide, the website, the Linux app description, or the third-party-
+//!   licenses header this project writes itself (keys and every other
+//!   identifier are untouched; `CONTRIBUTING.md` is deliberately out of
+//!   scope — see `BRITISH_SPELLINGS` and `user_facing_spelling_scope`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -441,6 +444,68 @@ fn find_british_spellings(text: &str) -> Vec<(&'static str, &'static str)> {
     // own output order independent of `BRITISH_SPELLINGS`'s.
     found.sort_by_key(|&(start, ..)| start);
     found.into_iter().map(|(_, b, a)| (b, a)).collect()
+}
+
+/// Every file outside `en.catalog` a user actually reads, in scope for
+/// the [`BRITISH_SPELLINGS`] scan (review 277, round 2 of handoff 136):
+/// the user guide, `README.md`, the website, and the Linux app
+/// description Flathub shows. `docs/src/maintainers`, `CHANGELOG.md`,
+/// RFCs, reviews and the register are out of scope by the handoff's own
+/// list; `CONTRIBUTING.md` is deliberately excluded too — its own
+/// "Translations" section names the British forms on purpose, as the
+/// illustration of what's forbidden everywhere else.
+fn user_facing_spelling_scope(root: &Path) -> Vec<PathBuf> {
+    let mut files = vec![
+        root.join("README.md"),
+        root.join("docs/site/index.html"),
+        root.join("packaging/linux/io.github.forskscope.forskscope.metainfo.xml"),
+    ];
+    for dir in ["docs/src/users", "docs/src/intermediate"] {
+        let dir = root.join(dir);
+        let mut entries: Vec<PathBuf> = fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()))
+            .map(|e| {
+                e.unwrap_or_else(|e| panic!("cannot read entry: {e}"))
+                    .path()
+            })
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("md"))
+            .collect();
+        entries.sort();
+        files.extend(entries);
+    }
+    files
+}
+
+/// `THIRD-PARTY-LICENSES.txt`'s own header (everything before the first
+/// `"=".repeat(80)` section rule `third_party_licenses.rs`'s `render`
+/// writes) — the text this project writes itself, as opposed to the
+/// license bodies a dependency ships below it, which this project
+/// doesn't control and can't rewrite into American spelling. Reading the
+/// generated, checked-in file rather than `third_party_licenses.rs`'s
+/// `HEADER` constant directly avoids parsing a Rust string literal just
+/// to get back exactly the text `--check` already keeps in sync with it.
+fn third_party_license_header(root: &Path) -> (PathBuf, String) {
+    let path = root.join("THIRD-PARTY-LICENSES.txt");
+    let text =
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    let marker = "=".repeat(80);
+    let header_end = text.find(&marker).unwrap_or(text.len());
+    (path, text[..header_end].to_string())
+}
+
+/// Every [`find_british_spellings`] hit in `text`, reported against
+/// `path` with the 1-based line it's on.
+fn scan_user_facing_spelling(path: &Path, text: &str, failures: &mut Vec<String>) {
+    for (line_no, line) in text.lines().enumerate() {
+        for (british, american) in find_british_spellings(line) {
+            failures.push(format!(
+                "{}:{}: uses {british:?} - American spelling is {american:?} (F253, owner \
+                 2026-12-04)",
+                path.display(),
+                line_no + 1
+            ));
+        }
+    }
 }
 
 /// `ui::view::TranslatedText { id: "literal-id", .. }` (review 232
@@ -975,6 +1040,16 @@ pub fn run(root: &Path) {
         }
     }
 
+    // ── F253 round 2 (review 277): no British spelling anywhere else a
+    // user reads, not only en.catalog's values ─────────────────────────
+    for path in user_facing_spelling_scope(root) {
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+        scan_user_facing_spelling(&path, &text, &mut failures);
+    }
+    let (license_path, license_header) = third_party_license_header(root);
+    scan_user_facing_spelling(&license_path, &license_header, &mut failures);
+
     if !failures.is_empty() {
         eprintln!("i18n audit failed:");
         for f in &failures {
@@ -1024,6 +1099,24 @@ mod tests {
         assert_eq!(
             find_british_spellings("Colour and colour"),
             vec![("Colour", "Color"), ("colour", "color")]
+        );
+    }
+
+    #[test]
+    fn scan_user_facing_spelling_reports_the_line_it_is_on() {
+        let mut failures = Vec::new();
+        scan_user_facing_spelling(
+            Path::new("docs/src/users/quick-start.md"),
+            "Open two files to compare.\nPick a colour theme in Settings.\n",
+            &mut failures,
+        );
+        assert_eq!(
+            failures,
+            vec![
+                "docs/src/users/quick-start.md:2: uses \"colour\" - American spelling is \
+                 \"color\" (F253, owner 2026-12-04)"
+                    .to_string()
+            ]
         );
     }
 }
