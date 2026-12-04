@@ -114,3 +114,14 @@ Four things before the push:
 **No spelling changes.** Then reply. I approve the push after reading it.
 
 Reply in `.git-exclude/review-request/222b-tabs-you-can-tell-apart.md`.
+
+## Round 3 (2026-12-04, review 274)
+
+**Approved.** Push the five commits (`20463ffb`…`9155183b`) to `main`
+after `git log origin/main..main` shows only them. Then show CI green,
+Windows GNU clippy included.
+- **Optional, in this push only:** the one-line bound behind 300:1 in the
+  CSS comment (review 274 §1).
+- **Reply files take a round suffix from now on.**
+
+Reply in `.git-exclude/review-request/222c-tabs-you-can-tell-apart.md`.
