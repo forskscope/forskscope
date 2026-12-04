@@ -5,3 +5,4 @@ pub mod load_identity;
 pub mod save_error;
 pub mod search_index;
 pub mod startup;
+pub mod tab_labels;

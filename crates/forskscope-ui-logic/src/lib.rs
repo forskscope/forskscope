@@ -103,6 +103,7 @@ pub use compare::load_identity::{
 pub use compare::save_error::SaveErrorView;
 pub use compare::search_index::MatchIndex;
 pub use compare::startup::{CompareRequest, SaveDestination, StartupRequest, parse_startup_args};
+pub use compare::tab_labels::{TabIdentity, tab_contexts};
 
 // explore
 pub use explore::align::{AlignedRow, FlatRow, RowData, compute_aligned_rows, pair_by_index};
