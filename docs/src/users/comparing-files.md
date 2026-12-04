@@ -17,6 +17,25 @@ The app opens with the two files loaded side by side. The left pane shows the ol
 3. Double-click any file that appears on both sides to open a comparison instantly.  
    Or: click a file on the left, click a file on the right, then press **Compare**.
 
+**Opening the same pair again** selects its existing tab instead of opening a second
+one — including through a symbolic link to the same file. A tab with unsaved changes
+stays exactly as it is; nothing is lost.
+
+---
+
+## Tabs
+
+A tab's name is the file (or folder) name, or both names joined by **↔** when they
+differ. Hovering a tab, or listening with a screen reader, shows both full paths —
+the whole text, even when the tab itself is too narrow for it.
+
+When two open tabs would otherwise show the same name — two different projects'
+`main.rs`, say — each also shows the nearest folder that tells them apart, in a
+quieter colour: `main.rs · app-a` and `main.rs · app-b`. This context appears the
+moment it's needed and disappears again once the tabs no longer collide; it is never
+announced on its own. The window's title bar shows the same label as the active tab,
+context included.
+
 ---
 
 ## Understanding the diff view

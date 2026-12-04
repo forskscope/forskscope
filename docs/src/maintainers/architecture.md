@@ -93,7 +93,7 @@ without a display server.
 | `vcs` | `VcsProvider` trait + `GitProvider` — read-only VCS context (status, file at revision, merge base). `detect(path)` (RFC-038). |
 | `watcher` | `FileChangeMonitor` trait, `WatchToken`, `FileChangeEvent`, `WatchError`, `MockFileChangeMonitor` — file-watcher boundary (RFC-036). |
 
-## `ui-logic` modules (27)
+## `ui-logic` modules (28)
 
 Framework-independent view-model logic. All modules are testable with
 `cargo test -p forskscope-ui-logic` — no GTK or display server required.
@@ -130,6 +130,7 @@ never built either. The count below dropped from 29 to 27.
 | `compare::save_error` | `SaveErrorView::from_error(err, path)` — maps `AppError` to dialog title, body, and ordered `Vec<RecoveryButton>` (RFC-007, RFC-017, Slice 3). |
 | `compare::search_index` | `MatchIndex` — in-diff search match navigation with `advance()`/`retreat()` (RFC-014). |
 | `compare::startup` | `StartupRequest`, `parse_startup_args`, `CompareRequest`, `SaveDestination` — CLI startup argument parsing and mergetool-to-compare conversion (RFC-077). |
+| `compare::tab_labels` | `TabIdentity`, `tab_contexts` — the nearest folder that tells two open tabs with the same title apart, recomputed from every open tab's paths on each call rather than stored (RFC-104). |
 | `session::persistence_recovery` | `SessionRecoveryView::from_resolution` — maps a session `SessionRuntimeResolution` to a recovery dialog's one-time notice and ordered actions (RFC-076). |
 | `settings::persistence_recovery` | `SettingsRecoveryView::from_resolution` — maps a settings `SettingsRuntimeResolution` to a recovery dialog's one-time notice and ordered actions (RFC-076). |
 | `settings::settings_view` | `theme_choices` — theme picker options; `clamp_font_size` — the diff-pane font-size bound the settings modal enforces (F53) (RFC-009, Slice 5). |
