@@ -582,6 +582,8 @@ halves are now covered without one:
   each platform's accessibility interface (AT-SPI, UI Automation, the
   macOS accessibility API), and forced colours on Windows. **Measured
   against what the guide says, nothing more.**
+  **On Windows it includes F251:** `Tab` and `Shift+Tab` stay inside an
+  open dialog, one press at each edge (added 2026-12-05, review 276).
 
 ### R4. Stages
 

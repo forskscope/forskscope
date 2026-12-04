@@ -79,3 +79,32 @@ mine.** `git log origin/main..main` before every push. **Unready work
 stays on a local branch.** Reply files take a round suffix.
 
 Reply in `.git-exclude/review-request/223-dialog-focus.md`.
+
+## Round 2 (2026-12-05, review 276)
+
+**Read review 276 first.** `inert` is right, and stays. Same branch, local
+only.
+
+1. **The wrap edge.** Today one press leaves the web view.
+   - **Fix:** two focus guards in the shared dialog layer, one before and
+     one after the open dialog, moving focus to the last and the first
+     control.
+   - **Measure:** one press at each edge, both directions, Settings and
+     the overwrite dialog, five runs each. No guard is ever found focused.
+2. **The falsification asked for in round 1:** the same driver against
+   `main` (no `inert`). `Tab` from *Close* must land behind the dialog.
+3. **A markup guard** through a `VirtualDom`:
+   - with no dialog open, the main content has no `inert` attribute;
+   - with one open, it has it.
+
+   Falsified by putting back `inert: dialog_open`.
+4. **F254, its own commit:** `PassiveLiveRegion`'s class `visually-hidden`
+   is defined nowhere. Make it `sr-only`.
+   - **Show:** screenshots with a passive notice raised, before and after,
+     and AT-SPI still finding the region.
+   - **Report** whether a check could find classes used in `rsx!` but
+     defined in no stylesheet, with today's count. Don't build it yet.
+
+**Windows keys wait for B4's stage B** (RFC-078 P15). No dispatch.
+
+Reply in `.git-exclude/review-request/223b-dialog-focus.md`.
