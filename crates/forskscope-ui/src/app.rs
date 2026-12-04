@@ -506,29 +506,8 @@ pub fn App() -> Element {
                     }
                 }
             },
-            div {
-                // Handoff 135 (F251): everything but the dialog layer
-                // (`ModalLayer`) and the permanent notice regions
-                // (`PassiveLiveRegion`) — `Toast` is excluded too, on
-                // purpose: RFC-102/F225 already require it to stay
-                // reachable (and, for a focus-taking notice, focused)
-                // whether or not a dialog is open at the same time, so
-                // making it inert here would silently break that
-                // already-shipped promise.
-                class: "main-content",
-                // `inert: dialog_open` (a plain `bool`) would be wrong -
-                // found live, first run: `dioxus-interpreter-js`'s own
-                // `isBoolAttr` (set_attribute.js) is a hardcoded list of
-                // known HTML boolean attributes that does not include
-                // `inert` (newer than that list), so a bare `bool` value
-                // reaches `setAttribute("inert", "false")` unconditionally
-                // - and HTML's `inert`, like every boolean attribute, is
-                // presence-based: `inert="false"` is still inert. The
-                // `if` form below is Dioxus's own optional-attribute
-                // shorthand, which skips the `SetAttribute` mutation
-                // entirely (not a JS call at all) when `dialog_open` is
-                // `false`, sidestepping `isBoolAttr` altogether.
-                inert: if dialog_open { "true" },
+            MainContent {
+                dialog_open,
                 TabBar {}
                 crate::keyboard::ControlZone {
                     class: "body",
@@ -573,6 +552,45 @@ pub fn App() -> Element {
             if let Some(notice) = toast {
                 Toast { lang, notice }
             }
+        }
+    }
+}
+
+/// Handoff 135 round 2 (review 276 §3): round 1's `inert: dialog_open`
+/// bug (a plain `bool` always setting `inert="false"`, still inert -
+/// `app.rs`'s own doc comment at the real render site has the full
+/// story) lived entirely in the *markup* a unit test of `dialog_open`'s
+/// value alone could never see. A separate component, directly testable
+/// through a `VirtualDom` the same way [`PassiveLiveRegion`] is, so the
+/// regression test below exercises the exact attribute `App` ships
+/// (`App`'s own `MainContent { dialog_open, .. }` call), never a copy
+/// of it that could quietly drift from the real one.
+///
+/// Everything but the dialog layer (`ModalLayer`) and the permanent
+/// notice regions (`PassiveLiveRegion`) goes through `children` -
+/// `Toast` is excluded too, on purpose: RFC-102/F225 already require it
+/// to stay reachable (and, for a focus-taking notice, focused) whether
+/// or not a dialog is open at the same time, so making it inert here
+/// would silently break that already-shipped promise.
+#[component]
+fn MainContent(dialog_open: bool, children: Element) -> Element {
+    rsx! {
+        div {
+            class: "main-content",
+            // `inert: dialog_open` (a plain `bool`) would be wrong -
+            // found live, first run: `dioxus-interpreter-js`'s own
+            // `isBoolAttr` (set_attribute.js) is a hardcoded list of
+            // known HTML boolean attributes that does not include
+            // `inert` (newer than that list), so a bare `bool` value
+            // reaches `setAttribute("inert", "false")` unconditionally
+            // - and HTML's `inert`, like every boolean attribute, is
+            // presence-based: `inert="false"` is still inert. The `if`
+            // form below is Dioxus's own optional-attribute shorthand,
+            // which skips the `SetAttribute` mutation entirely (not a
+            // JS call at all) when `dialog_open` is `false`,
+            // sidestepping `isBoolAttr` altogether.
+            inert: if dialog_open { "true" },
+            {children}
         }
     }
 }
@@ -803,7 +821,7 @@ mod tests {
 mod toast_markup_tests {
     use dioxus::prelude::*;
 
-    use super::{PassiveLiveRegion, Toast};
+    use super::{MainContent, PassiveLiveRegion, Toast};
     use crate::i18n::TranslatableMessage;
     use crate::state::{AppSettings, Lang, Notice, Store};
 
@@ -818,6 +836,48 @@ mod toast_markup_tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Handoff 135 round 2 (review 276 §3): with no dialog open, the
+    /// main content renders no `inert` attribute at all — not merely a
+    /// falsy one. Falsify by changing `MainContent`'s own `inert: if
+    /// dialog_open { "true" }` back to the plain-`bool` form `inert:
+    /// dialog_open` (round 1's actual bug): this assertion then finds
+    /// `"false"` where it expects nothing, since HTML's `inert`, like
+    /// every boolean attribute, is presence-based — `inert="false"` is
+    /// still inert.
+    #[test]
+    fn main_content_has_inert_only_while_a_dialog_is_open() {
+        fn root_open() -> Element {
+            rsx! { MainContent { dialog_open: true, "x" } }
+        }
+        fn root_closed() -> Element {
+            rsx! { MainContent { dialog_open: false, "x" } }
+        }
+
+        let mut vdom = VirtualDom::new(root_open);
+        let mutations = vdom.rebuild_to_vec();
+        let inert = attribute_values(&mutations, "inert");
+        assert_eq!(
+            inert,
+            vec!["Text(\"true\")".to_string()],
+            "with a dialog open, main content must render inert=\"true\": {inert:?}"
+        );
+
+        // `AttributeValue::None` (never `Text("false")`, round 1's actual
+        // bug — a plain `bool` always writes a string, "true" or
+        // "false", and HTML's `inert` is presence-based, so
+        // `inert="false"` is still inert) is how Dioxus's own optional-
+        // attribute shorthand represents "no attribute at all": the
+        // interpreter removes it rather than ever writing a value.
+        let mut vdom = VirtualDom::new(root_closed);
+        let mutations = vdom.rebuild_to_vec();
+        let inert = attribute_values(&mutations, "inert");
+        assert_eq!(
+            inert,
+            vec!["None".to_string()],
+            "with no dialog open, main content must set no inert value at all: {inert:?}"
+        );
     }
 
     /// RFC-102 §2, verification point 2: "an error notice renders
