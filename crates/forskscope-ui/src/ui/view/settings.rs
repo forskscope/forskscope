@@ -245,60 +245,91 @@ pub fn reset_settings(
 
 // ── Modal dispatcher ──────────────────────────────────────────────────────────
 
-/// Handoff 135 round 2 (review 276 §1): `inert` on `main-content`
-/// (`app.rs`) is what traps focus inside a dialog, but it also removes
-/// *everything after the dialog in the document* - so `Tab` from the
-/// dialog's own last control had nowhere to go: it left the web view
-/// for one press (AT-SPI finds no element focused at all, confirmed
-/// live), before the window handed focus back on the next one. Never
-/// inert itself (unlike `main-content`), so the browser's native Tab
-/// order still reaches it.
+/// Handoff 135 round 3 (review 278 §1): round 2's guards redirected
+/// through a Rust `onfocus` handler, which `spawn`s a task, which sends a
+/// script back to the page - two hops between the page and Rust for one
+/// key press. Until the script arrived, the guard itself held focus, so
+/// a second quick `Tab` from the after-guard left the web view again -
+/// the exact gap round 2 set out to close, never measured because every
+/// run pressed one key and waited. These spans now carry no behavior of
+/// their own at all: [`dialog_focus_guard_bridge`], installed once for
+/// the app's whole lifetime (`app.rs`'s own `use_hook`, same precedent
+/// as `resize_bridge`/`spawn_media_query_bridge`), redirects in the
+/// same `focusin` event, with no hop to Rust.
+///
+/// `inert` on `main-content` (`app.rs`) is what traps focus inside a
+/// dialog, but it also removes *everything after the dialog in the
+/// document* - so `Tab` from the dialog's own last control had nowhere
+/// to go: it left the web view for one press (AT-SPI finds no element
+/// focused at all, confirmed live), before the window handed focus back
+/// on the next one. Never inert itself (unlike `main-content`), so the
+/// browser's native Tab order still reaches it.
 ///
 /// These two empty spans sit immediately before and after the one open
-/// dialog, both inside `ModalLayer`. Landing on either (`Tab` wrapping
-/// forward past the dialog's last control, or `Shift+Tab` wrapping back
-/// past its first) redirects focus into the dialog through the one
-/// shared [`focus_dialog_edge`] below - so `Tab` and `Shift+Tab` both
-/// just wrap within the dialog's own controls, the same as a native
-/// `<dialog>` already does. Deliberately no `role` and no text (the
-/// handoff's own words) - this is a focus relay, never a control a
-/// screen reader should describe, and giving it `aria-hidden` instead
-/// would hide the very moment the live keyboard check (handoff 135
-/// §Show) needs to measure: whether AT-SPI ever reports *this* element
-/// focused, even briefly, rather than nothing.
+/// dialog, both inside `ModalLayer` - `data-focus-guard` names which
+/// side, so the bridge can find the dialog through the guard's own
+/// sibling (`previousElementSibling`/`nextElementSibling`) rather than
+/// "the first `[role=\"dialog\"]` in the document" (round 2's query,
+/// wrong the moment more than one dialog-shaped thing exists). Landing
+/// on either (`Tab` wrapping forward past the dialog's last control, or
+/// `Shift+Tab` wrapping back past its first) redirects focus into the
+/// dialog - so `Tab` and `Shift+Tab` both just wrap within the dialog's
+/// own controls, the same as a native `<dialog>` already does.
+/// Deliberately no `role` and no text (the handoff's own words) - this
+/// is a focus relay, never a control a screen reader should describe,
+/// and giving it `aria-hidden` instead would hide the very moment the
+/// live keyboard check (handoff 135 §Show) needs to measure: whether
+/// AT-SPI ever reports *this* element focused, even briefly, rather
+/// than nothing.
 #[component]
 fn DialogFocusGuard(to_last: bool) -> Element {
     rsx! {
         span {
             tabindex: "0",
-            onfocus: move |_| focus_dialog_edge(to_last),
+            "data-focus-guard": if to_last { "before" } else { "after" },
         }
     }
 }
 
-/// The one script both [`DialogFocusGuard`]s call, parameterized only by
-/// which end of the dialog's own focusable controls to land on -
-/// `to_last: true` from the *before* guard (`Shift+Tab` wrapping back),
-/// `false` from the *after* guard (`Tab` wrapping forward). Queries
-/// `[role="dialog"]`'s own descendants only, so it can never find a
-/// guard span itself (a sibling of the dialog, not inside it) - the
-/// standard focusable-element shape (review 276 §1 doesn't ask for a
-/// shared constant list elsewhere in this codebase to reuse, so this is
-/// its own short, well-known selector).
-fn focus_dialog_edge(to_last: bool) {
-    spawn(async move {
-        let index = if to_last { "f.length - 1" } else { "0" };
-        let js = format!(
-            "const d = document.querySelector('[role=\"dialog\"]'); \
-             const f = d && d.querySelectorAll(\
-                 'a[href], button:not([disabled]), input:not([disabled]), \
-                  select:not([disabled]), textarea:not([disabled]), \
-                  [tabindex]:not([tabindex=\"-1\"])'\
-             ); \
-             if (f && f.length) {{ f[{index}].focus(); }}"
-        );
-        let _ = dioxus::document::eval(&js).await;
-    });
+/// The one selector both the guard's own query and [`dialog_focus_guard_bridge`]
+/// below agree on - kept as the one copy (review 278 §1), the same
+/// standard focusable-element shape round 2 used.
+const FOCUSABLE_SELECTOR: &str = "a[href], button:not([disabled]), input:not([disabled]), \
+     select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])";
+
+/// Installed exactly once, from `app.rs`'s own `use_hook` - `App` is
+/// mounted once and never remounted by ordinary navigation (same
+/// precedent as `resize_bridge`/`spawn_media_query_bridge`:
+/// `document::eval` to add a persistent page-side listener, not a
+/// per-render Rust handler). A capture-phase `focusin` listener on
+/// `document` catches a guard gaining focus (`Tab`/`Shift+Tab` wrapping
+/// past the dialog's last/first control) and redirects *in the same
+/// event* - no `spawn`, no round trip to Rust, so there is no window
+/// where the guard itself holds focus for a second key press to escape
+/// through.
+///
+/// Finds the dialog through the guard's own sibling, never a document-
+/// wide `[role="dialog"]` query (round 2's bug once more than one
+/// dialog-shaped element could exist) - `modal_layer_body` below always
+/// renders the guards as the dialog's immediate siblings, in that
+/// order. Skips a focusable match with no on-screen box
+/// (`getClientRects().length === 0`) - a `.focus()` call on one fails
+/// silently and would otherwise leave focus sitting on the guard.
+pub(crate) async fn dialog_focus_guard_bridge() {
+    let js = format!(
+        "document.addEventListener('focusin', (e) => {{ \
+             const guard = e.target.closest('[data-focus-guard]'); \
+             if (!guard) return; \
+             const before = guard.dataset.focusGuard === 'before'; \
+             const dialog = before ? guard.nextElementSibling : guard.previousElementSibling; \
+             if (!dialog) return; \
+             const f = Array.from(dialog.querySelectorAll('{FOCUSABLE_SELECTOR}')) \
+                 .filter((el) => el.getClientRects().length > 0); \
+             if (!f.length) return; \
+             (before ? f[f.length - 1] : f[0]).focus(); \
+         }}, true);"
+    );
+    let _ = dioxus::document::eval(&js).await;
 }
 
 #[component]
@@ -408,17 +439,22 @@ mod modal_layer_tests {
     use super::modal_layer_body;
     use crate::state::{AppSettings, Modal, Store};
 
-    /// How many elements this render wired an `onfocus` handler onto.
+    /// How many elements this render set a `data-focus-guard` value onto.
     /// `tabindex="0"` itself is a static literal - like `PassiveLiveRegion`'s
     /// `role="status"` (`app.rs`'s own doc comment on that component), it
     /// is baked into the compiled `Template` and never appears as its own
-    /// `SetAttribute` mutation, so a guard can only be counted by the one
-    /// *dynamic* thing it mounts: its `onfocus` listener.
-    fn focus_listener_count(mutations: &dioxus_core::Mutations) -> usize {
+    /// `SetAttribute` mutation. `data-focus-guard`'s own value (`"before"`/
+    /// `"after"`, chosen by the `to_last` prop at each call site) *is*
+    /// dynamic, the same way `app.rs`'s `inert: if dialog_open { "true" }`
+    /// is - handoff 135 round 3 (review 278 §1) asks this to count that
+    /// attribute directly, now that the guard carries no `onfocus`
+    /// listener at all (the redirect moved entirely into
+    /// [`dialog_focus_guard_bridge`], installed once from `app.rs`).
+    fn focus_guard_count(mutations: &dioxus_core::Mutations) -> usize {
         mutations
             .edits
             .iter()
-            .filter(|m| matches!(m, dioxus_core::Mutation::NewEventListener { name, .. } if *name == "focus"))
+            .filter(|m| matches!(m, dioxus_core::Mutation::SetAttribute { name, .. } if *name == "data-focus-guard"))
             .count()
     }
 
@@ -434,7 +470,7 @@ mod modal_layer_tests {
         let mut vdom = VirtualDom::new(root);
         let mutations = vdom.rebuild_to_vec();
         assert_eq!(
-            focus_listener_count(&mutations),
+            focus_guard_count(&mutations),
             0,
             "with no dialog open, ModalLayer must render no focus guard"
         );
@@ -456,7 +492,7 @@ mod modal_layer_tests {
         let mut vdom = VirtualDom::new(root);
         let mutations = vdom.rebuild_to_vec();
         assert_eq!(
-            focus_listener_count(&mutations),
+            focus_guard_count(&mutations),
             2,
             "an open dialog must be bracketed by exactly two focus guards"
         );

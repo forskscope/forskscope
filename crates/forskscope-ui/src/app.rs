@@ -15,7 +15,7 @@ use crate::ui::view::diff::{
     DiffWorkspace, apply_focused_hunk, move_focus, resize_bridge, save_tab,
 };
 use crate::ui::view::explorer::Explorer;
-use crate::ui::view::settings::{ModalLayer, load};
+use crate::ui::view::settings::{ModalLayer, dialog_focus_guard_bridge, load};
 
 // Assembled at generation time from assets/css/ (see assets/css/ORDER.txt).
 // Regenerate with: cargo xtask css
@@ -150,6 +150,14 @@ pub fn App() -> Element {
     let resize_generation = use_signal(|| 0u64);
     use_hook(|| {
         spawn(resize_bridge(store, resize_generation));
+    });
+
+    // Handoff 135 round 3 (review 278 §1): the dialog-focus-guard
+    // redirect lives entirely on the page from here on (one `focusin`
+    // listener, installed once) - same "install exactly once, from
+    // `App`'s own `use_hook`" precedent as `resize_bridge` just above.
+    use_hook(|| {
+        spawn(dialog_focus_guard_bridge());
     });
 
     // RFC-089 §2: the desktop window's title follows the selected tab, its
