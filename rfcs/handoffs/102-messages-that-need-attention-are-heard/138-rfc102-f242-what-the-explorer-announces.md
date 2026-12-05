@@ -126,3 +126,24 @@ Reply in `.git-exclude/review-request/226b-what-the-explorer-announces.md`.
    my review.**
 
 Reply in `.git-exclude/review-request/226c-what-the-explorer-announces.md`.
+
+## Round 4 (2026-12-05, review 288)
+
+**Read review 288 first.** No third theory. One push that separates the
+probe, the app and the runner.
+
+1. **The guide, now:** the Explorer's paragraph with "On Windows, not yet
+   measured.", and review 286 §3's second paragraph, in
+   `accessibility.md` and `known-limitations.md`. Gates as before.
+   **Commit on local `main`; I push it.** Show the changed lines.
+2. **One push:** handoff 121's probe
+   (`.git-exclude/gui/drivers/windows/windows_regions_probe.py`),
+   **unchanged**, in `search` and `ignore-list` modes, 3 launches each,
+   against **two builds: `main` and the `0.204.0` tag.** Log the WebView2
+   runtime version in every run.
+3. **Go-ahead:** at most **two** pushes (the second only for a failure
+   unrelated to the app). One branch, deleted after. Keep the workflow
+   file with the drivers.
+4. **No fixes.** Report the table; I decide.
+
+Reply in `.git-exclude/review-request/226d-what-the-explorer-announces.md`.
