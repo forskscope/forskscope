@@ -454,13 +454,27 @@ fn find_british_spellings(text: &str) -> Vec<(&'static str, &'static str)> {
 /// list; `CONTRIBUTING.md` is deliberately excluded too — its own
 /// "Translations" section names the British forms on purpose, as the
 /// illustration of what's forbidden everywhere else.
+///
+/// Round 3 (review 279): `docs/src` itself, directly — `introduction.md`
+/// and `SUMMARY.md` are the guide's own sidebar page titles, one level
+/// above `docs/src/users`/`docs/src/intermediate`, and nothing scanned
+/// them before.
+///
+/// Each directory's own `read_dir` is **not recursive** — on purpose,
+/// not an oversight: `docs/src` has no subfolder today outside
+/// `docs/src/maintainers` (out of scope) and `docs/src/assets` (images,
+/// never `.md`), so walking one level deep already covers every in-
+/// scope file. A future subfolder under `docs/src/users` or
+/// `docs/src/intermediate` would *not* be picked up automatically; this
+/// is the one place that assumption is written down, so it's a
+/// decision to revisit then, not a silent gap.
 fn user_facing_spelling_scope(root: &Path) -> Vec<PathBuf> {
     let mut files = vec![
         root.join("README.md"),
         root.join("docs/site/index.html"),
         root.join("packaging/linux/io.github.forskscope.forskscope.metainfo.xml"),
     ];
-    for dir in ["docs/src/users", "docs/src/intermediate"] {
+    for dir in ["docs/src", "docs/src/users", "docs/src/intermediate"] {
         let dir = root.join(dir);
         let mut entries: Vec<PathBuf> = fs::read_dir(&dir)
             .unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()))
