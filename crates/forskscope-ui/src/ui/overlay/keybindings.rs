@@ -63,6 +63,12 @@ pub fn KeyboardRefModal() -> Element {
                     }
                 }
                 div { class: "kb-section",
+                    h3 { {t(lang, "modals-and-dialogs")} }
+                    div { class: "kb-table",
+                        KbRow { keys: "Tab / Shift+Tab", desc: t(lang, "dialog-tab-cycles-the-dialogs-own-controls-only") }
+                    }
+                }
+                div { class: "kb-section",
                     h3 { {t(lang, "app")} }
                     div { class: "kb-table",
                         KbRow { keys: "Ctrl + W",       desc: t(lang, "close-the-active-comparison-tab") }
