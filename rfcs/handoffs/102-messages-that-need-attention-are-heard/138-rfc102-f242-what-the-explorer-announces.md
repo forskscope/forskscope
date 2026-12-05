@@ -75,3 +75,30 @@ covers the guide). **The register is mine.** `git log origin/main..main`
 before every push.
 
 Reply in `.git-exclude/review-request/226-what-the-explorer-announces.md`.
+
+## Round 2 (2026-12-05, review 286)
+
+**Read review 286 first.** Linux (§1) is accepted. The Windows control
+failed because the probe attached its listener after the notice was
+raised; polling isn't the cause.
+
+1. **Fix the probe:**
+   - the control's notice comes **at least 3 s after** the listener and
+     page focus are in place (reply 225 used 5000 ms);
+   - **the listener's liveness is measured** (`focus_changed_count`, as
+     in reply 216), never a literal;
+   - **the control runs first;** if it isn't 3 of 3, the job stops there.
+2. **Tier 2:** check that the Windows fixture holds the 64 MiB pair at
+   `MetadataMatch`, and that the wait covers its digest. Poll with a
+   timeout, and report the time it took.
+3. **One push, go-ahead renewed:** at most **two** (the second only for a
+   failure unrelated to the app). One branch, deleted after.
+4. **Keep the scripts:** the probe and the workflow file go in
+   `.git-exclude/gui/drivers/windows/`.
+5. **One AT-SPI dump** of one Explorer row on Linux: its role and name,
+   and each child's role and name. Report only; no fix.
+6. **The guide commit** follows the measurement, with review 286 §3's
+   second paragraph. Show the final wording in the reply; **commit after
+   my review.**
+
+Reply in `.git-exclude/review-request/226b-what-the-explorer-announces.md`.
