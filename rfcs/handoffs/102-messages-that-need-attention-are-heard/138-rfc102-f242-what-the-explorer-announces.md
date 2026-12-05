@@ -147,3 +147,27 @@ probe, the app and the runner.
 4. **No fixes.** Report the table; I decide.
 
 Reply in `.git-exclude/review-request/226d-what-the-explorer-announces.md`.
+
+## Round 5 (2026-12-05, review 289)
+
+**Read review 289 first.** Handoff 121's probe, unchanged, was 3 of 3 on
+`main` and on `0.204.0`. The app and the runner are fine; the new probe
+was at fault.
+
+1. **The guide:** amend `5292b3df` with review 289 §2's wording, in both
+   pages. Same gates. **I push it after checking.**
+2. **Measure the Explorer with the working probe:** a copy of handoff
+   121's probe, **only its scene changed** (round 1's fixture; rest on
+   `sub`; *Verify* on `bigfile.bin`). Show the diff against the original.
+   - **Control in the same job:** `search` mode, 3 of 3.
+   - **Criterion:** handoff 121's (at least one `LiveRegionChanged` after
+     the action, only the Explorer's region changing), plus the text in
+     UI Automation, re-queried.
+   - **The UI Automation name of the `sub` row** (F257). Report only.
+   - **3 launches per path.** At most **two** pushes; one branch, deleted
+     after; scripts kept.
+3. **No fixes.** If a path is heard 3 of 3, the guide's sentence becomes
+   "On Windows they're spoken (measured …)" in a follow-up commit; if
+   not, I decide.
+
+Reply in `.git-exclude/review-request/226e-what-the-explorer-announces.md`.
