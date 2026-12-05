@@ -9,6 +9,10 @@ members = [
     "crates/forskscope-ui",
     "crates/forskscope-ui-logic",
 ]
+# .git-exclude holds other projects' own clones (e.g. sheets-diff-rs) that
+# are not part of this workspace; without this, cargo in one of them
+# believes it belongs to this workspace instead of its own.
+exclude = [".git-exclude"]
 
 [workspace.package]
 version = "0.204.1"
