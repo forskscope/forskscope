@@ -191,3 +191,12 @@ listener's attachment, not from the action.
    and report.
 
 Reply in `.git-exclude/review-request/226f-what-the-explorer-announces.md`.
+
+## Closed (2026-12-05, review 291)
+
+**F242 is done.** On Windows, resting on a folder and *Verify* are each
+announced 3 of 3 after the action, with a silent null scene and the
+search control holding (run `47527527655`). The guide says so
+(`771d1b10`, `1a62f39b`). **Left open, not scheduled:** F256 (a file's
+automatic result isn't announced) and F257 (a row has no accessible name).
+The instrument is kept in `.git-exclude/gui/drivers/windows/`.
