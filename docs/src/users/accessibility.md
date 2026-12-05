@@ -88,8 +88,8 @@ ForskScope is the active window, which it is whenever you're working in
 it (measured with the shipped app through UI Automation, three runs out
 of three). **The search-match count and a change to an ignore list are
 spoken too, measured the same way** (three runs out of three each). **The Explorer announces two results: a folder's, once you rest on it,
-and *Verify*'s. Whether Windows speaks them hasn't been measured yet.**
-A file's result that the Explorer finds by itself as the list loads
+and *Verify*'s; on Windows both are spoken, measured the same way
+(three runs out of three each).** A file's result that the Explorer finds by itself as the list loads
 isn't announced, on any platform; the row's status icon carries it as
 its name (for example "Different"). Measured with WebKitGTK 2.54.3 and Orca
 51.2; see
