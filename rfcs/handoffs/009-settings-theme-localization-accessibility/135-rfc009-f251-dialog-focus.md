@@ -135,3 +135,13 @@ accepted. Same branch, local only.
    and `.git-exclude/tmp/wt-base` when done.
 
 Reply in `.git-exclude/review-request/223c-dialog-focus.md`.
+
+## Closed (2026-12-05, review 280)
+
+Round 3 accepted. F251 and F254 are on `main` (`fa7ffda5`…`31aeeba2`),
+pushed by the owner with F253 on top (`0ca8f65a`). The in-app keyboard
+reference's *Tab / Shift+Tab* row followed in `e91cc1ae` (review 282):
+round 1 had added it to the guide only, and `keyboard-docs` caught it in
+CI. **Left for later:**
+the Windows keys, in B4 stage B (RFC-078 P15). The local branch is
+deleted.
