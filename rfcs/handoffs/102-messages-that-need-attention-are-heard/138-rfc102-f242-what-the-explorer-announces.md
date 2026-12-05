@@ -171,3 +171,23 @@ was at fault.
    not, I decide.
 
 Reply in `.git-exclude/review-request/226e-what-the-explorer-announces.md`.
+
+## Round 6 (2026-12-05, review 290)
+
+**Read review 290 first.** Both paths came back 3 of 3; the guide
+(`771d1b10`) is pushed. One gap: the probe counts events from the
+listener's attachment, not from the action.
+
+1. **Record `events_before_action`,** and report the action's events as
+   the difference.
+2. **A null scene, `explorer-idle`:** the same fixture, launch and waits,
+   with no action. It must record no events, 3 of 3.
+3. **Same push:** `explorer-tier1`, `explorer-tier2` and the `search`
+   control, 3 launches each. **Show the diff** of the probe changes.
+4. **At most two pushes;** one branch, deleted after; scripts kept.
+5. **If tier 1 and tier 2 have at least one event after the action, 3 of
+   3, and the null scene none:** commit review 290 §2's sentence in both
+   pages, on local `main`, gates as before. **I push it.** Otherwise stop
+   and report.
+
+Reply in `.git-exclude/review-request/226f-what-the-explorer-announces.md`.
