@@ -1,0 +1,77 @@
+# Handoff 138 — F242: measure what the Explorer does announce, and say so
+
+**From:** architect. **Date:** 2026-12-05. **Release:** `0.205.0`.
+**RFC:** `rfcs/done/102-messages-that-need-attention-are-heard.md` §3, and
+`rfcs/done/080-explorer-tiered-directory-comparison.md` §6.
+**Read first:** review 285, reply 225.
+
+## Why
+
+Reply 225 found that **every earlier Windows run measured a scene with
+nothing to announce.** The fixture's files are resolved by the automatic
+digest comparison, which announces nothing. `announce_tier_result` runs
+only for:
+- **a folder pair the user rests on** (tier 1, after `TIER1_DEBOUNCE`);
+- **Verify** (tier 2: a folder, and a file).
+
+**This round measures those two paths,** then corrects the guide.
+Automatic file results stay unannounced: that's **F256**, a design
+question that's mine, not this round's.
+
+## 1. Linux, no push: the text changes on both paths
+
+The launch and the reader from reply 225 (`handoff137-explorer-text-check.py`),
+with its passive-region falsification kept.
+- **Fixture:** a folder pair whose subfolders differ, so a rest starts a
+  real walk. Build it, with a known result; say what it is.
+- **Tier 1:** select the subfolder row **through AT-SPI** (the recorded
+  recipe: Explorer rows are AT-SPI table rows), and rest. **No keys.**
+  Read the Explorer's region before and after: `"<name>: <result>"`.
+- **Tier 2:** activate *Verify* through AT-SPI (`do_action`). Read the
+  region again.
+- **3 launches.** If the text doesn't change on either path, stop and
+  report the cause; don't fix it.
+
+## 2. Windows, one push: is it heard?
+
+Reply 225's job (the listener on the app's window, page focus placed and
+confirmed, the `FocusChanged` control, the raw-view text reading).
+- **The same two paths, 3 launches each.** Select the row with UI
+  Automation's `SelectionItem.Select()` if WebView2 supports it on these
+  rows; otherwise a pointer click. **Say which.**
+- **Control:** a passive notice in the same job (`raise_passive_toast`),
+  which must be 3 of 3 as in reply 225, or nothing else counts.
+
+**Go-ahead:** at most **two** scratch pushes (the second only for a
+failure unrelated to the app). One branch, deleted after.
+
+## 3. The guide: one commit on `main`, after my review
+
+`docs/src/users/accessibility.md` and `known-limitations.md` today say the
+Explorer's status "was not announced on Windows … the reason isn't known
+yet". **Replace that with what's measured:**
+- **what the Explorer announces:** a folder's result when you rest on it,
+  and *Verify*'s result. On Windows, as measured; on Linux, not spoken
+  (F226), like the other passive notices;
+- **what it doesn't:** a file's result found automatically as the list
+  loads, on any platform. **Read it from the row's icon,** whose name a
+  screen reader speaks.
+
+**Show the wording in the reply,** in plain words, before committing. The
+Japanese guide pages, if any carry the sentence, change with it.
+
+## Show
+
+- **Step 1:** a table per path: launch, text before, text after.
+- **Step 2:** a table per path: run, text in UIA, `LiveRegionChanged`,
+  control valid; then the control's row.
+- **The home-folder listing** after the real-UI runs.
+
+## Gates
+
+The standard set for the guide commit, with `mdbook build`,
+`pages-link-check` and `cargo xtask i18n` (the American spelling scan
+covers the guide). **The register is mine.** `git log origin/main..main`
+before every push.
+
+Reply in `.git-exclude/review-request/226-what-the-explorer-announces.md`.

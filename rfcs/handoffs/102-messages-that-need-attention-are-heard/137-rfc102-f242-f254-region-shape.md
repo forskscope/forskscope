@@ -77,3 +77,11 @@ The standard set, for anything committed. **Nothing lands on `main` this
 round.** **The register is mine.**
 
 Reply in `.git-exclude/review-request/225-region-shape.md`.
+
+## Closed (2026-12-05, review 285)
+
+**F254 stands:** `.sr-only` and the old markup are 3 of 3 each on Windows,
+with the text in UI Automation. **F242's cause is found:** the measured
+scene announced nothing, since automatic file results never call
+`announce_tier_result`. **Continues in handoff 138;** automatic results
+are F256.

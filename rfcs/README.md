@@ -231,6 +231,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-104, tabs you can tell apart (handoff 134)](./handoffs/104-tabs-you-can-tell-apart/134-rfc104-tabs-you-can-tell-apart.md)
 - [RFC-009 promise, F251: Tab stays inside an open dialog (handoff 135)](./handoffs/009-settings-theme-localization-accessibility/135-rfc009-f251-dialog-focus.md)
 - [RFC-102 §3, F242 and F254: does the hidden region's shape decide what Windows hears? (handoff 137)](./handoffs/102-messages-that-need-attention-are-heard/137-rfc102-f242-f254-region-shape.md)
+- [RFC-102 §3 and RFC-080 §6, F242: measure what the Explorer does announce (handoff 138)](./handoffs/102-messages-that-need-attention-are-heard/138-rfc102-f242-what-the-explorer-announces.md)
 
 Only current, reviewed, implementation-useful companion documents for an RFC
 belong here, and each directory corresponds to an existing RFC number (RFC-000
