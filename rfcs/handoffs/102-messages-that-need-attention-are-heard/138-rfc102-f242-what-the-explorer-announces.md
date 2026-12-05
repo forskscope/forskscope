@@ -102,3 +102,27 @@ raised; polling isn't the cause.
    my review.**
 
 Reply in `.git-exclude/review-request/226b-what-the-explorer-announces.md`.
+
+## Round 3 (2026-12-05, review 287)
+
+**Read review 287 first.** The probe never pumps COM messages; handoff
+121's probe, which measured 3 of 3, pumps throughout.
+
+1. **Take handoff 121's event handling as it is:** the handler, the
+   registration, and `comtypes.client.PumpEvents` for every wait while
+   listening. Keep round 2's margin, liveness and control-first rules.
+2. **The control must be 3 of 3;** otherwise stop and report.
+3. **Then tier 1 and tier 2,** 3 launches each, as round 1 asked.
+4. **One extra reading:** the UI Automation name of the `sub` row (F257).
+   Report only.
+5. **Move handoff 121's and 128's probes** into
+   `.git-exclude/gui/drivers/windows/`.
+6. **Go-ahead renewed:** at most **two** pushes (the second only for a
+   failure unrelated to the app). One branch, deleted after.
+7. **The guide:** review 286 §3's second paragraph, and the Windows clause
+   from this measurement: "measured, three runs out of three", or "not
+   announced" for a path that fails with a valid control, or "not yet
+   measured" if the control fails again. Show the wording; **commit after
+   my review.**
+
+Reply in `.git-exclude/review-request/226c-what-the-explorer-announces.md`.
