@@ -52,3 +52,10 @@ The standard set. **The register is mine.** `git log origin/main..main`
 before every push.
 
 Reply in `.git-exclude/review-request/216-f242-explorer-region.md`.
+
+## Result (2026-12-05, review 283)
+
+Reply 216: the landmark changed nothing (0 of 3, control valid), and
+nothing landed. **Step 1 is still open:** UI Automation never sees the
+text, but the DOM wasn't read. **Continues in handoff 137,** with F254's
+region shape.
