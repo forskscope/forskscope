@@ -340,3 +340,8 @@ needed here.
 270). A user's paths lost no zoom in 90 measured launches. The probe's own
 losses are handled by its relaunch. **`wip/f244-why` and `wip/f244-remedy`
 stay local until `0.205.0` ships, then are deleted.**
+
+**Branches archived (2026-12-07, after `0.205.0` shipped):** `wip/f244-why` (`45881445`) and
+`wip/f244-remedy` (`e4429780`) are deleted. Both are kept in the bundle
+`.git-exclude/archive/f244-branches.bundle` (`git clone` or `git fetch` from it), for F212's
+WebKitGTK 6 work.

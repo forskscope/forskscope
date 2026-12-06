@@ -159,7 +159,10 @@ app changes (§4.7).**
   `Cargo.lock`.
 - **`vendor/muda`,** the patched path dependency, needs nothing extra: it is in
   the tagged source. There are no git dependencies today.
-- **Both programs are installed:** `forskscope` and `forskscope-cli`.
+- **One program is installed: `forskscope`.** *(Corrected 2026-12-07 by the
+  architect: this said "both programs, `forskscope` and `forskscope-cli`". The
+  command line has since become `forskscope compare` and `forskscope mcp`, inside
+  the one program. §6's `--command=forskscope-cli` is read the same way.)*
 
 **The permissions, and why each one:**
 
