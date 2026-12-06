@@ -5,6 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.205.1] — Unreleased
+
 ## [0.205.0] — 2026-12-06
 
 **Tabs you can tell apart.**
