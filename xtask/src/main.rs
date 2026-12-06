@@ -254,6 +254,13 @@ fn run_audit_deps() {
     // zip is reached only through calamine (F140: shape, not advisories).
     // The threat model's "What defends it" relies on this.
     assert_immediate_dependents("zip", &["calamine "]);
+    // F252: calamine 0.39 added its own cfb dependency (the OLE-container
+    // reader behind Xlsx::new's encrypted-workbook check), a second,
+    // unrelated version alongside the cfb 0.7.3 already pulled in by
+    // dioxus's `infer` crate (file-type sniffing, unrelated to workbook
+    // parsing). Tracking both specs' own dependent keeps a third,
+    // unreviewed path to either from appearing unnoticed.
+    assert_immediate_dependents("cfb", &["infer ", "calamine "]);
     println!(
         "security dependency path check passed: sensitive dependencies are reached only \
          through their reviewed paths. This checks dependency shape, not advisories — it does \

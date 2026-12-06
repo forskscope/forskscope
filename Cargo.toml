@@ -92,7 +92,7 @@ rustix                       = { version = "1", default-features = false, featur
 # RFC-085: default features off deliberately - chrono/cli/serde are all
 # optional and unused here; audit-deps' reviewed set assumes exactly the
 # calamine -> quick-xml -> zip chain this default-features build pulls.
-sheets-diff                 = "3.6.1"
+sheets-diff                 = "3.7.0"
 similar                     = "3.2"
 
 chrono                      = "0.4"
@@ -106,6 +106,14 @@ tempfile                    = "3"
 # unix-only and dev-only. Already resolved transitively (many crates depend on
 # it); this is its first direct, declared use.
 libc                        = "0.2"
+# F252: already resolved transitively (calamine -> zip) at 9.2.3; its first
+# direct, declared use is a dev-only test helper (forskscope-compare) that
+# patches one `.xlsx` fixture's worksheet XML in place, to reach a cell shape
+# `rust_xlsxwriter` cannot write through its own public API (an unrecognised
+# Excel error value), the same technique sheets-diff's own test suite uses
+# for the same reason. No new crate version, only a new edge to one already
+# there; no production code depends on it.
+zip                          = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]
 lto = true

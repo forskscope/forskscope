@@ -851,7 +851,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-calamine 0.38.0, quick-xml 0.42.0
+calamine 0.39.0, quick-xml 0.42.0
 ================================================================================
 
 The MIT License (MIT)
@@ -909,7 +909,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-cfb 0.7.3
+cfb 0.16.0, cfb 0.7.3
 ================================================================================
 
 MIT License
@@ -5282,7 +5282,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-sheets-diff 3.6.1
+sheets-diff 3.7.0
 ================================================================================
 
                                  Apache License
@@ -6439,6 +6439,32 @@ The above is the version of the MIT "Expat" License used by X.org:
     http://cgit.freedesktop.org/xorg/xserver/tree/COPYING
 
 ================================================================================
+web-time 1.1.0
+================================================================================
+
+MIT License
+
+Copyright (c) 2023 dAxpeDDa
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
 webbrowser 1.2.4
 ================================================================================
 
@@ -6994,7 +7020,7 @@ Copyright 2026 nabbisen
 
 This product includes software developed by the serde and serde_json projects.
 
--- sheets-diff 3.6.1 --
+-- sheets-diff 3.7.0 --
 sheets-diff
 Copyright 2026 nabbisen
 
