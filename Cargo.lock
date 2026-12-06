@@ -1523,7 +1523,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope"
-version = "0.204.1"
+version = "0.205.0"
 dependencies = [
  "app-json-settings",
  "chrono",
@@ -1553,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-commands"
-version = "0.204.1"
+version = "0.205.0"
 dependencies = [
  "chrono",
  "forskscope-compare",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-compare"
-version = "0.204.1"
+version = "0.205.0"
 dependencies = [
  "chardetng",
  "chrono",
@@ -1578,7 +1578,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-desktop"
-version = "0.204.1"
+version = "0.205.0"
 dependencies = [
  "forskscope-compare",
  "forskscope-edit",
@@ -1590,7 +1590,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-edit"
-version = "0.204.1"
+version = "0.205.0"
 dependencies = [
  "forskscope-compare",
  "libc",
@@ -1600,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-report"
-version = "0.204.1"
+version = "0.205.0"
 dependencies = [
  "forskscope-compare",
  "libc",
@@ -1612,7 +1612,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-ui-logic"
-version = "0.204.1"
+version = "0.205.0"
 dependencies = [
  "forskscope-compare",
  "forskscope-desktop",

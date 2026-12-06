@@ -1,7 +1,7 @@
 # Handoff 134 — RFC-104: tabs you can tell apart
 
 **From:** architect. **Date:** 2026-12-02. **Release:** `0.205.0`.
-**RFC:** `rfcs/accepted/104-tabs-you-can-tell-apart.md`, accepted by the
+**RFC:** `rfcs/done/104-tabs-you-can-tell-apart.md`, accepted by the
 owner on 2026-12-02. **Read it whole first:** the design and the case
 table are there. This handoff gives the order and the evidence.
 **GitHub issue:** #76.

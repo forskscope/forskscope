@@ -5,15 +5,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [0.204.1] — Unreleased
+## [0.205.0] — 2026-12-06
+
+**Tabs you can tell apart.**
+
+### Added
+
+- **Hovering a tab shows both full paths,** as "Left: …" and "Right: …", even
+  when the tab is too narrow for its name. A screen reader hears them as the
+  tab's description (RFC-104, #76).
+- **Every download credits the third-party code inside it.** The Linux,
+  Windows and macOS downloads and the AUR package now include
+  `THIRD-PARTY-LICENSES.txt` beside ForskScope's own `LICENSE` and `NOTICE`
+  (F250).
 
 ### Changed
 
+- **Two tabs that would show the same name each also show the nearest folder
+  that tells them apart,** for example `main.rs · app-a` and
+  `main.rs · app-b`. A long name is shortened first, never that folder. The
+  window title shows the same label (RFC-104).
+- **Opening a comparison that's already open selects its tab** instead of
+  opening a second one that can't be told apart from it. A tab with unsaved
+  changes stays as it is (RFC-104).
+- **The interface and the guide use American spelling,** for example
+  "color" and "license". Your settings are kept as they are (F253).
 - **Some damaged workbooks that used to open are now refused** with an error,
   as a workbook that can't be read always is (F252).
 
 ### Fixed
 
+- **`Tab` and `Shift+Tab` stay inside an open dialog.** Before, `Tab` from
+  the last control moved into the window behind it while the dialog stayed
+  open (F251).
 - **A sheet holding a newer Excel error value, such as `#SPILL!` or `#CALC!`,
   now compares.** Before, the whole sheet couldn't be read. An error value
   the reader doesn't know is shown as the file has it (F252).

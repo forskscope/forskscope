@@ -7,7 +7,7 @@ Lifecycle: [RFC 000](./done/000-rfc-lifecycle-policy.md). Numbers never reused.
 > (RFC 042) and the non-goals addendum. New feature work introduced after the
 > v0.34 audit is numbered from RFC 054 onward.
 
-## Accepted (6)
+## Accepted (5)
 
 Review complete; the implementer may start. Distinct from **Proposed**, which
 is still open for review. Adopted 2026-09-02 — RFC-000's 5-folder variant.
@@ -19,13 +19,13 @@ is still open for review. Adopted 2026-09-02 — RFC-000's 5-folder variant.
 | 079 | [Microsoft Store Submission Automation](./accepted/079-microsoft-store-submission-automation.md) | Accepted |
 | 081 | [AUR Publication Automation](./accepted/081-aur-publication-automation.md) | Accepted |
 | 095 | [ForskScope as a Flatpak on Flathub](./accepted/095-flatpak-on-flathub.md) | Accepted 2026-10-21 |
-| 104 | [Tabs You Can Tell Apart](./accepted/104-tabs-you-can-tell-apart.md) | Accepted 2026-12-02, for `0.205.0` |
 
-## Implemented (78)
+## Implemented (79)
 
 | ID | Title | Shipped in |
 |----|-------|------------|
 | 103 | [Stepping Through Changes — Stop at the Ends, Start From What's on Screen](./done/103-stepping-through-changes.md) | Implemented — `0.204.0` |
+| 104 | [Tabs You Can Tell Apart](./done/104-tabs-you-can-tell-apart.md) | Implemented — `0.205.0` |
 | 101 | [Translation Groundwork — Whole Sentences, Plurals, Catalogs and a Pseudo-Language](./done/101-translation-groundwork.md) | Implemented — `0.200.0`–`0.202.0` |
 | 102 | [Messages That Need Attention Are Heard — Errors and Warnings Take Focus](./done/102-messages-that-need-attention-are-heard.md) | Implemented — `0.201.0` |
 | 100 | [Bidirectional Text in Diffs — Show the Invisible, Keep Each Line in Place](./done/100-bidirectional-text-in-diffs.md) | Implemented — `0.200.0` |

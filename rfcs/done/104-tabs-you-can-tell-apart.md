@@ -1,6 +1,6 @@
 # RFC 104: Tabs You Can Tell Apart
 
-**Status.** Accepted — review complete; implementer may start.
+**Status.** Implemented in `0.205.0` (handoff 134; review 275).
 **Proposed.** 2026-12-02 by the architect, for GitHub issue #76 ("tab title
 whole text"). The owner chose to include it in `0.205.0` the same day
 ("2. 0.205.0."); this RFC is the design for acceptance.

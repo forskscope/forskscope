@@ -60,6 +60,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.205.0" date="2026-12-06">
+      <description>
+        <p>Two tabs with the same name show the folder that tells them apart, hovering a tab shows both full paths, opening a comparison that is already open selects its tab, Tab stays inside an open dialog, and workbooks with newer Excel error values such as #SPILL! now compare.</p>
+      </description>
+    </release>
     <release version="0.204.0" date="2026-12-01">
       <description>
         <p>Previous and Next change stop at the first and last change and continue from what is on screen, Enter applies exactly the highlighted change, and settings reset by upgrading to versions 0.200.0 to 0.203.0 come back.</p>
