@@ -7,22 +7,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.204.1] — Unreleased
 
+### Changed
+
+- **Some damaged workbooks that used to open are now refused** with an error,
+  as a workbook that can't be read always is (F252).
+
 ### Fixed
 
-- **A workbook sheet with a newer Excel error value (`#SPILL!` and others)
-  now compares, where it couldn't be read before.** A sheet holding one of
-  these, or any error value ForskScope's workbook reader didn't recognise,
-  used to fail to read at all; now it compares like any other cell (F252).
+- **A sheet holding a newer Excel error value, such as `#SPILL!` or `#CALC!`,
+  now compares.** Before, the whole sheet couldn't be read. An error value
+  the reader doesn't know is shown as the file has it (F252).
 
 ### Security
 
-- **ForskScope now reads workbooks through `sheets-diff` 3.7.0** (`calamine`
-  0.39.0), clearing `RUSTSEC-2026-0628`: before 0.39.0, a crafted `.xls`,
-  `.xlsb` or `.ods` file could make `calamine` panic or exhaust memory. **This
-  concerns formats ForskScope never opens** — it reads `.xlsx` only — so no
-  release was affected; comparing `.xlsx` workbooks is otherwise unchanged.
-- **Some damaged workbooks that used to open are now refused,** cleanly,
-  instead of being read.
+- **Workbooks are read with `calamine` 0.39** (through `sheets-diff` 3.7.0),
+  which clears `RUSTSEC-2026-0628`: before 0.39, a crafted `.xls`, `.xlsb` or
+  `.ods` file could make `calamine` crash or exhaust memory. ForskScope opens
+  only `.xlsx` files, and neither it nor `sheets-diff` calls the readers the
+  advisory names (F252).
 
 ## [0.204.0] — 2026-12-01
 

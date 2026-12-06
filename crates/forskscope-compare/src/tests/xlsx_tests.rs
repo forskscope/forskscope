@@ -99,13 +99,12 @@ fn load_placeholder_preserves_metadata_without_reading_workbook_xml() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// F252: calamine 0.39 (`sheets-diff` 3.7.0) reads an error value it doesn't
-/// recognise — `#SPILL!` among them — as its own cell shape, instead of
-/// failing the whole sheet the way calamine 0.38 did. What a user sees is
-/// `display_string()`'s rendering of that cell (`xlsx.rs`'s `convert_legs`),
-/// so this is the cheapest level that proves it: no code change was needed
-/// in this crate, and none should be. Falsified against 3.6.1, see this
-/// test's own comment below.
+/// F252: under calamine 0.38 (`sheets-diff` 3.6.1) a `#SPILL!` cell failed the
+/// whole sheet ("sheet is malformed"); calamine 0.39 (`sheets-diff` 3.7.0)
+/// reads it as its own error kind. What a user sees is `display_string()`'s
+/// rendering of that cell (`xlsx.rs`'s `convert_legs`), so this is the
+/// cheapest level that proves it: no code change was needed in this crate.
+/// Falsified against 3.6.1 in review request 228.
 #[test]
 fn a_newly_recognised_error_value_compares_instead_of_failing_the_sheet() {
     let base_path =
@@ -122,10 +121,9 @@ fn a_newly_recognised_error_value_compares_instead_of_failing_the_sheet() {
         )
     });
 
-    let dir = std::env::temp_dir().join(format!("fsk-xlsx-f252-spill-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let old = dir.join("old.xlsx");
-    let new = dir.join("new.xlsx");
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("old.xlsx");
+    let new = dir.path().join("new.xlsx");
     fs::write(&old, &base).unwrap();
     fs::write(&new, &with_spill).unwrap();
 
@@ -148,8 +146,6 @@ fn a_newly_recognised_error_value_compares_instead_of_failing_the_sheet() {
     assert_eq!(added.old_value, None, "A2 did not exist on the old side");
     assert_eq!(added.new_value.as_deref(), Some("#SPILL!"));
     assert!(added.value_changed);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 // F252: falsification, against sheets-diff 3.6.1 (calamine 0.38) — quoted,

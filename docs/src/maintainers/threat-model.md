@@ -919,10 +919,10 @@ and never evaluated. `.xlsx` is read-only in every path.
   exhaustion from a crafted `.xls`, `.xlsb` or `.ods` file, in its BIFF, XLSB
   and ODS record parsers) is cleared by the move to `calamine` 0.39.0 above.**
   We cannot claim more than sheets-diff's own threat model does: ForskScope
-  opens only `.xlsx` — `forskscope-compare` never calls `Xls::new`,
-  `Xlsb::new`, `Ods::new` or `open_workbook_auto` — so the record parsers the
-  advisory names were never reachable through this crate, before or after the
-  bump. One path through `Xlsx::new` itself does run on every open:
+  opens only `.xlsx`, and neither `forskscope-compare` nor `sheets-diff` (a
+  search of its `src/`) calls `Xls::new`, `Xlsb::new`, `Ods::new` or
+  `open_workbook_auto`, so the record parsers the advisory names are not
+  called, before or after the bump. One path through `Xlsx::new` itself does run on every open:
   `check_for_password_protected`, which reads the input as an OLE container
   through `cfb` to look for an `EncryptedPackage` stream. As far as the
   advisory's own text and calamine's 0.39 diff show, this is not where its
