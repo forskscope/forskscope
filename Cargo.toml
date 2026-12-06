@@ -106,14 +106,6 @@ tempfile                    = "3"
 # unix-only and dev-only. Already resolved transitively (many crates depend on
 # it); this is its first direct, declared use.
 libc                        = "0.2"
-# F252: already resolved transitively (calamine -> zip) at 9.2.3; its first
-# direct, declared use is a dev-only test helper (forskscope-compare) that
-# patches one `.xlsx` fixture's worksheet XML in place, to reach a cell shape
-# `rust_xlsxwriter` cannot write through its own public API (an unrecognised
-# Excel error value), the same technique sheets-diff's own test suite uses
-# for the same reason. No new crate version, only a new edge to one already
-# there; no production code depends on it.
-zip                          = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]
 lto = true

@@ -35,8 +35,6 @@ similar                     = { workspace = true }
 
 [dev-dependencies]
 tempfile                    = { workspace = true }
-# F252: see the workspace Cargo.toml's own comment on this dependency.
-zip                          = { workspace = true }
 
 # F138's CFB-decline regression only exercises xlsx loading, so it needs the
 # spreadsheet feature — without this, cargo would try to compile it unguarded

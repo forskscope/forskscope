@@ -8,17 +8,51 @@ do. **Source commit:** see the relevant cut's `release-evidence/<tag>/README.md`
 / `artifacts.md` for which commit's `Cargo.lock` these dispositions apply
 to at release time; re-verify (not necessarily re-write) each disposition
 against the actual cut commit's dependency graph before Gate D.
-**Review date:** 2026-08-11 (dispositions below); layout amended 2026-08-13.
-**Reviewer:** implementer (M4-C1 handoff), pending owner/architect sign-off.
+**Review date:** 2026-08-11 (original dispositions below); layout amended
+2026-08-13; **re-verified 2026-12-06, handoff 139 round 2 (F252), against the
+tree at `c737efe3`** — see "Re-verification, 2026-12-06" below for what moved.
+**Reviewer:** implementer (M4-C1 handoff, 2026-08-11); dev team (2026-12-06
+re-verification), pending owner/architect sign-off.
 
-`cargo audit` currently exits 0 while reporting **14 warnings** — 12
-`unmaintained`, 2 `unsound` — plus 2 further advisories suppressed outright in
-`.cargo/audit.toml`. Per Gate C: *"`cargo audit` exit success is not
-sufficient by itself. Every unsoundness advisory must have a reachability
-statement, owner, review date, and upgrade trigger in the release evidence."*
-Per advisory N5: *"keep policy-pass distinct from a clean advisory set."* This
+`cargo audit` currently exits 0 while reporting **9 warnings** — 4
+`unmaintained`, 4 `unsound`, 1 `yanked` — plus 2 further advisories suppressed
+outright in `.cargo/audit.toml`. (At the 2026-08-11 review this was 14 — 12
+`unmaintained`, 2 `unsound`; see the re-verification below for exactly what
+changed and why.) Per Gate C: *"`cargo audit` exit success is not sufficient
+by itself. Every unsoundness advisory must have a reachability statement,
+owner, review date, and upgrade trigger in the release evidence."* Per
+advisory N5: *"keep policy-pass distinct from a clean advisory set."* This
 document is that distinction, made explicit. A green `cargo audit` here means
 *reviewed and accepted*, not *clean*.
+
+## Re-verification, 2026-12-06 (handoff 139 round 2, F252)
+
+This document's own header requires re-verifying every disposition against
+the cut commit's dependency graph before Gate D — done here against
+`cargo audit` on the tree at `c737efe3` (571 crate dependencies scanned).
+**What moved since 2026-08-11:**
+
+- **Gone — withdrawn upstream, not fixed by a version bump:** all nine
+  gtk-rs 0.18 GTK3-binding advisories in §2's table (`atk`, `atk-sys`, `gdk`,
+  `gdk-sys`, `gdkwayland-sys`, `gdkx11-sys`, `gtk`, `gtk-sys`,
+  `gtk3-macros`). Each advisory's own file now carries `withdrawn =
+  "2026-08-14"` — gtk-rs's "Development was picked up again" update (its
+  own advisory text, "Update" section) un-archived the repository, so
+  RustSec withdrew the "no longer maintained" notice for the whole family
+  at once, the same day across all nine. The crates themselves are
+  unchanged, still exactly `0.18.2` in `Cargo.lock` — nothing here was
+  upgraded or removed. Kept below, marked gone, not deleted.
+- **New — four warnings this document never carried a disposition for:**
+  `chrono` (`RUSTSEC-2026-0543`, unmaintained — §2), `tokio`
+  (`RUSTSEC-2026-0386`, unsound — §1), `rustix` (`RUSTSEC-2026-0486`,
+  unsound — §1), and `pin-project-lite` 0.2.17 (yanked, no RUSTSEC id — new
+  §2a). Each gets a full disposition below, in this page's existing format.
+- **Unchanged, re-confirmed:** `glib` 0.18.5 / `RUSTSEC-2024-0429` and `rand`
+  0.7.3 / `RUSTSEC-2026-0097` (§1); `fxhash`, `paste`, `proc-macro-error`
+  (§2); the two suppressed `quick-xml` 0.39.4 advisories (§3) — same
+  versions, same paths, same reachability as 2026-08-11.
+- **`.cargo/audit.toml` is unchanged** by this re-verification, per the
+  handoff's own non-change-scope.
 
 ---
 
@@ -171,6 +205,118 @@ itself.
 
 ---
 
+### RUSTSEC-2026-0386 — `tokio` 1.52.3
+
+**Title:** `AsyncFd::new` and related constructors violate I/O safety.
+
+**What the advisory says:** `tokio::io::unix::AsyncFd`'s safe constructors
+(`new`, `with_interest`, `try_new`, `try_with_interest`) accept any
+`T: AsRawFd` without requiring proof the file descriptor is owned and valid.
+Closing/replacing the underlying fd while the `AsyncFd` is alive, combined
+with fd-number reuse by the OS, can free an internal allocation still
+registered with `epoll`/`kqueue`, a use-after-free when a readiness event
+later fires. Fixed (constructors deprecated in favor of `unsafe` `register`/
+`register_with_interest`) in 1.51.6, 1.53.3, and 1.54.0.
+
+**Dependency path.** `tokio` is a direct, workspace-declared dependency
+(`forskscope-ui/Cargo.toml`, workspace `Cargo.toml`) with only the `rt`,
+`rt-multi-thread`, `sync`, and `time` features enabled — confirmed by `grep
+-n "tokio\s*=" Cargo.toml crates/*/Cargo.toml` finding no other crate adding
+further features. `dioxus-asset-resolver`/`dioxus-desktop` also depend on
+`tokio` (pulling in its empty `default` feature set, which enables nothing —
+`tokio`'s own `Cargo.toml` has `default = []`), and `dioxus-desktop`'s
+`tokio_runtime` feature additionally turns on `io-util`.
+
+**Reachability — not reachable, by a compiler feature gate, not a text
+search.** `tokio::io::unix::AsyncFd` lives behind `cfg_net_unix!`
+(`tokio-1.52.3/src/io/mod.rs:255`), which expands only when the `net`
+feature is enabled. `cargo tree -p tokio -e features -i tokio` shows the
+full resolved feature set across every dependent in this graph — `rt`,
+`rt-multi-thread`, `sync`, `time`, `bytes`, `io-util`, and tokio's own empty
+`default` — with no `net` anywhere in it. `AsyncFd`'s module is therefore
+never compiled into any binary ForskScope ships, the same class of guarantee
+as `glib::VariantStrIter::new`'s `pub(crate)` above: not "nothing calls it",
+but "the code implementing it isn't even present." Confirmed independently:
+`grep -rn "AsyncFd" crates/` and the same search over
+`dioxus-asset-resolver`'s and `dioxus-desktop`'s cached source both find no
+matches either.
+
+**Owner:** nabbisen.
+
+**Review date:** 2026-12-06.
+
+**Upgrade trigger:** any future feature addition to tokio's workspace
+declaration, or to any dependent's own `tokio` features, that turns on
+`net`. Revisit immediately if that happens — it would change this
+disposition's premise regardless of whether `AsyncFd` is then actually
+called.
+
+**Release decision:** Accept. Not reachable: the unsound module is not
+compiled in under this project's resolved feature set.
+
+---
+
+### RUSTSEC-2026-0486 — `rustix` 1.1.4
+
+**Title:** xattr functions mark unwritten bytes as initialized when given a
+zero-length buffer.
+
+**What the advisory says:** `rustix::fs::{getxattr, lgetxattr, fgetxattr,
+listxattr, llistxattr, flistxattr}` write into a `Buffer` and mark as many
+bytes initialized as the syscall reported — but a zero-length buffer makes
+the OS treat the call as a size query (it writes nothing, only returns a
+size), and rustix still marked that many bytes initialized. A `Vec` whose
+length equals its capacity, passed through `spare_capacity`, produces such a
+zero-length buffer, and the vector's length is then set past memory that was
+never written — undefined behavior reachable from safe code. (An empty
+`&mut [MaybeUninit<u8>]` panics instead of triggering the bug.) Fixed in
+1.1.6; affects `>= 1.0.0, < 1.1.6` — the resolved 1.1.4 is inside that range.
+
+**Dependency path.** Both a direct dependency (`rustix = { version = "1",
+default-features = false, features = ["fs"] }`, workspace `Cargo.toml`) and
+transitive via `gethostname` → `x11rb` → `global-hotkey` →
+`dioxus-desktop`; `memfd` → `subsecond`/`dioxus-core` → `dioxus`; `tempfile`;
+`wayland-backend`/`wayland-client` → `rfd`/`wayland-protocols`; and `x11rb`
+directly (`cargo tree -i rustix --target all`).
+
+**Reachability — not reachable, verified at the one real call site plus a
+source search of every other path.** `grep -rn "getxattr\|rustix::fs"
+crates/` finds exactly one call: `forskscope-desktop/src/platform.rs:252`,
+`document_portal_host_path` (RFC-095 §4.4, reading the Flatpak document
+portal's `user.document-portal.host-path` attribute):
+
+```rust
+let mut buf = [0u8; 4096];
+let len = rustix::fs::getxattr(path, DOCUMENT_PORTAL_HOST_PATH_ATTR, &mut buf[..]).ok()?;
+```
+
+`buf` is a fixed `[0u8; 4096]` array; `&mut buf[..]` is always a 4096-byte
+slice, never zero-length — the advisory's defect requires a zero-length
+buffer specifically, which this call can never pass. The other five named
+functions (`lgetxattr`, `fgetxattr`, `listxattr`, `llistxattr`,
+`flistxattr`) are not called anywhere in ForskScope's own code at all. For
+the transitive paths: `grep -rl "getxattr\|listxattr"` over the cached
+source of every crate on those paths (`gethostname`, `memfd`, `tempfile`,
+`wayland-backend`, `x11rb`, `native-tls`, `tungstenite`) finds no match in
+any of them — none of these crates use rustix's xattr API at all.
+
+**Owner:** nabbisen.
+
+**Review date:** 2026-12-06.
+
+**Upgrade trigger:** `rustix` publishes `>= 1.1.6` and some dependent in this
+graph picks it up (routine churn, not advisory-driven, since none of the
+affected functions are reachable here). Revisit immediately if
+`forskscope-desktop/src/platform.rs`'s `document_portal_host_path` is ever
+changed to use a caller-sized or zero-length buffer, which would change this
+disposition's premise.
+
+**Release decision:** Accept. Not reachable: the one real call site never
+passes a zero-length buffer, and no other path in the graph calls any of the
+six affected functions.
+
+---
+
 ## 2. Unmaintained advisories — policy statement
 
 **Policy.** An `unmaintained` RustSec advisory means the crate's authors have
@@ -191,30 +337,105 @@ exists today. For this project's risk posture:
   other source) attaches an actual vulnerability advisory to it, or the
   parent crate that pulls it in stops updating in turn.
 
-**The twelve, by dependent family:**
+**Currently live, by dependent family:**
 
 | Crate | Version | Advisory | Pulled in via |
 |---|---|---|---|
-| `atk` | 0.18.2 | RUSTSEC-2024-0413 | gtk-rs 0.18 (GTK3 bindings), via `dioxus-desktop`'s Linux backend |
-| `atk-sys` | 0.18.2 | RUSTSEC-2024-0416 | same |
-| `gdk` | 0.18.2 | RUSTSEC-2024-0412 | same |
-| `gdk-sys` | 0.18.2 | RUSTSEC-2024-0418 | same |
-| `gdkwayland-sys` | 0.18.2 | RUSTSEC-2024-0411 | same |
-| `gdkx11-sys` | 0.18.2 | RUSTSEC-2024-0414 | same |
-| `gtk` | 0.18.2 | RUSTSEC-2024-0415 | same |
-| `gtk-sys` | 0.18.2 | RUSTSEC-2024-0420 | same |
-| `gtk3-macros` | 0.18.2 | RUSTSEC-2024-0419 | same |
 | `fxhash` | 0.2.1 | RUSTSEC-2025-0057 | transitive, hashing utility |
 | `paste` | 1.0.15 | RUSTSEC-2024-0436 | transitive, proc-macro token-pasting helper |
 | `proc-macro-error` | 1.0.4 | RUSTSEC-2024-0370 | transitive, proc-macro error-reporting helper |
+| `chrono` | 0.4.45 | RUSTSEC-2026-0543 | **direct** — see below, does not cleanly fit this policy's own criteria |
 
-Nine of the twelve are the gtk-rs 0.18 GTK3-binding family (the same
-`unsound`-advisory `glib` 0.18.5 belongs to, above) — the entire family moves
-together whenever `dioxus-desktop`'s Linux stack bumps its GTK3 bindings, so
-they share one upgrade trigger rather than needing nine separate ones.
 `fxhash`, `paste`, and `proc-macro-error` are unrelated small utility crates
 pulled in transitively; each is a leaf dependency of some other actively
 maintained crate in the graph, not a direct ForskScope dependency.
+
+**`chrono` is a flagged exception to this policy, not a routine entry.** The
+policy's condition (b) above — "reached through a version-pinned,
+actively-maintained parent crate that controls when and whether to move off
+it" — does not hold for `chrono`: it is declared directly by
+`forskscope`/`forskscope-commands`/`forskscope-compare` themselves (`cargo
+tree -i chrono --target all`), so ForskScope's own code, not some upstream
+maintainer, is what decides whether and when to move off it. `RUSTSEC-2026-0543`
+states the crate is unmaintained outright ("all versions are affected") and
+names two alternatives, `jiff` and `time`. This is accepted for this
+release only because it carries no separately-reported vulnerability of its
+own (condition (a) still holds) — but unlike the three transitive entries
+above, there is no upstream parent crate that will ever independently move
+ForskScope off it. **Flagged for the owner/architect:** a migration to
+`jiff` or `time` is a ForskScope-side decision to make, not something a
+future dependency bump will resolve on its own.
+
+**Gone — withdrawn upstream, not fixed by a version bump, 2026-12-06:**
+
+| Crate | Version | Advisory | Status |
+|---|---|---|---|
+| `atk` | 0.18.2 | RUSTSEC-2024-0413 | withdrawn 2026-08-14 |
+| `atk-sys` | 0.18.2 | RUSTSEC-2024-0416 | withdrawn 2026-08-14 |
+| `gdk` | 0.18.2 | RUSTSEC-2024-0412 | withdrawn 2026-08-14 |
+| `gdk-sys` | 0.18.2 | RUSTSEC-2024-0418 | withdrawn 2026-08-14 |
+| `gdkwayland-sys` | 0.18.2 | RUSTSEC-2024-0411 | withdrawn 2026-08-14 |
+| `gdkx11-sys` | 0.18.2 | RUSTSEC-2024-0414 | withdrawn 2026-08-14 |
+| `gtk` | 0.18.2 | RUSTSEC-2024-0415 | withdrawn 2026-08-14 |
+| `gtk-sys` | 0.18.2 | RUSTSEC-2024-0420 | withdrawn 2026-08-14 |
+| `gtk3-macros` | 0.18.2 | RUSTSEC-2024-0419 | withdrawn 2026-08-14 |
+
+This was the gtk-rs 0.18 GTK3-binding family (the same family the
+`unsound`-advisory `glib` 0.18.5 belongs to, above) — all nine advisories
+carry `withdrawn = "2026-08-14"` in the RustSec advisory-db, matching the
+"Update" note on each: gtk-rs's repository was un-archived and development
+resumed, so RustSec withdrew the "no longer maintained" notice for the whole
+family the same day. **The crates themselves did not change** — still
+`0.18.2` in `Cargo.lock`, same as the 2026-08-11 review; nothing here was
+upgraded, downgraded, or removed. No longer live in `cargo audit`'s output,
+so no longer a §2 policy entry, but kept here rather than deleted, per this
+document's own re-verification standard.
+
+---
+
+## 2a. Yanked crate — policy statement
+
+**Policy.** A `yanked` warning means the crate's own version was pulled from
+crates.io by its publisher — a packaging signal, not a vulnerability report;
+`cargo audit` reports it with no RUSTSEC id and no advisory text, since none
+exists for it. It is accepted when the yanked version still builds and
+functions as published (yanking does not remove it from already-downloaded
+registry caches or already-published `Cargo.lock` files, only from future
+dependency resolution), and nothing else known indicates a defect behind the
+yank.
+
+### `pin-project-lite` 0.2.17 — yanked, no RUSTSEC id
+
+**Dependency path.** Direct dependency of `futures-util`, in turn a direct
+dependency of `dioxus-core` (native, not WebAssembly-gated — compiled on
+every platform ForskScope ships) and of `futures-executor` (via `glib`'s own
+GLib main-loop integration). Also reachable via `js-sys` → `getrandom`/`zip`
+→ `calamine`/`chrono`'s WebAssembly-only support, which is inert on every
+target this project actually builds (`deny.toml`'s `[graph] targets` lists
+only `x86_64-unknown-linux-gnu`, the two Windows triples, and
+`aarch64-apple-darwin` — no `wasm32-*` target) — but the `dioxus-core`/
+`futures-executor` path above means `pin-project-lite` is a real, compiled
+dependency on every platform regardless, not merely a wasm-only artifact of
+how `cargo` resolves one lockfile for every target.
+
+**Reachability:** not applicable in the usual sense — this isn't an advisory
+naming an unsound function to search for; it's a yank with no stated reason
+visible in the local advisory-db or registry index cache. `pin-project-lite`
+0.2.19 exists on crates.io and is not yanked.
+
+**Owner:** nabbisen.
+
+**Review date:** 2026-12-06.
+
+**Upgrade trigger:** none required before this is a problem — `cargo update
+-p pin-project-lite` to 0.2.19 would clear this warning outright and is a
+lockfile-only change (no manifest edit, since no crate in this graph pins
+`pin-project-lite` itself). Left to the owner/architect to do whenever
+convenient; out of this slice's scope (handoff 139 round 2 names only the
+dependency moves already described, and this isn't one of them).
+
+**Release decision:** Accept. No stated defect behind the yank; trivially
+clearable later at the owner/architect's discretion.
 
 ---
 
@@ -298,9 +519,17 @@ by `cargo xtask audit-deps`.
 |---|---|---|---|---|
 | RUSTSEC-2024-0429 | glib 0.18.5 | unsound | No — no call site to the only constructor anywhere in the resolved dependency source | Accept |
 | RUSTSEC-2026-0097 | rand 0.7.3 | unsound | No — build-dependency only, never linked into the shipped binary; unsound preconditions also unmet at build time | Accept |
-| RUSTSEC-2024-0411…0420, 0413, 0436, 0370, 2025-0057 (×12) | see §2 table | unmaintained | N/A (informational; policy-governed, not a specific defect) | Accept under §2 policy |
+| RUSTSEC-2026-0386 | tokio 1.52.3 | unsound | No — `AsyncFd`'s module isn't compiled in; `net` feature never enabled anywhere in this graph | Accept |
+| RUSTSEC-2026-0486 | rustix 1.1.4 | unsound | No — the one real call site always passes a 4096-byte buffer, never zero-length; no other path in the graph calls any affected function | Accept |
+| RUSTSEC-2025-0057, 2024-0436, 2024-0370 (×3) | fxhash, paste, proc-macro-error | unmaintained | N/A (informational; policy-governed, not a specific defect) | Accept under §2 policy |
+| RUSTSEC-2026-0543 | chrono 0.4.45 | unmaintained | N/A (informational) — but a direct dependency, flagged as not cleanly fitting §2's own policy criteria | Accept, flagged for the owner/architect |
+| RUSTSEC-2024-0411, -0412, -0413, -0414, -0415, -0416, -0418, -0419, -0420 (×9) | atk, atk-sys, gdk, gdk-sys, gdkwayland-sys, gdkx11-sys, gtk, gtk-sys, gtk3-macros | unmaintained | N/A | **Gone** — each advisory withdrawn upstream 2026-08-14; no longer in `cargo audit`'s output |
+| (no RUSTSEC id) | pin-project-lite 0.2.17 | yanked | N/A — packaging signal, not a vulnerability | Accept under §2a policy |
 | RUSTSEC-2026-0194 | quick-xml 0.39.4 | DoS (informational, suppressed) | No — build-time-only, non-adversarial input | Accept, suppressed |
 | RUSTSEC-2026-0195 | quick-xml 0.39.4 | DoS (informational, suppressed) | No — same | Accept, suppressed |
 
-No dependency was added, removed, or version-changed to produce this
-document, per this slice's constraints.
+`cargo audit` on the tree at `c737efe3` reports 9 live warnings (4
+unmaintained, 4 unsound, 1 yanked) plus the 2 suppressed `quick-xml`
+advisories — matching the count in this document's header. No dependency
+was added, removed, or version-changed to produce this document, per this
+slice's constraints; `.cargo/audit.toml` is unchanged.
