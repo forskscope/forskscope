@@ -13,7 +13,7 @@ use super::{lf, lv, tf, tv};
 use crate::i18n::t;
 use crate::state::settings::{host_os, system_theme_offered};
 use crate::state::{Contrast, Lang, Modal, Store};
-use crate::ui::component::select_field::{SelectField, SelectOption};
+use crate::ui::component::select_field::{SelectField, SelectFieldName, SelectOption};
 
 /// Review 247 §2.1: every `SelectField` option list this dialog builds,
 /// as its own named, pure function - rather than an inline `vec![]` only
@@ -266,8 +266,9 @@ pub fn SettingsModal() -> Element {
                 // already applies its own text scale automatically, so this
                 // is a plain, relative scale on top of whatever that is.
                 div { class: "field",
-                    span { {t(lang, "text-size")} }
+                    label { r#for: "settings-text-size", {t(lang, "text-size")} }
                     SelectField {
+                        name: SelectFieldName::LabelledBy("settings-text-size".to_string()),
                         value: cur.text_size.to_string(),
                         aria_describedby: "text-size-help",
                         options: forskscope_desktop::settings::display::TEXT_SIZE_STEPS
@@ -289,8 +290,9 @@ pub fn SettingsModal() -> Element {
                     {t(lang, "enlarges-everything-in-forskscope-on-top-of-your-system-s")}
                 }
                 div { class: "field",
-                    span { {t(lang, "theme")} }
+                    label { r#for: "settings-theme", {t(lang, "theme")} }
                     SelectField {
+                        name: SelectFieldName::LabelledBy("settings-theme".to_string()),
                         value: tv(cur.theme).to_string(),
                         options: {
                             let offered = system_theme_offered(
@@ -320,8 +322,9 @@ pub fn SettingsModal() -> Element {
                 // placement RFC-088 gave Colour vision ("a user who needs
                 // it must find it without knowing it exists").
                 div { class: "field",
-                    span { {t(lang, "contrast")} }
+                    label { r#for: "settings-contrast", {t(lang, "contrast")} }
                     SelectField {
+                        name: SelectFieldName::LabelledBy("settings-contrast".to_string()),
                         value: cur.contrast.as_str().to_string(),
                         options: contrast_choices().into_iter()
                             .map(|c| SelectOption::new(c.value, t(lang, c.label)))
@@ -334,8 +337,9 @@ pub fn SettingsModal() -> Element {
                     }
                 }
                 div { class: "field",
-                    span { {t(lang, "colour-vision")} }
+                    label { r#for: "settings-colour-vision", {t(lang, "colour-vision")} }
                     SelectField {
+                        name: SelectFieldName::LabelledBy("settings-colour-vision".to_string()),
                         value: cur.colour_vision.as_str().to_string(),
                         options: colour_vision_options(lang),
                         onchange: move |v: String| {
@@ -346,8 +350,9 @@ pub fn SettingsModal() -> Element {
                     }
                 }
                 div { class: "field",
-                    span { {t(lang, "language")} }
+                    label { r#for: "settings-language", {t(lang, "language")} }
                     SelectField {
+                        name: SelectFieldName::LabelledBy("settings-language".to_string()),
                         value: lv(cur.language).to_string(),
                         options: language_options(),
                         onchange: move |v: String| {
@@ -370,7 +375,7 @@ pub fn SettingsModal() -> Element {
                     }
                 }
                 div { class: "field",
-                    span { {t(lang, "diff-font-family")} }
+                    label { r#for: "settings-diff-font-family", {t(lang, "diff-font-family")} }
                     {
                         let ff_value = match cur.diff_font_family {
                             crate::state::DiffFontFamily::Monospace  => "monospace",
@@ -381,6 +386,7 @@ pub fn SettingsModal() -> Element {
                         };
                         rsx! {
                             SelectField {
+                                name: SelectFieldName::LabelledBy("settings-diff-font-family".to_string()),
                                 value: ff_value.to_string(),
                                 options: diff_font_family_options(lang),
                                 onchange: move |v: String| {
@@ -436,11 +442,12 @@ pub fn SettingsModal() -> Element {
                         {t(lang, "when-off-binary-files-cannot-be-compared-and-are-shown-as")}
                     }
                     div { class: "field",
-                        span { {t(lang, "explorer-layout")} }
+                        label { r#for: "settings-explorer-layout", {t(lang, "explorer-layout")} }
                         {
                             let layout_value = if cur.explorer_compact { "compact" } else { "aligned" };
                             rsx! {
                                 SelectField {
+                                    name: SelectFieldName::LabelledBy("settings-explorer-layout".to_string()),
                                     value: layout_value.to_string(),
                                     options: explorer_layout_options(lang),
                                     onchange: move |v: String| {
@@ -478,11 +485,12 @@ pub fn SettingsModal() -> Element {
                         {t(lang, "when-on-the-explorer-reopens-the-last-directory-shown-in")}
                     }
                     div { class: "field",
-                        span { {t(lang, "context-lines")} }
+                        label { r#for: "settings-context-lines", {t(lang, "context-lines")} }
                         {
                             let context_lines = cur.context_lines;
                             rsx! {
                                 SelectField {
+                                    name: SelectFieldName::LabelledBy("settings-context-lines".to_string()),
                                     value: context_lines.to_string(),
                                     options: context_lines_options(lang),
                                     onchange: move |v: String| {

@@ -16,7 +16,7 @@ use forskscope_report::report::{
 
 use crate::i18n::{TranslatableMessage, t};
 use crate::state::{Modal, Store, settings::ColourVision};
-use crate::ui::component::select_field::SelectField;
+use crate::ui::component::select_field::{SelectField, SelectFieldName};
 use crate::ui::view::diff_actions::{
     ReportExportFormat, export_format_options, export_path_mode_options,
 };
@@ -79,6 +79,7 @@ pub fn ExportDirReportModal(
                     DirExportPhase::ChoosingOptions => rsx! {
                         SelectField {
                             title: t(lang, "format"),
+                            name: SelectFieldName::AriaLabel(t(lang, "format")),
                             value: format_value(*format.read()).to_string(),
                             options: export_format_options(lang),
                             onchange: move |v: String| {
@@ -94,6 +95,7 @@ pub fn ExportDirReportModal(
                             div { class: "field",
                                 SelectField {
                                     title: t(lang, "paths"),
+                                    name: SelectFieldName::AriaLabel(t(lang, "paths")),
                                     value: path_mode_value(*path_mode.read()).to_string(),
                                     options: export_path_mode_options(lang),
                                     onchange: move |v: String| path_mode.set(path_mode_from_value(&v)),

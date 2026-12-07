@@ -8,7 +8,7 @@ use forskscope_report::report::ReportPathMode;
 
 use crate::i18n::t;
 use crate::state::{Modal, Store};
-use crate::ui::component::select_field::SelectField;
+use crate::ui::component::select_field::{SelectField, SelectFieldName};
 use crate::ui::view::diff_actions::{
     ReportExportFormat, export_file_report, export_format_options, export_path_mode_options,
 };
@@ -51,6 +51,7 @@ pub fn ExportReportModal(index: usize) -> Element {
 
                 SelectField {
                     title: t(lang, "format"),
+                    name: SelectFieldName::AriaLabel(t(lang, "format")),
                     value: format_value(*format.read()).to_string(),
                     options: export_format_options(lang),
                     onchange: move |v: String| {
@@ -67,6 +68,7 @@ pub fn ExportReportModal(index: usize) -> Element {
                     div { class: "field",
                         SelectField {
                             title: t(lang, "paths"),
+                            name: SelectFieldName::AriaLabel(t(lang, "paths")),
                             value: path_mode_value(*path_mode.read()).to_string(),
                             options: export_path_mode_options(lang),
                             onchange: move |v: String| path_mode.set(path_mode_from_value(&v)),

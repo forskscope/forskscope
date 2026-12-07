@@ -69,16 +69,37 @@ fn truncated_label(label: &str) -> String {
 /// `selected` directly rather than relying on the select's own `value`
 /// property (see this module's doc comment for why that alone is not
 /// enough).
+/// F261 (RFC-009 §8, handoff 147): a `SelectField` with neither a visible
+/// label nor an `aria-label` reads to a screen reader as a bare "combo
+/// box" - nine of them did. `name` is required (not `#[props(default)]`),
+/// so a call site that names neither one does not build: the missing-name
+/// mistake moves from "report a finding" to "the compiler already
+/// refused it," the same way this module's own doc comment describes for
+/// a raw `select {` element.
+#[derive(Clone, PartialEq)]
+pub enum SelectFieldName {
+    /// Paired with a visible `label { r#for: "<id>" }` placed elsewhere in
+    /// the tree - this becomes the `<select>`'s own `id`, nothing more;
+    /// the label itself is what a screen reader reads.
+    LabelledBy(String),
+    /// No visible label exists (or should); this becomes the `<select>`'s
+    /// `aria-label` directly.
+    AriaLabel(String),
+}
+
 #[component]
 pub fn SelectField(
     value: String,
     options: Vec<SelectOption>,
     onchange: EventHandler<String>,
+    name: SelectFieldName,
     #[props(default)] title: Option<String>,
-    #[props(default)] id: Option<String>,
-    #[props(default)] aria_label: Option<String>,
     #[props(default)] aria_describedby: Option<String>,
 ) -> Element {
+    let (id, aria_label) = match name {
+        SelectFieldName::LabelledBy(id) => (Some(id), None),
+        SelectFieldName::AriaLabel(label) => (None, Some(label)),
+    };
     rsx! {
         select {
             title,

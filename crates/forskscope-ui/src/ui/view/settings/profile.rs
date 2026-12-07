@@ -8,7 +8,7 @@ use forskscope_compare::diff::InlineMode;
 
 use crate::i18n::t;
 use crate::state::{Lang, Store};
-use crate::ui::component::select_field::{SelectField, SelectOption};
+use crate::ui::component::select_field::{SelectField, SelectFieldName, SelectOption};
 use crate::ui::view::diff_actions::diff_algorithm_options;
 
 /// Review 247 §2.1: the re-diff-timing picker's own options, its own
@@ -82,6 +82,7 @@ pub fn AddProfileInline(on_done: EventHandler<()>) -> Element {
                 };
                 rsx! {
                     SelectField {
+                        name: SelectFieldName::AriaLabel(t(lang, "diff-algorithm")),
                         value: algo_value.to_string(),
                         options: diff_algorithm_options(),
                         onchange: move |v: String| {
@@ -111,7 +112,7 @@ pub fn AddProfileInline(on_done: EventHandler<()>) -> Element {
                         };
                         rsx! {
                             SelectField {
-                                id: "profile-inline-mode".to_string(),
+                                name: SelectFieldName::LabelledBy("profile-inline-mode".to_string()),
                                 value: inline_value.to_string(),
                                 options: inline_mode_options(lang),
                                 onchange: move |v: String| {

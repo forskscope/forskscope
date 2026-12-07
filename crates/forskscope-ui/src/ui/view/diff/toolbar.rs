@@ -8,7 +8,7 @@ use crate::i18n::{t, tf};
 use crate::state::{
     Lang, Modal, Store, change_diff_options, change_encoding, reload_tab, swap_sides,
 };
-use crate::ui::component::select_field::{SelectField, SelectOption};
+use crate::ui::component::select_field::{SelectField, SelectFieldName, SelectOption};
 use crate::ui::view::diff_actions::{algo_val, diff_algorithm_options, export_patch, save_tab};
 use crate::ui::view::search::SearchCtx;
 
@@ -230,6 +230,7 @@ pub fn Toolbar(index: usize, snap: TabSnapshot, lang: Lang) -> Element {
                 }
                 SelectField {
                     title: t(lang, "diff-algorithm"),
+                    name: SelectFieldName::AriaLabel(t(lang, "diff-algorithm")),
                     value: algo_val(snap.algorithm).to_string(),
                     options: diff_algorithm_options(),
                     onchange: move |v: String| {
@@ -278,7 +279,7 @@ pub fn Toolbar(index: usize, snap: TabSnapshot, lang: Lang) -> Element {
                         rsx! {
                             SelectField {
                                 title: t(lang, "encoding-re-decode-if-this-looks-wrong"),
-                                aria_label: t(lang, "right-side-text-encoding"),
+                                name: SelectFieldName::AriaLabel(t(lang, "right-side-text-encoding")),
                                 value: snap.right_encoding_label.clone(),
                                 options,
                                 onchange: move |v: String| change_encoding(&mut store, index, v),
