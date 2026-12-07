@@ -58,42 +58,52 @@ pushed.
    before it could. `collect_texts()` now guards that call the same way it
    already guarded each per-node `window_text()` read.
 
-## Reported, not fixed — the frozen plan's own words, not a harness bug
+## Corrected, then fixed — a harness rewrite, not a plan contradiction
 
-**P10, all three platforms.** `matrix-plan.md`'s own P10 description says
-"this case verifies... that binary/XLSX content is not parsed." But
-`matrix-plan.md`'s own §"Listed briefly, by page" elsewhere (and
-`claims-inventory.md`) says XLSX structural comparison is real, restored
-(RFC-085, already shipped — confirmed in `ROADMAP.md`), and covered by
-`forskscope-compare`'s own unit tests. The two frozen documents disagree
-with each other about current behavior. P10's normal-mode check (waiting
-for the old "Spreadsheet comparison is temporarily disabled for security."
-message) fails identically and for the same reason on Linux, Windows and
-macOS — the message no longer appears, because the product no longer
-disables the comparison. **This is a case that is impossible to satisfy as
-written, not a harness bug** — the harness is doing exactly what
-`matrix-plan.md` says, correctly, against behavior `matrix-plan.md` itself
-says elsewhere no longer exists. Left unchanged, per "a needed change
-comes to me as a proposal": this needs the architect/owner to correct
-which claim P10 actually tests, not a quiet harness rewrite. (P10's
-`--break` mode is a different, unaffected assertion and passed cleanly on
-all three platforms — only the normal-mode claim is stale.)
+**P10, all three platforms.** The round-1 record above (superseded by this
+section) read this as `matrix-plan.md` disagreeing with itself about
+current behavior. Review 300 corrected the diagnosis: `matrix-plan.md`'s
+P10 *paragraph* was simply stale prose, left over from before RFC-085
+restored real `.xlsx` comparison — not a genuine conflict with RFC-078's
+own P10 *definition*, which was already current. The architect fixed the
+paragraph directly (`b2524b01`): "no row, case or executor changes," so the
+freeze held throughout. That correction is what the harness rewrite below
+answers, not a proposal this needed from the architect/owner first.
 
-## Flagged, not confirmed, not fixed
+P10 is now rewritten on all three platforms against `matrix-plan.md`'s
+three current bullets: a binary pair (`.bin`, not `.xlsx` — classification
+is extension-based, so a garbage-content `.xlsx` file never reaches
+`FileKind::Binary` at all) with binary comparison off (the fail-closed
+guidance message) and on (read-only hex preview, seeded into
+`settings.json` rather than driven through Settings' own Advanced checkbox
+— the same native-widget limitation P12's own docstring documents), and a
+real `.xlsx` pair (`forskscope-compare`'s own `basic/` fixture, `old.xlsx`
+A1 "hello" → `new.xlsx` A1 "world") for the structural compare itself.
+Confirmed working, both normal and `--break`, in a local AT-SPI session on
+Linux; the Windows and macOS versions are written the same way but
+untested on this machine (no pywinauto/AppleScript here) — pending a CI
+dispatch once pushed.
 
-- **Linux `p06`** (both modes): "clicking the Explorer tab did not return
-  to the Explorer view." `navigate_pane_to`'s `root.get_child_at_index(2)`
-  is a plausible casualty of RFC-104's tab-bar layout change (`3a2c52a3`),
-  but the actual current AT-SPI child order was not verified empirically
-  against a live run — this is a suspicion, not a confirmed root cause,
-  and was not fixed on that basis.
-- **Linux `p07`** (both modes, once past the fixture-path fix): the
-  pre-existing, already-documented `explorer_ready` race
-  (`linux_harness.py`, citing CI run `31936719013`) — the Explorer-ready
-  placeholder appears before the "Edit path" buttons are reliably
-  queryable. Recurred this rehearsal. Not new, not caused by anything in
-  this slice; the existing partial mitigation is insufficient, not
-  rewritten here.
+## Confirmed, then fixed (round 2)
+
+- **Linux `p06`**: the suspicion above — `navigate_pane_to`'s
+  `root.get_child_at_index(2)` broken by RFC-104's tab-bar layout change —
+  is confirmed live now, not just plausible: a dedicated local AT-SPI
+  session (`.git-exclude/gui/drivers/b2r2-p06-explorer-tab-probe.sh`)
+  showed `do_action(0)` on the role `"page tab"`/name `"Explorer"` element
+  does switch the view correctly. Rewritten to find the tab by role+name
+  instead of position; the now-dead `real_click_at`/`find_app_root` (built
+  for the old role-less div) are removed.
+- **Linux `p07`**: not the race it looked like. The "Edit path" (`✎`)
+  button `navigate_pane_to` polled for doesn't exist any more at all — F185
+  moved Home folder/Open folder/Edit path into the pane's "More" menu,
+  which only renders its `role="menuitem"` children once opened. Rewritten
+  to open each pane's own "More" menu (scoped by its "Left pane"/"Right
+  pane" group label) and choose "Edit path" from there. Confirmed live up
+  through that point; the final type-path-and-Enter step could not be
+  confirmed on this machine (`xdotool mousemove --sync` hangs under a
+  nested niri/XWayland session, unlike CI's plain Xvfb) — pending a CI
+  dispatch, not a fabricated local pass count.
 
 ## Unresolved — GitHub-side infrastructure only
 
