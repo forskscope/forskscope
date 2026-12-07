@@ -1,14 +1,21 @@
 name: M5 Evidence - macOS
 
-# M5-A: runs P01/P02/P09/P10 against the *published* 0.167.1 macOS artifact
-# (downloaded from the release, digest-verified - never built from source,
-# per RFC-078 §5: the evidence is about what users actually have) on
-# macos-latest, representing the macos-aarch64 CI row per matrix-plan.md.
+# M5-A: runs P01-P12 against a *published* macOS artifact, named by the
+# `tag` input (downloaded from the release, digest-verified against that
+# release's own SHA256SUMS - never built from source, per RFC-078 §5: the
+# evidence is about what users actually have) on macos-latest,
+# representing the macos-aarch64 CI row per matrix-plan.md.
+#
+# RFC-078 B4 stage B (handoff 146, matrix-plan.md §6): the tag was
+# hard-wired to 0.167.1 through stage A. Taking it as an input, instead,
+# is what lets this run against whatever v1 candidate (or rehearsal
+# release) stage B or C actually needs, without editing the workflow body
+# per run.
 #
 # This does NOT and cannot exercise F46 (Gatekeeper) - a CI checkout/download
 # via `gh release download` carries no quarantine attribute, so Gatekeeper
 # never engages here, matching matrix-plan.md §3's F46 note exactly. This
-# workflow is P01 (basic launch)/P02/P09/P10 functional evidence only.
+# workflow is functional evidence only; F46 is verified separately.
 #
 # `break_case: true` runs the selected case's built-in falsifiability
 # demonstration (packaging/evidence/macos_harness.py's `--break` flag) -
@@ -17,6 +24,10 @@ name: M5 Evidence - macOS
 on:
   workflow_dispatch:
     inputs:
+      tag:
+        description: "Released tag to run the evidence case against, e.g. 0.205.0"
+        required: true
+        type: string
       case:
         description: 'Which case to run'
         type: choice
@@ -46,18 +57,24 @@ jobs:
           sw_vers
           uname -a
 
-      - name: Download published 0.167.1 macOS artifact
+      - name: Set asset name
+        run: echo "ASSET=forskscope-v${{ inputs.tag }}-macos-aarch64.dmg" >> "$GITHUB_ENV"
+
+      - name: Download published artifact and its SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download 0.167.1 -R "${{ github.repository }}" \
-            -p "forskscope-v0.167.1-macos-aarch64.dmg"
+          gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" \
+            -p "$ASSET" -p "SHA256SUMS"
 
       # RFC-078 §5: verify after download, never trust the release page.
-      - name: Verify digest
-        run: |
-          echo "1e86f6640f4f43145076266011acbf8dab6ef2a9a3c3670b86aaabf5eaac4de6  forskscope-v0.167.1-macos-aarch64.dmg" \
-            | shasum -a 256 -c -
+      # Against the release's own SHA256SUMS, not a literal digest - a
+      # hard-coded hash is tag-specific by definition and would need
+      # editing on every run. The same `grep | shasum -a 256 -c` method
+      # installation.md's own "Verifying your download" section documents
+      # for a person to do by hand.
+      - name: Verify digest against SHA256SUMS
+        run: grep -- "$ASSET" SHA256SUMS | shasum -a 256 -c
 
       # F46 (matrix-plan.md §3): mounting here never applies a quarantine
       # attribute the way a real browser/curl-to-Finder download would, so
@@ -65,7 +82,7 @@ jobs:
       # worked around, just structurally out of reach under this model.
       - name: Mount the DMG and locate the .app bundle
         run: |
-          MOUNT_JSON=$(hdiutil attach forskscope-v0.167.1-macos-aarch64.dmg -nobrowse -plist)
+          MOUNT_JSON=$(hdiutil attach "$ASSET" -nobrowse -plist)
           MOUNT_POINT=$(echo "$MOUNT_JSON" | plutil -extract system-entities.0.mount-point raw - 2>/dev/null || true)
           if [ -z "$MOUNT_POINT" ]; then
             # Fall back to scanning /Volumes for the newly mounted volume
