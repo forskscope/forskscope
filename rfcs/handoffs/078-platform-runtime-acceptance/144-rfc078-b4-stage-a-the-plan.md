@@ -108,3 +108,27 @@ again only when the owner and I agree the plan (R4).
 `.git-exclude/review-request/233-b4-stage-a.md`.
 **Commit on local `main`; I check it and push it.** The plan's agreement is then the owner's
 and mine (R4).
+
+## Round 2 (2026-12-07, after reply 233 and review 297)
+
+**Kept:** the six rows, most of the case table, §3's known facts, and the stage B list.
+
+1. **The inventory is a standing document.** State its rule: a guide change that adds,
+   removes or changes a platform-dependent claim updates it in the same commit.
+2. **The Flatpak's claims are held, not missing** (`670fbdc7`).
+   - Inventory them from `670fbdc7^`, in their own section.
+   - P13 and P09 on `linux-flatpak` become Required.
+   - P14 follows the held text.
+3. **The MSIX is not a guide gap.** Users install from the Store.
+4. **Replace the "never announced, by design" row** with F256's accepted claim. Keep the
+   cancelled-batch and nothing-to-read checks.
+5. **A claim that names a desktop** (GNOME, KDE) names its host, or proposes a narrowing to
+   what was measured. Name the compositor of `linux-wayland`'s session.
+6. **Guide edits:**
+   - the non-x86_64 build-from-source sentence;
+   - mark the Visual C++ row "fixed (F260)" (`f77849a1`);
+   - mark the doubled-folder row "claim removed by F248".
+7. **Record the stage C narrowing** of `installation.md`'s "Tested on Windows 11" to R2's
+   wording.
+
+**Reply:** `.git-exclude/review-request/233b-b4-stage-a.md`.
