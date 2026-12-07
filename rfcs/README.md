@@ -188,7 +188,9 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-078 M5-A harness and launch cases handoff](./handoffs/078-platform-runtime-acceptance/m5a-harness-and-launch-cases-handoff.md)
 - [RFC-078 M5-B interaction cases handoff](./handoffs/078-platform-runtime-acceptance/m5b-interaction-cases-handoff.md)
 - [RFC-078 M5-C visual navigation and assembly handoff](./handoffs/078-platform-runtime-acceptance/m5c-visual-navigation-and-assembly-handoff.md)
+- [RFC-078 restart, B4 stage A: the plan (handoff 144)](./handoffs/078-platform-runtime-acceptance/144-rfc078-b4-stage-a-the-plan.md)
 - [RFC-079 store submission automation (handoff 030)](./handoffs/079-microsoft-store-submission-automation/030-rfc079-store-submission-automation.md)
+- [RFC-079 amended: build the MSIX on every release, submit by hand (handoff 140)](./handoffs/079-microsoft-store-submission-automation/140-rfc079-build-the-msix-on-every-release.md)
 - [RFC-080 tier 1 (handoff 039)](./handoffs/080-explorer-tiered-directory-comparison/039-rfc080-tier1.md)
 - [RFC-080 file row size cap (handoff 056)](./handoffs/080-explorer-tiered-directory-comparison/056-file-row-size-cap.md)
 - [RFC-080 tier 2 (handoff 060)](./handoffs/080-explorer-tiered-directory-comparison/060-rfc080-tier2.md)
@@ -230,6 +232,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-103, stepping through changes, with F245 first (handoff 129)](./handoffs/103-stepping-through-changes/129-rfc103-stepping-through-changes.md)
 - [RFC-104, tabs you can tell apart (handoff 134)](./handoffs/104-tabs-you-can-tell-apart/134-rfc104-tabs-you-can-tell-apart.md)
 - [RFC-009 promise, F251: Tab stays inside an open dialog (handoff 135)](./handoffs/009-settings-theme-localization-accessibility/135-rfc009-f251-dialog-focus.md)
+- [RFC-009 promise, F257: every Explorer row is heard (handoff 141)](./handoffs/009-settings-theme-localization-accessibility/141-rfc009-f257-explorer-rows-heard.md)
 - [RFC-102 §3, F242 and F254: does the hidden region's shape decide what Windows hears? (handoff 137)](./handoffs/102-messages-that-need-attention-are-heard/137-rfc102-f242-f254-region-shape.md)
 - [RFC-102 §3 and RFC-080 §6, F242: measure what the Explorer does announce (handoff 138)](./handoffs/102-messages-that-need-attention-are-heard/138-rfc102-f242-what-the-explorer-announces.md)
 

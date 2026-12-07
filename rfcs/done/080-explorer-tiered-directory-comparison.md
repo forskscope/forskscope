@@ -1,7 +1,7 @@
 # RFC 080: Tiered Directory Comparison in the Explorer
 
 **Status.** Implemented (`0.175.0`, handoff 060) — tier 1 shipped in `0.173.0`; tier 2 (the certain pass, triggered per row by a "Verify" control), F145's move, and the `Identical` state close the RFC. Moved to `rfcs/done/` (RFC-000, 5-folder variant).
-**Amendment proposed 2026-12-07** (F256, at the end): one announcement when the automatic comparisons settle. Awaiting the owner.
+**Amendment proposed 2026-12-07** (F256 and F259, at the end): one announcement when the automatic comparisons settle, and a failed row says why. Awaiting the owner.
 **Scheduling (as shipped).** Tier 1 shipped in `0.173.0` (2026-09-30); tier 2 in `0.175.0`, re-levelled several times before landing — see the implementation history below, kept for the record rather than cleaned up after the fact.
 **Accepted.** 2026-08-21 by the project owner — Gate A cleared, and
 **re-confirmed 2026-08-22 after a self-review found nine defects in it**, one of
@@ -451,7 +451,7 @@ about not knowing, which is a correct state to ship, not a placeholder.
 **Nothing in this RFC is open.** The design is settled; only Gate D stands
 between it and implementation.
 
-## Amendment, 2026-12-07: announce the automatic results (F256), proposed
+## Amendment, 2026-12-07: announce the automatic results (F256), and say why one failed (F259), proposed
 
 **Status: proposed by the architect, awaiting the owner's acceptance.** It is part of
 `0.206.0`'s accepted scope ("every Explorer row is heard"). Only the message text and its
@@ -508,6 +508,41 @@ each would interrupt the one before it. That's noise, and it buries the result.
 - *ファイルの比較が完了 — 差分あり 3 件、同一 10 件*;
 - *Files compared — 1 failed*.
 
+### A failed comparison says why (F259)
+
+**The owner asked (2026-12-07) whether users want to know why a comparison failed:** whether it
+will last, and whether the file or the system is the cause. They do.
+
+**Today the reason is recorded and then dropped:**
+- `classify_digest_outcome` stores the error's text in `EqualityEvidence::Error { message }`;
+- the row shows only *Comparison failed*;
+- the stored text is the system's, in English, so it couldn't be shown as it is anyway.
+
+**The rule:**
+1. **The announcement stays a count** (*1 failed*). A summary that lists reasons would be
+   long, and the reasons belong to rows.
+2. **A failed row says why,** in its status label: the tooltip and, through F257, the row's
+   name. The label names the kind of failure and which side.
+3. **Five kinds, each with what it means for the user.** Core keeps the I/O error's kind,
+   not only its text: `CoreError::Io` gains it.
+
+| Kind | From | English | Japanese | Lasts? |
+|---|---|---|---|---|
+| No permission | `PermissionDenied` | Comparison failed: you don't have permission to read the { $side } file | 比較失敗: { $side }のファイルを読む権限がありません | until permissions change |
+| Gone | `NotFound`, or the file changed while being read | Comparison failed: the { $side } file was moved or deleted while being compared | 比較失敗: 比較中に{ $side }のファイルが移動または削除されました | temporary |
+| In use | Windows sharing or lock violation (OS errors 32, 33) | Comparison failed: another program has the { $side } file locked | 比較失敗: { $side }のファイルを別のプログラムがロックしています | temporary |
+| Location unavailable | timed out, network or device errors | Comparison failed: the drive or network location of the { $side } file couldn't be read | 比較失敗: { $side }のファイルがあるドライブまたはネットワークの場所を読めませんでした | until the location returns |
+| Other | anything else | Comparison failed: the { $side } file couldn't be read | 比較失敗: { $side }のファイルを読めませんでした | unknown |
+
+**`{ $side }`** is *left* or *right* (左, 右). The column header uses the same words.
+
+4. **No label promises a fix it can't deliver.** A label says what happened, not "try again",
+   unless a control for that exists on the row. Whether one does is checked, not assumed.
+5. **The system's own text is never shown as the label.** It stays in `message`, for
+   diagnostics.
+6. **Deep Compare's *unreadable* count has the same gap.** It is out of scope here, and
+   registered under F259 for later.
+
 ### What it doesn't change
 
 - **Linux still won't speak it.** WebKitGTK doesn't send the event live regions need. That is
@@ -519,6 +554,14 @@ each would interrupt the one before it. That's noise, and it buries the result.
 
 - **The rule is a pure function in `ui-logic`,** unit-tested for every point above. Given a
   batch's results and whether it is still current, it returns the message or nothing.
+- **F259: the error kind is classified by one function,** tested with real errors for each
+  kind:
+  - a file without read permission;
+  - a file deleted mid-read;
+  - on Windows CI, a file opened without sharing;
+  - an unmapped kind.
+
+  The label is checked in both languages.
 - **Measured on Windows CI through UI Automation:** spoken once per batch, 3 of 3, in the
   shape handoff 137 used.
 - **The guide:** `known-limitations.md`'s Explorer sentence, and `accessibility.md` if it lists
