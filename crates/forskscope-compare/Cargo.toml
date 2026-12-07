@@ -22,7 +22,11 @@ spreadsheet = ["dep:sheets-diff"]
 [dependencies]
 encoding_rs                 = { workspace = true }
 chardetng                   = { workspace = true }
-chrono                      = { workspace = true }
+# F258: chrono -> jiff (RUSTSEC-2026-0543, chrono unmaintained). The
+# shared local-timestamp formatting (forskscope-commands and
+# forskscope-ui both call through this crate) and listing.rs's own
+# file-modified-time formatting both live here now.
+jiff                        = { workspace = true }
 # DiffOptions and the encoding types derive Serialize/Deserialize so
 # forskscope-desktop's persisted settings can store them directly - this
 # crate itself performs no I/O.

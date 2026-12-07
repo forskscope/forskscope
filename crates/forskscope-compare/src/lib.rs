@@ -21,6 +21,7 @@ pub mod file_kind;
 pub mod ignore;
 pub mod job;
 pub mod path;
+pub mod time;
 #[cfg(feature = "spreadsheet")]
 pub mod xlsx;
 

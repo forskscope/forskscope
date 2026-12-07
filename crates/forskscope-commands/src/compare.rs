@@ -275,9 +275,10 @@ pub(crate) fn parse_usize(value: &str, flag: &str) -> Result<usize, String> {
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
 pub(crate) fn timestamp() -> String {
-    chrono::Local::now()
-        .format("%Y-%m-%d %H:%M %:z")
-        .to_string()
+    forskscope_compare::time::format_local_with_offset(
+        jiff::Timestamp::now(),
+        &jiff::tz::TimeZone::system(),
+    )
 }
 
 /// Identity translator: this subcommand carries no i18n (RFC-094: it

@@ -14,9 +14,10 @@ publish.workspace        = true
 [dependencies]
 forskscope-compare            = { workspace = true }
 forskscope-report             = { workspace = true }
-# HTML report's `generated_at` timestamp only (RFC-092's own format) -
-# already resolved transitively; this is this crate's own direct use.
-chrono                        = { workspace = true }
+# F258: chrono -> jiff. `timestamp()` calls through to
+# forskscope_compare::time, which does the actual formatting; this
+# crate's own direct use is building the system TimeZone to pass it.
+jiff                          = { workspace = true }
 # RFC-094 §4 / review 182 §1: the hand-written mcp server's own JSON-RPC
 # framing - already resolved transitively (forskscope-report's own
 # versioned JSON contract), and the measured, decided alternative to

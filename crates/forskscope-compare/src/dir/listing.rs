@@ -3,9 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local};
+use jiff::{Timestamp, tz::TimeZone};
 
 use crate::error::{CoreError, IoOperation, Result};
+use crate::time::format_local_no_offset;
 
 /// One file entry in a directory listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,9 +106,7 @@ fn bytes_size(len: u64) -> String {
 fn last_modified(meta: &fs::Metadata) -> String {
     meta.modified()
         .ok()
-        .map(|t| {
-            let dt: DateTime<Local> = t.into();
-            dt.format("%Y-%m-%d %H:%M:%S").to_string()
-        })
+        .and_then(|t| Timestamp::try_from(t).ok())
+        .map(|instant| format_local_no_offset(instant, &TimeZone::system()))
         .unwrap_or_default()
 }

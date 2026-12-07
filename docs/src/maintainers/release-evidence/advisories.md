@@ -9,21 +9,51 @@ do. **Source commit:** see the relevant cut's `release-evidence/<tag>/README.md`
 to at release time; re-verify (not necessarily re-write) each disposition
 against the actual cut commit's dependency graph before Gate D.
 **Review date:** 2026-08-11 (original dispositions below); layout amended
-2026-08-13; **re-verified 2026-12-06, handoff 139 round 2 (F252), against the
-tree at `c737efe3`** — see "Re-verification, 2026-12-06" below for what moved.
+2026-08-13; re-verified 2026-12-06, handoff 139 round 2 (F252), against the
+tree at `c737efe3`; **re-verified again 2026-12-07, handoff 143 (F258), against
+the tree after the chrono → jiff migration** — see "Re-verification,
+2026-12-07" below for what moved.
 **Reviewer:** implementer (M4-C1 handoff, 2026-08-11); dev team (2026-12-06
-re-verification), pending owner/architect sign-off.
+and 2026-12-07 re-verifications), pending owner/architect sign-off.
 
-`cargo audit` currently exits 0 while reporting **9 warnings** — 4
-`unmaintained`, 4 `unsound`, 1 `yanked` — plus 2 further advisories suppressed
-outright in `.cargo/audit.toml`. (At the 2026-08-11 review this was 14 — 12
-`unmaintained`, 2 `unsound`; see the re-verification below for exactly what
-changed and why.) Per Gate C: *"`cargo audit` exit success is not sufficient
-by itself. Every unsoundness advisory must have a reachability statement,
-owner, review date, and upgrade trigger in the release evidence."* Per
-advisory N5: *"keep policy-pass distinct from a clean advisory set."* This
-document is that distinction, made explicit. A green `cargo audit` here means
-*reviewed and accepted*, not *clean*.
+`cargo audit` currently exits 0 while reporting **5 warnings** — 3
+`unmaintained`, 2 `unsound` — plus 2 further advisories suppressed outright in
+`.cargo/audit.toml`. (At the 2026-08-11 review this was 14 — 12
+`unmaintained`, 2 `unsound`; at the 2026-12-06 review this was 9 — 4
+`unmaintained`, 4 `unsound`, 1 `yanked`; see the re-verifications below for
+exactly what changed and why.) Per Gate C: *"`cargo audit` exit success is
+not sufficient by itself. Every unsoundness advisory must have a
+reachability statement, owner, review date, and upgrade trigger in the
+release evidence."* Per advisory N5: *"keep policy-pass distinct from a
+clean advisory set."* This document is that distinction, made explicit. A
+green `cargo audit` here means *reviewed and accepted*, not *clean*.
+
+## Re-verification, 2026-12-07 (handoff 143, F258)
+
+Re-verified against `cargo audit` after this handoff's own dependency work:
+`chrono` → `jiff` (F258's own purpose), plus the three precise lockfile
+patches the handoff named (`tokio` → 1.53.3, `rustix` → 1.1.6,
+`pin-project-lite` → 0.2.19). **What moved since 2026-12-06:**
+
+- **Gone — the vulnerable/unmaintained crate is no longer in the dependency
+  graph at all:** `chrono` 0.4.45 / `RUSTSEC-2026-0543` (§2's own flagged
+  exception, below) — replaced outright by `jiff`, which carries no
+  advisory. `cargo tree -i chrono --target all` now finds no package.
+- **Gone — fixed by the exact version the advisory itself names:** `tokio`
+  1.52.3 → 1.53.3 / `RUSTSEC-2026-0386` (§1) — the advisory's own "Fixed in"
+  list names 1.53.3; `rustix` 1.1.4 → 1.1.6 / `RUSTSEC-2026-0486` (§1) — the
+  advisory's own text names 1.1.6. Both were previously accepted here as
+  *not reachable*; they are now not even present in the unfixed version, a
+  stronger disposition than reachability ever was.
+- **Gone — yanked version replaced:** `pin-project-lite` 0.2.17 → 0.2.19
+  (§2a) — the owner/architect's own "whenever convenient" note in that
+  section's prior text; done as part of this handoff's named patch set.
+- **Unchanged, re-confirmed:** `glib` 0.18.5 / `RUSTSEC-2024-0429` and `rand`
+  0.7.3 / `RUSTSEC-2026-0097` (§1); `fxhash`, `paste`, `proc-macro-error`
+  (§2); the two suppressed `quick-xml` 0.39.4 advisories (§3) — same
+  versions, same paths, same reachability as 2026-12-06.
+- **`.cargo/audit.toml` is unchanged** by this re-verification, per this
+  handoff's own non-change-scope.
 
 ## Re-verification, 2026-12-06 (handoff 139 round 2, F252)
 
@@ -205,7 +235,14 @@ itself.
 
 ---
 
-### RUSTSEC-2026-0386 — `tokio` 1.52.3
+### RUSTSEC-2026-0386 — `tokio` 1.52.3 (gone, 2026-12-07)
+
+**Gone as of 2026-12-07 (handoff 143, F258's own named lockfile patch):**
+`cargo update -p tokio --precise 1.53.3` moved the resolved version past the
+advisory's own "Fixed in" list (1.51.6, 1.53.3, 1.54.0). `cargo audit` no
+longer reports this advisory at all. The reachability analysis below is kept
+for history — it was the disposition while 1.52.3 was still resolved — but
+the release decision no longer depends on it.
 
 **Title:** `AsyncFd::new` and related constructors violate I/O safety.
 
@@ -256,7 +293,14 @@ compiled in under this project's resolved feature set.
 
 ---
 
-### RUSTSEC-2026-0486 — `rustix` 1.1.4
+### RUSTSEC-2026-0486 — `rustix` 1.1.4 (gone, 2026-12-07)
+
+**Gone as of 2026-12-07 (handoff 143, F258's own named lockfile patch):**
+`cargo update -p rustix --precise 1.1.6` moved the resolved version to the
+advisory's own stated fix version. `cargo audit` no longer reports this
+advisory at all. The reachability analysis below is kept for history — it
+was the disposition while 1.1.4 was still resolved — but the release
+decision no longer depends on it.
 
 **Title:** xattr functions mark unwritten bytes as initialized when given a
 zero-length buffer.
@@ -344,27 +388,24 @@ exists today. For this project's risk posture:
 | `fxhash` | 0.2.1 | RUSTSEC-2025-0057 | transitive, hashing utility |
 | `paste` | 1.0.15 | RUSTSEC-2024-0436 | transitive, proc-macro token-pasting helper |
 | `proc-macro-error` | 1.0.4 | RUSTSEC-2024-0370 | transitive, proc-macro error-reporting helper |
-| `chrono` | 0.4.45 | RUSTSEC-2026-0543 | **direct** — see below, does not cleanly fit this policy's own criteria |
 
 `fxhash`, `paste`, and `proc-macro-error` are unrelated small utility crates
 pulled in transitively; each is a leaf dependency of some other actively
 maintained crate in the graph, not a direct ForskScope dependency.
 
-**`chrono` is a flagged exception to this policy, not a routine entry.** The
-policy's condition (b) above — "reached through a version-pinned,
+**`chrono` / `RUSTSEC-2026-0543` is gone, 2026-12-07 (handoff 143, F258).**
+This was previously a flagged exception here, not a routine entry — the
+policy's condition (b) above ("reached through a version-pinned,
 actively-maintained parent crate that controls when and whether to move off
-it" — does not hold for `chrono`: it is declared directly by
-`forskscope`/`forskscope-commands`/`forskscope-compare` themselves (`cargo
-tree -i chrono --target all`), so ForskScope's own code, not some upstream
-maintainer, is what decides whether and when to move off it. `RUSTSEC-2026-0543`
-states the crate is unmaintained outright ("all versions are affected") and
-names two alternatives, `jiff` and `time`. This is accepted for this
-release only because it carries no separately-reported vulnerability of its
-own (condition (a) still holds) — but unlike the three transitive entries
-above, there is no upstream parent crate that will ever independently move
-ForskScope off it. **Flagged for the owner/architect:** a migration to
-`jiff` or `time` is a ForskScope-side decision to make, not something a
-future dependency bump will resolve on its own.
+it") never held for `chrono`, since it was declared directly by
+`forskscope`/`forskscope-commands`/`forskscope-compare` themselves, and the
+advisory's own text named `jiff` as an alternative. F258 did exactly that
+migration: `chrono` and its transitive dependencies
+(`iana-time-zone`, `iana-time-zone-haiku`, `android_system_properties`,
+`windows-core`, `windows-result`, `windows-strings`) are no longer in
+`Cargo.lock` at all (`cargo tree -i chrono --target all` finds no package),
+replaced by `jiff` 1.1.0 and its own sub-crates, none of which carry an
+advisory. Nothing left for the owner/architect to flag on this one.
 
 **Gone — withdrawn upstream, not fixed by a version bump, 2026-12-06:**
 
@@ -404,15 +445,21 @@ registry caches or already-published `Cargo.lock` files, only from future
 dependency resolution), and nothing else known indicates a defect behind the
 yank.
 
-### `pin-project-lite` 0.2.17 — yanked, no RUSTSEC id
+### `pin-project-lite` 0.2.17 — yanked, no RUSTSEC id (gone, 2026-12-07)
+
+**Gone as of 2026-12-07 (handoff 143, F258's own named lockfile patch):**
+`cargo update -p pin-project-lite --precise 0.2.19` moved the resolved
+version to the unyanked release named in this section's own "Reachability"
+note below. `cargo audit` no longer reports this warning at all. The rest
+of this section is kept for history.
 
 **Dependency path.** Direct dependency of `futures-util`, in turn a direct
 dependency of `dioxus-core` (native, not WebAssembly-gated — compiled on
 every platform ForskScope ships) and of `futures-executor` (via `glib`'s own
 GLib main-loop integration). Also reachable via `js-sys` → `getrandom`/`zip`
-→ `calamine`/`chrono`'s WebAssembly-only support, which is inert on every
-target this project actually builds (`deny.toml`'s `[graph] targets` lists
-only `x86_64-unknown-linux-gnu`, the two Windows triples, and
+→ `calamine`'s WebAssembly-only support, which is inert on every target
+this project actually builds (`deny.toml`'s `[graph] targets` lists only
+`x86_64-unknown-linux-gnu`, the two Windows triples, and
 `aarch64-apple-darwin` — no `wasm32-*` target) — but the `dioxus-core`/
 `futures-executor` path above means `pin-project-lite` is a real, compiled
 dependency on every platform regardless, not merely a wasm-only artifact of
@@ -519,17 +566,18 @@ by `cargo xtask audit-deps`.
 |---|---|---|---|---|
 | RUSTSEC-2024-0429 | glib 0.18.5 | unsound | No — no call site to the only constructor anywhere in the resolved dependency source | Accept |
 | RUSTSEC-2026-0097 | rand 0.7.3 | unsound | No — build-dependency only, never linked into the shipped binary; unsound preconditions also unmet at build time | Accept |
-| RUSTSEC-2026-0386 | tokio 1.52.3 | unsound | No — `AsyncFd`'s module isn't compiled in; `net` feature never enabled anywhere in this graph | Accept |
-| RUSTSEC-2026-0486 | rustix 1.1.4 | unsound | No — the one real call site always passes a 4096-byte buffer, never zero-length; no other path in the graph calls any affected function | Accept |
+| RUSTSEC-2026-0386 | tokio 1.52.3 | unsound | — | **Gone 2026-12-07** — `cargo update -p tokio --precise 1.53.3`, the advisory's own named fix version; no longer in `cargo audit`'s output |
+| RUSTSEC-2026-0486 | rustix 1.1.4 | unsound | — | **Gone 2026-12-07** — `cargo update -p rustix --precise 1.1.6`, the advisory's own named fix version; no longer in `cargo audit`'s output |
 | RUSTSEC-2025-0057, 2024-0436, 2024-0370 (×3) | fxhash, paste, proc-macro-error | unmaintained | N/A (informational; policy-governed, not a specific defect) | Accept under §2 policy |
-| RUSTSEC-2026-0543 | chrono 0.4.45 | unmaintained | N/A (informational) — but a direct dependency, flagged as not cleanly fitting §2's own policy criteria | Accept, flagged for the owner/architect |
+| RUSTSEC-2026-0543 | chrono 0.4.45 | unmaintained | — | **Gone 2026-12-07** — F258 migrated off `chrono` to `jiff`; `cargo tree -i chrono --target all` finds no package |
 | RUSTSEC-2024-0411, -0412, -0413, -0414, -0415, -0416, -0418, -0419, -0420 (×9) | atk, atk-sys, gdk, gdk-sys, gdkwayland-sys, gdkx11-sys, gtk, gtk-sys, gtk3-macros | unmaintained | N/A | **Gone** — each advisory withdrawn upstream 2026-08-14; no longer in `cargo audit`'s output |
-| (no RUSTSEC id) | pin-project-lite 0.2.17 | yanked | N/A — packaging signal, not a vulnerability | Accept under §2a policy |
+| (no RUSTSEC id) | pin-project-lite 0.2.17 | yanked | — | **Gone 2026-12-07** — `cargo update -p pin-project-lite --precise 0.2.19`, the unyanked release; no longer in `cargo audit`'s output |
 | RUSTSEC-2026-0194 | quick-xml 0.39.4 | DoS (informational, suppressed) | No — build-time-only, non-adversarial input | Accept, suppressed |
 | RUSTSEC-2026-0195 | quick-xml 0.39.4 | DoS (informational, suppressed) | No — same | Accept, suppressed |
 
-`cargo audit` on the tree at `c737efe3` reports 9 live warnings (4
-unmaintained, 4 unsound, 1 yanked) plus the 2 suppressed `quick-xml`
-advisories — matching the count in this document's header. No dependency
-was added, removed, or version-changed to produce this document, per this
-slice's constraints; `.cargo/audit.toml` is unchanged.
+`cargo audit` on the tree after this handoff's dependency work reports 5
+live warnings (3 unmaintained, 2 unsound) plus the 2 suppressed `quick-xml`
+advisories — matching the count in this document's header. `chrono`,
+`tokio`, `rustix`, and `pin-project-lite` moved exactly as handoff 143 (F258)
+named: one migration (`jiff`) and three precise version patches, nothing
+else by hand; `.cargo/audit.toml` is unchanged.

@@ -698,9 +698,10 @@ pub enum ReportExportFormat {
 /// "Generated" timestamp for a report's header: local time with its UTC
 /// offset (RFC-092 §3 item 1), e.g. `2026-10-19 12:00 +09:00`.
 pub(crate) fn local_timestamp_display() -> String {
-    chrono::Local::now()
-        .format("%Y-%m-%d %H:%M %:z")
-        .to_string()
+    forskscope_compare::time::format_local_with_offset(
+        jiff::Timestamp::now(),
+        &jiff::tz::TimeZone::system(),
+    )
 }
 
 /// Writes `contents` to `path`, the one place every export write site
