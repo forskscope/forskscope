@@ -31,6 +31,7 @@
 mod colour_vision;
 mod contrast;
 mod crate_boundaries;
+mod css_classes;
 mod css_shared;
 mod i18n_audit;
 mod json_schema;
@@ -203,10 +204,22 @@ fn run_css(check: bool) {
     if check {
         let committed = fs::read_to_string(&out_file)
             .unwrap_or_else(|e| panic!("cannot read {}: {e}", out_file.display()));
-        if assembled == committed {
+        let bundle_ok = if assembled == committed {
             println!("assets/main.css is up to date.");
+            true
         } else {
             eprintln!("assets/main.css is STALE. Run `cargo xtask css` to regenerate.");
+            false
+        };
+
+        // F255 (handoff 142): does every class token the UI's Rust source
+        // can emit match a CSS selector (or a named, reasoned exception)?
+        // A separate question from the bundle-freshness one above, but the
+        // same `--check` invocation — `cargo xtask css --check` is where
+        // ci.yml and the release preflight already call this.
+        let classes_ok = css_classes::run(&root);
+
+        if !bundle_ok || !classes_ok {
             process::exit(1);
         }
     } else {
