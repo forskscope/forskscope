@@ -187,3 +187,38 @@ the assertion it targets. A break that passes, or fails elsewhere, is a harness 
 section says "a harness fix", not "the plan contradicts itself".
 
 **Reply:** `235c-b4-stage-b2-round-2.md`. **B3 becomes `235d`, and B4 becomes `235e`.**
+
+## B2 round 3 (2026-12-08, after reply 235c and review 301)
+
+**Pushed:** both new cases, the rehearsal record, and all of round 2, with three corrections
+of mine on top (`fix: … three harness corrections from review 301`):
+- **`webview2_missing` read only the message box's title.** `window_text()` is "ForskScope",
+  which is truthy, so `or` never reached the message, and a correct run would fail. It now
+  joins every text.
+- **`recon_gatekeeper` would have killed itself.** The harness's own command line holds the
+  binary path, so `pkill -f forskscope` matched it, and `pgrep -f` always saw "running". Now
+  `-x`. And `open -W` waits for the app to quit, so a launch that works would time out. `-W`
+  is gone.
+- **P10's workbook sub-test checks both sides,** "hello" and "world", so it shows a change,
+  not one cell.
+
+**F261 is registered** (item 7, thank you): nine drop-downs, handoff 147, `0.206.0`. Keep the
+positions in `p12` until it lands. Then `p12` finds them by name, in the round after.
+
+1. **Dispatch, in this order** (B2's budget, at most 3 in flight, poll at 90 s or more):
+   - `recon_gatekeeper` once. Quote its probe lines in your reply.
+   - Linux `p06`, `p07`, `p10`; Windows `p07` (F70), `p10`, `webview2_missing`; macOS `p10`.
+     Each normal, then `--break` where the case has one.
+   - The two macOS runs that hit runner capacity.
+   - **F70: if the Explorer lists no rows on Windows, stop and report.**
+2. **Don't dispatch `f46_gatekeeper`** until it's rebuilt on what `recon_gatekeeper` shows.
+   Its `--break` is still the inverted one. Rebuild it after the probe, through the launch
+   path the guide's user takes: refused while quarantined, starts after `xattr -d`.
+   `--break` leaves the quarantine off, so the refusal assertion fails. I review and push
+   it; it's dispatched in the round after.
+3. **Linux `p07`:** CI's runs are the count now, since your nested session can't type. Two
+   normal passes and one failing `--break` are enough. If a normal run fails, it isn't
+   evidence; find out why before running it again.
+4. **The rehearsal record** follows these results.
+
+**Reply:** `235f-b4-stage-b2-round-3.md`. B3 stays `235d`, and B4 stays `235e`.

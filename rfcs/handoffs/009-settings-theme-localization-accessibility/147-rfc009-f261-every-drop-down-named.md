@@ -1,0 +1,71 @@
+# Handoff 147: F261, every drop-down has a name
+
+**RFC:** 009 (§8 and its screen-reader requirements: every control has a name), the same
+promise handoffs 135 (F251) and 141 (F257) keep.
+**Added 2026-12-08.** **Scoped by:** the architect. **Finding:** F261 (`ROADMAP.md`).
+**Release:** `0.206.0`, "every Explorer row is heard". It's the same promise, and it's small.
+
+## Why
+
+The guide promises: "Every control has a name a screen reader can read"
+(`docs/src/users/accessibility.md:69`). Nine drop-downs break it.
+
+**What we know** (reply 235c item 7, confirmed by the architect against `main`):
+- `SelectField` (`ui/component/select_field.rs`) passes `id`, `aria_label` and `title` through,
+  and has no name of its own.
+- **Eight in Settings pass none of them** (`ui/view/settings/modal.rs`): Text size, Theme,
+  Contrast, Color vision, Language, Diff font family, Explorer layout, Context lines. The
+  visible words are a bare `span`, which names nothing.
+- **One in the new-profile form** (`ui/view/settings/profile.rs:84`): the diff algorithm.
+- An earlier live session found the `span` never reaches the AT-SPI tree at all
+  (`f232-settings-open-advanced-and-scroll.py`).
+- **Named today:**
+  - `profile.rs:113` (character-level highlighting) through `label for` and `id`;
+  - the toolbar's text-encoding drop-down, through `aria_label`;
+  - five through `title` only: the toolbar's diff algorithm (`diff/toolbar.rs:231`), and
+    *Format* and *Paths* in each of the two export dialogs (`export_report.rs`,
+    `export_dir_report.rs`).
+
+**So a screen-reader user opening Settings hears "combo box" eight times, with no idea which
+is which.**
+
+## What to do
+
+1. **Name all nine with the F228 shape:** a real `label { r#for: "<id>" }` holding the visible
+   words, and the same `id` on the `SelectField`.
+   - It is what the two Advanced checkboxes already use (`modal.rs`, the F228 comment).
+   - The CSS already has `.modal .field > label:first-child`; check it lays the row out the
+     same as the `span` rule did, in both widths. A screenshot pair (before, after) is enough.
+   - `cargo xtask css` and `cargo xtask i18n` stay green. No new strings should be needed.
+2. **Check the `title`-only drop-downs too.** A `title` is the last fallback for a name, and
+   some engines expose it as a description instead.
+   - If AT-SPI and UI Automation both give each one its name, keep them.
+   - If either doesn't, give that one a visible `label for` where it has visible words, or an
+     `aria_label` where it has none.
+3. **Make it impossible to add an unnamed drop-down.** A guard that fails when someone writes
+   a `SelectField` with no name.
+   - **Preferred:** at compile time, for example a required name prop on `SelectField`
+     (the label's `id`, or the `aria-label` text), so an unnamed one doesn't build.
+   - **Otherwise:** a test that fails on any `SelectField` with neither a labelled `id` nor an
+     `aria_label`. It must check the real call sites, not a copy.
+   - Show it fail: one unnamed `SelectField` in a scratch build, the failure quoted, then
+     removed.
+
+## Evidence
+
+- **Linux, live** (AT-SPI on a private bus, isolated XDG, no keystrokes): open Settings and
+  list every combo box's role and name. All eight Settings names, plus the profile form's,
+  in English and Japanese. Quote the list.
+- **Windows and macOS:** these come from B4's `p12` (handoff 146). Once this lands, `p12`
+  finds the Settings drop-downs **by name**, not by position. That change is the evidence, and
+  it belongs to handoff 146's next round, not this one.
+- Unit tests and gates as usual: `cargo test`, clippy (native and `x86_64-pc-windows-gnu`),
+  `cargo fmt --all`, the `cargo xtask` gates.
+
+## Not in scope
+
+- Other control types. If you find another unnamed control while here, report it. Don't fix
+  it in this handoff.
+- The guide. Its promise is already right; this makes it true.
+
+**Reply:** `.git-exclude/review-request/236-f261-every-drop-down-named.md`.

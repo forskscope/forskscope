@@ -235,6 +235,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-104, tabs you can tell apart (handoff 134)](./handoffs/104-tabs-you-can-tell-apart/134-rfc104-tabs-you-can-tell-apart.md)
 - [RFC-009 promise, F251: Tab stays inside an open dialog (handoff 135)](./handoffs/009-settings-theme-localization-accessibility/135-rfc009-f251-dialog-focus.md)
 - [RFC-009 promise, F257: every Explorer row is heard (handoff 141)](./handoffs/009-settings-theme-localization-accessibility/141-rfc009-f257-explorer-rows-heard.md)
+- [RFC-009 promise, F261: every drop-down has a name (handoff 147)](./handoffs/009-settings-theme-localization-accessibility/147-rfc009-f261-every-drop-down-named.md)
 - [RFC-102 §3, F242 and F254: does the hidden region's shape decide what Windows hears? (handoff 137)](./handoffs/102-messages-that-need-attention-are-heard/137-rfc102-f242-f254-region-shape.md)
 - [RFC-102 §3 and RFC-080 §6, F242: measure what the Explorer does announce (handoff 138)](./handoffs/102-messages-that-need-attention-are-heard/138-rfc102-f242-what-the-explorer-announces.md)
 
