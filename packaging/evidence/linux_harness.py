@@ -82,13 +82,6 @@ def _role_name_or_empty(node):
         return ""
 
 
-def _attributes_or_empty(node):
-    try:
-        return dict(Atspi.Accessible.get_attributes(node) or {})
-    except GLib.GError:
-        return {}
-
-
 def _child_count_or_zero(node):
     try:
         return node.get_child_count()
@@ -132,6 +125,26 @@ def find_by_exact_name(node, exact_name, depth=0, max_depth=60):
         child = _child_at_or_none(node, i)
         if child is not None:
             found = find_by_exact_name(child, exact_name, depth + 1, max_depth)
+            if found is not None:
+                return found
+    return None
+
+
+def find_by_role_and_name(node, role_name, exact_name, depth=0, max_depth=60):
+    """Like `find_by_exact_name`, but also requires the AT-SPI role name to
+    match - RFC-078 B4 stage B2 round 2 (review 300 item 5): the tab bar's
+    layout position is not stable across changes (RFC-104 moved the
+    Explorer tab from a plain positional div to a real `role="tab"`
+    element with its own name), so locate it by role + name, never by
+    position."""
+    if depth > max_depth:
+        return None
+    if _role_name_or_empty(node) == role_name and _name_or_empty(node) == exact_name:
+        return node
+    for i in range(_child_count_or_zero(node)):
+        child = _child_at_or_none(node, i)
+        if child is not None:
+            found = find_by_role_and_name(child, role_name, exact_name, depth + 1, max_depth)
             if found is not None:
                 return found
     return None
@@ -1144,39 +1157,6 @@ def p12(binary, break_mode=False):
 # ── P06 — Async identity ─────────────────────────────────────────────────
 
 
-def real_click_at(node):
-    """Real X11 mouse click at `node`'s on-screen center - for elements
-    that expose no accessible name AND whose single AT-SPI action does
-    not fire their real onclick handler. Confirmed empirically: TabBar's
-    permanent "Explorer" tab is a plain `div` with an onclick listener
-    but no explicit ARIA `role` attribute (unlike Explorer's file-tree
-    rows, `role="row"`, confirmed working via `Action.do_action`, or real
-    `<button>` elements); `Action.do_action` on it reports success but
-    the view never switches. A third instance of this harness's shadow-
-    AT-SPI-state family - see `select_combo_option`'s docstring for the
-    first two."""
-    ext = extents(node)
-    cx, cy = ext.x + ext.width // 2, ext.y + ext.height // 2
-    subprocess.run(["xdotool", "mousemove", "--sync", str(cx), str(cy)], check=True, timeout=15)
-    subprocess.run(["xdotool", "click", "1"], check=True, timeout=15)
-    time.sleep(0.3)
-
-
-def find_app_root(node):
-    """The outer `<div id="app-root">` - located by its DOM id via
-    `Accessible.get_attributes` rather than by name, since (like
-    Explorer's tab bar and tree rows) it exposes no accessible name."""
-    if _attributes_or_empty(node).get("id") == "app-root":
-        return node
-    for i in range(_child_count_or_zero(node)):
-        child = _child_at_or_none(node, i)
-        if child is not None:
-            found = find_app_root(child)
-            if found is not None:
-                return found
-    return None
-
-
 def explorer_rows_by_pane(app):
     """Explorer's aligned-tree rows, split left/right pane by on-screen
     x-position (same technique `wait_for_ready` uses for the diff view's
@@ -1204,26 +1184,61 @@ def explorer_rows_by_pane(app):
 
 def navigate_pane_to(app, pane_index, target_dir):
     """Navigates Explorer's left (`pane_index=0`) or right (`1`) pane to
-    `target_dir` via its "Edit path" (`✎`) button - a real `<button>`,
-    reliable via `click()` - followed by typing the path into the
-    resulting text input via real X11 synthesis (`type_into_field`; this
-    input has no EditableText interface either, same gap as the Save As
-    path field) and pressing Enter, which is what the input's `onkeydown`
-    handler actually commits navigation on."""
-    edit_buttons = []
+    `target_dir` by opening that pane's "More" (`⋯`) menu and choosing
+    "Edit path", then typing the path into the resulting text input via
+    real X11 synthesis (`type_into_field`; this input has no
+    EditableText interface either, same gap as the Save As path field)
+    and pressing Enter, which is what the input's `onkeydown` handler
+    actually commits navigation on.
 
-    def collect(node):
-        if _name_or_empty(node) == "✎":
-            edit_buttons.append(node)
-        for i in range(_child_count_or_zero(node)):
-            child = _child_at_or_none(node, i)
-            if child is not None:
-                collect(child)
+    RFC-078 B4 stage B2 round 2 (review 300 item 6): review 300 read CI
+    run 31936719013's "expected 2 'Edit path' (✎) buttons, found 0" as a
+    startup race against a standalone `✎` button. Confirmed live
+    instead (b2r2-p06-explorer-tab-probe.sh's own session, same
+    infrastructure) that there is no standalone `✎` button at all any
+    more: F185 moved Home folder/Open folder/Edit path into the pane's
+    "More" menu (`dir_pane.rs`, `aria_haspopup: "menu"`), which only
+    renders its `role="menuitem"` children once opened - the harness
+    had never clicked through to it, on CI or here, which is also why
+    "flaky" undersold it: a case that only ever fails this way at this
+    step is not a race at all, just a stale harness. Each pane's own
+    group aria-label ("Left pane - ..." / "Right pane - ...",
+    `dir_pane.rs`'s `PathBar`) scopes the lookup, so this never depends
+    on screen position."""
+    pane_label = "Left pane" if pane_index == 0 else "Right pane"
+    pane_node = None
+    deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+    while time.monotonic() < deadline:
+        pane_node = find_by_name_containing(app, pane_label)
+        if pane_node is not None:
+            break
+        time.sleep(0.3)
+    if pane_node is None:
+        raise RuntimeError(f"could not find the {pane_label!r} group")
 
-    collect(app)
-    if len(edit_buttons) < 2:
-        raise RuntimeError(f"expected 2 'Edit path' (✎) buttons, found {len(edit_buttons)}")
-    click(edit_buttons[pane_index])
+    more_btn = find_by_exact_name(pane_node, "More")
+    if more_btn is None:
+        raise RuntimeError(f"could not find the {pane_label!r} pane's 'More' button")
+    click(more_btn)
+
+    # The menu (`.pathbar-menu`) is a sibling of the `role="group"` node
+    # the pane is scoped by, not a child of it (`dir_pane.rs`'s
+    # `.pathbar-wrapper`) - searched app-wide, which is still unambiguous
+    # since only one pane's menu is ever open at a time. Matched by
+    # substring, not exact name: the menuitem's accessible name is its
+    # two text children concatenated ("Edit path" + the shortcut hint
+    # "click the name"), not "Edit path" alone.
+    edit_path_item = None
+    deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+    while time.monotonic() < deadline:
+        edit_path_item = find_by_name_containing(app, "Edit path")
+        if edit_path_item is not None:
+            break
+        time.sleep(0.3)
+    if edit_path_item is None:
+        raise RuntimeError(f"'More' menu for {pane_label!r} never showed an 'Edit path' item")
+    click(edit_path_item)
+
     entry = None
     deadline = time.monotonic() + LAUNCH_TIMEOUT_S
     while time.monotonic() < deadline:
@@ -1308,17 +1323,28 @@ def p06(binary, break_mode=False):
             # populating yet (F57's lesson, matching wait_for_ready's own
             # retry discipline elsewhere in this file - confirmed as the
             # actual cause of CI run 31879060228's failure).
-            root = None
+            #
+            # RFC-078 B4 stage B2 round 2 (review 300 item 5): located by
+            # role ("page tab") + name ("Explorer"), never by position -
+            # the tab bar's layout changed once already (RFC-104) and
+            # broke a positional lookup here. `click()` (AT-SPI do_action),
+            # not `real_click_at`'s coordinate workaround: confirmed live
+            # (b2r2-p06-explorer-tab-probe.sh) that do_action now switches
+            # the view correctly, now that the Explorer tab is a real
+            # `role="tab"` element with its own accessible name - the
+            # coordinate workaround was only ever needed for the old,
+            # role-less div `real_click_at`'s own docstring describes.
+            explorer_tab = None
             deadline = time.monotonic() + LAUNCH_TIMEOUT_S
             while time.monotonic() < deadline:
-                root = find_app_root(app)
-                if root is not None and root.get_child_count() >= 3:
+                explorer_tab = find_by_role_and_name(app, "page tab", "Explorer")
+                if explorer_tab is not None:
                     break
                 time.sleep(0.3)
-            if root is None or root.get_child_count() < 3:
-                print("FAIL: could not locate app-root / the Explorer tab", file=sys.stderr)
+            if explorer_tab is None:
+                print("FAIL: could not locate the Explorer tab (role 'page tab', name 'Explorer')", file=sys.stderr)
                 return 1
-            real_click_at(root.get_child_at_index(2))
+            click(explorer_tab)
 
             explorer_ready = False
             deadline = time.monotonic() + LAUNCH_TIMEOUT_S
