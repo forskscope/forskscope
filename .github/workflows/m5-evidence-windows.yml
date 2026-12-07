@@ -4,10 +4,9 @@ name: M5 Evidence - Windows
 # `tag` input (downloaded from the release, digest-verified against that
 # release's own SHA256SUMS - never built from source, per RFC-078 §5: the
 # evidence is about what users actually have) on windows-latest,
-# representing the windows-11/windows-10 CI rows per matrix-plan.md (both
-# rows are CI-verified via windows-latest; see that file's justification
-# for treating a Server-based image as a reasonable stand-in for
-# save/filesystem/WebView2 behavior on either).
+# representing the windows-11 row per matrix-plan.md: CI only since the
+# B4 restart (R2), recorded as "Windows 11 behavior as observed on Windows
+# Server (GitHub CI)". The windows-10 row is withdrawn.
 #
 # RFC-078 B4 stage B (handoff 146, matrix-plan.md §6): the tag was
 # hard-wired to 0.167.1 through stage A. Taking it as an input, instead,
