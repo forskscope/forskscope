@@ -3,49 +3,88 @@
 **Governing RFC:** RFC-078 (Platform Runtime Acceptance and Release
 Evidence), P08 as amended by F37 (2026-08-11), execution model and macOS row
 count as amended by F49/M4-C2 (2026-08-11), evidence layout restructured and
-plan frozen by F56/M4-C4 (2026-08-13).
+plan frozen by F56/M4-C4 (2026-08-13), **restarted for v1 by the "Restarting
+B4 for v1" amendment (owner-accepted 2026-12-02) and stage A of that restart
+(handoff 144).**
 
-**Status: FROZEN as of 2026-08-13.** Hosts, cases, and executors below are
-fixed. Changing any of them after M5 begins invalidates evidence already
-gathered under this plan — a row re-planned mid-matrix is not the row that
-produced the evidence collected so far. **Unfreezing (review 061 §3.3):**
-amending a frozen row after M5 begins requires **owner and architect
-agreement**, and every affected row's evidence is **re-gathered, not
-reinterpreted** — a control, not just a warning, so a future slice under
-time pressure cannot quietly amend a row and keep evidence gathered under
-the plan it just changed. This is a **standing document**: it lives at
+**Status: Unfrozen for stage A (RFC-078 amendment, 2026-12-02).** The
+2026-08-13 freeze stood through the matrix's last run (against `0.167.x`);
+B4 resumes for v1.0.0, against a v1 candidate, not that evidence — RFC-078's
+own Preconditions: "evidence from an older artifact approves nothing." This
+plan is open for stage A's rewrite (R1's claims inventory, R2's rows, R3's
+new cases). **It freezes again only when the owner and architect agree the
+unfrozen plan** (R4, stage A's own exit condition) — the same unfreezing
+control as before (review 061 §3.3: owner-and-architect agreement, evidence
+re-gathered rather than reinterpreted) continues to govern it from that
+point on. This is a **standing document**: it lives at
 `release-evidence/matrix-plan.md`, not inside a per-cut directory, because
 the plan itself (hosts, cases, executors) does not change per release the
 way results do — see F56 and RFC-078's "Durable evidence layout" for the
 reasoning. Per-cut results (`artifacts.md`, platform records) live under
 `release-evidence/<tag>/`, created at the actual cut.
 
+**The claims inventory behind this rewrite** (RFC-078's R1: every
+platform-dependent claim in `docs/src/users`/`docs/src/intermediate`, each
+with its case or a proposal) is a sibling file, not inlined here:
+[`claims-inventory.md`](./claims-inventory.md).
+
 **This plan does not execute any case.** Running the matrix — including the
 CI-automated rows, once the release workflow actually produces a tagged
-candidate — is M5's work.
+candidate — is stage B/C's work (formerly "M5").
 
 ---
 
 ## 1. Rows
 
-Five rows, per RFC-078's "Durable evidence layout" file list
-(`linux-wayland.md`, `linux-x11.md`, `windows-11.md`, `windows-10.md`,
-`macos-aarch64.md`) — matching RFC-078's own "Required platform matrix"
-table, **now also five rows** after the F49/M4-C2 amendment resolved the
-internal inconsistency review 056 flagged (the table previously split macOS
-into "oldest claimed" and "current" as two rows sharing one evidence file).
-Resolution: there is no manual macOS host in the owner's stated execution
-model — `macos-latest` CI is the *only* macOS access this project has — so a
-second, CI-inaccessible "current macOS, full matrix" row was never
-executable under current resourcing. One row, matching the one real host.
+**Six rows now** (R2), per the "Restarting B4 for v1" amendment: the five
+rows below, changed as the amendment states, plus `linux-flatpak`, new.
 
 | Row | Target | Exact OS version | Architecture | Verification method | Executor (owner/role) | Host-access status |
 |---|---|---|---|---|---|---|
-| `linux-wayland` | Linux x86_64, Wayland, WebKitGTK 4.1 | Unqualified — no per-distribution floor (owner, 2026-08-13; §1a below) | x86_64 | **Manual** — CI's Xvfb is X11-family, not real Wayland | Owner | Available — owner-executed |
-| `linux-x11` | Linux x86_64, X11, WebKitGTK 4.1 | Unqualified — no per-distribution floor (owner, 2026-08-13; §1a below) | x86_64 | **CI** — `ubuntu-latest` + `xvfb-run`/`dbus-run-session` (F34's mechanism) stands in for this row reasonably | GitHub Actions (CI) | CI — available now |
-| `windows-11` | Windows 11 with WebView2 | Windows 11, any build GitHub's `windows-latest` currently backs | x86_64 | **CI** for most cases, **Manual (owner)** for P01 and for F45's prerequisite sub-case (§3). **CI is not sufficient for P01**: `windows-latest` resolves to a Server image (`win25-vs2026`, kernel NT 10.0.26100), so it cannot demonstrate a cold launch on a retail Windows client — F60's finding, generalized. P01 was executed manually on a real Windows 11 client for `0.167.2`. | CI: GitHub Actions; Manual (F45 sub-case): Owner | CI available now; Manual P01 done for `0.167.2` (build `10.0.26200`); F45 sub-case outstanding |
-| `windows-10` | **WITHDRAWN 2026-09-02 — not a supported platform** | Windows 10 reached end of support 2025-10-14; the owner declined to spend time testing it. `installation.md` no longer claims it. **`MinVersion` still stays `10.0.17763.0`** (F49b, confirmed) — an installability floor, not a support claim: the app installs there, untested. | x86_64 | **None.** No evidence is required for a platform the project does not claim. | — | n/a — row retired |
-| `macos-aarch64` | macOS 13.0+ | **13.0** — settled (owner, 2026-08-13: already enforced by `Info.plist` and `MACOSX_DEPLOYMENT_TARGET`) | aarch64 | **CI only** — `macos-latest`; **F46 (Gatekeeper) cannot be verified under this model at all** (§3) | GitHub Actions (CI) | CI — available now |
+| `linux-wayland` | Linux x86_64, Wayland, WebKitGTK 4.1 | Unqualified — no per-distribution floor (owner, 2026-08-13; §1a below) | x86_64 | **Manual** — CI's Xvfb is X11-family, not real Wayland | **Dev team** (R2), in the isolated GUI session (AT-SPI on a private bus, under the project's GUI rules) — **the owner only where a person must judge** (for example hearing speech) | Available — dev-team-executed, owner for judgment calls |
+| `linux-x11` | Linux x86_64, X11, WebKitGTK 4.1 | Unqualified — no per-distribution floor (owner, 2026-08-13; §1a below) | x86_64 | **CI** — `ubuntu-latest` + `xvfb-run`/`dbus-run-session` (F34's mechanism) stands in for this row reasonably | GitHub Actions (CI) | CI — available now (unchanged, R2) |
+| `linux-flatpak` | The Flathub build, Linux x86_64, in its own sandbox | Unqualified, same as the other two Linux rows — the sandbox, not the host distribution, is what's new here | x86_64 | **New (R2).** Manual, dev team, in the sandbox: launch, home-folder access, where settings live, behavior with no network permission (the update check), a screen reader (RFC-095 stage 1's method) | Dev team; owner for judgment calls, same as `linux-wayland` | **New — not yet executed.** Installed so the owner's own Flatpak installation is never touched (R2) |
+| `windows-11` | Windows 11 with WebView2 | Windows 11, any build GitHub's `windows-latest` currently backs | x86_64 | **CI only (R2) — no manual step for the owner any more.** Both halves of the old manual-only gap are now covered without one: the VC++ runtime is gone (F45(a), the hybrid CRT, `0.193.0`, checked every release by `check-imports.ps1`), and the missing-WebView2 case becomes a CI case (the check forced to fail for one run; see "Why Windows 11 needs no manual pass any more" below). **What CI still can't claim:** `windows-latest` is Windows Server, not retail Windows 11, sharing only a build line — every record names the exact image/build, and the guide and Gate D verdict say "Windows 11 behavior as observed on Windows Server (GitHub CI)," nothing more | GitHub Actions (CI) | CI — available now; no manual pass needed |
+| `windows-10` | **WITHDRAWN — unchanged (R2)** | Windows 10 reached end of support 2025-10-14; the owner declined to spend time testing it. `installation.md` no longer claims it. **`MinVersion` still stays `10.0.17763.0`** (F49b, confirmed) — an installability floor, not a support claim: the app installs there, untested. | x86_64 | **None.** No evidence is required for a platform the project does not claim. | — | n/a — row retired |
+| `macos-aarch64` | macOS 13.0+ | **13.0** — settled (owner, 2026-08-13: already enforced by `Info.plist` and `MACOSX_DEPLOYMENT_TARGET`) | aarch64 | **CI only, unchanged (R2).** **F46 becomes "verified as documented" (R2's own phrase), not "unverifiable":** CI quarantines the downloaded app, confirms Gatekeeper refuses it (`spctl`), and confirms the guide's `xattr -d` step lets it launch. **Signing/notarization itself stays the owner's decision** — this method verifies the *documented workaround*, not that the app is signed | GitHub Actions (CI) | CI — available now; F46 now has a method (previously had none) |
+
+**Why Windows 11 needs no manual pass any more (R2, carried from the
+amendment, stated once here since it governs the row above).** The old
+"Two cases are structurally invisible to CI" reasoning made F45 manual-only
+because CI's image already has the VC++ runtime and WebView2 preinstalled.
+Both halves are now covered without a manual pass:
+- **VC++ runtime:** the program no longer needs it. Every release's
+  `packaging/windows/check-imports.ps1` (run by `release.yml`,
+  `windows-check.yml`, and `store-build.ps1`) asserts the binary imports no
+  `VCRUNTIME*`/`MSVCP*` DLL.
+- **WebView2:** part of Windows 11 itself. The missing-runtime case becomes
+  a CI case: the check is made to fail for one run (for example,
+  `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` pointed at an empty folder — already
+  proven to simulate this, F109/review 111), and the case observes the
+  documented behavior: the message, the stderr line, exit code 3. Stage B
+  measures the exact method; `--break` proves it's a real assertion.
+- **F70 is re-measured in stage B** (R2), not assumed still true. The
+  Explorer listed no rows on Windows CI in August — an environment
+  limitation the owner's manual run settled at the time, not a defect. If
+  it still holds against the v1 candidate, the Windows functional cases
+  can't run in CI, and the architect brings that to the owner before stage
+  C. It isn't waived silently either way. See §3 below.
+
+- **P01 runs on every shipped artifact (R2):** the `tar.gz`, the AUR source
+  build and the Flatpak (`linux-wayland`/`linux-x11`/`linux-flatpak`); the
+  zip and the MSIX (`windows-11`); the DMG (`macos-aarch64`). It includes
+  the license files (F250). **The guide does not yet document the Flatpak
+  or the MSIX by name at all** — see `claims-inventory.md`'s flagged gap;
+  P01 will run against artifacts the guide doesn't describe until that's
+  fixed.
+- **The full functional cases** run on one artifact per platform: the
+  `tar.gz`, the zip and the DMG. The `linux-flatpak` row runs the cases its
+  sandbox can change (R2's own list above), not the full matrix.
+- **§1a below** follows the guide on the `tar.gz` specifically — unchanged
+  by this restart, since the guide's own Arch-based-start note (§1a) still
+  describes that artifact.
+- **Each record states the runner's resolved image version**, as already
+  required (unchanged).
 
 **§1a — supported platforms versus test hosts (owner, 2026-08-13;
 **amended 2026-09-02**).**
@@ -71,11 +110,12 @@ ForskScope supports **Windows, macOS, and Linux** — there is
 no per-distribution Linux floor, and this plan does not imply one by naming
 a test distribution. Support breadth and test hosts are different things:
 the *test* hosts remain `ubuntu-latest` (CI), `windows-latest` (CI),
-`macos-latest` (CI), plus the two manual passes (Linux Wayland, Windows 11)
-above. A CI pass on `ubuntu-latest` is evidence about ForskScope on Linux
-generally to the extent `ubuntu-latest` is representative — it is not a
-claim that Ubuntu specifically is the supported baseline, nor a claim that
-every distribution is separately verified. See §3 for the direct
+`macos-latest` (CI), plus the manual dev-team passes (**Linux Wayland,
+Linux Flatpak** — R2 removed Windows 11's manual sub-case entirely; see §1
+above) above. A CI pass on `ubuntu-latest` is evidence about ForskScope on
+Linux generally to the extent `ubuntu-latest` is representative — it is not
+a claim that Ubuntu specifically is the supported baseline, nor a claim
+that every distribution is separately verified. See §3 for the direct
 consequence of this for F44.
 
 **Rolling-label caveat (review 057 §4.3).** `macos-latest`, `windows-latest`,
@@ -83,24 +123,28 @@ and `ubuntu-latest` are rolling labels — GitHub advances what they resolve
 to on its own schedule, so a row's actual runtime can change without any
 commit in this repository. Evidence recorded under "macos-latest" alone is
 not reproducible from this plan, which is precisely what RFC-078 §118's
-"concrete versions, not 'current'" requirement exists to prevent. Matters
-most for `macos-aarch64`: it is the only row with no manual pass behind it,
-so the CI run *is* the entire evidence for that platform, with no
-independent check to catch a silent runner-image drift. **Each evidence
-file must record the resolved image version the run actually used at
-execution time** (e.g. the `ImageVersion`/`ImageOS` values GitHub Actions
-exposes in the runner environment, or the platform version a diagnostic
-step prints), not just the rolling label — so a row states which macOS,
-Windows, or Ubuntu build actually ran, even though this plan can only name
-the moving label in advance.
+"concrete versions, not 'current'" requirement exists to prevent. **Matters
+most for `macos-aarch64` and, since R2, `windows-11` too: both now have no
+manual pass behind them at all**, so the CI run *is* the entire evidence
+for each platform, with no independent check to catch a silent runner-image
+drift. **Each evidence file must record the resolved image version the run
+actually used at execution time** (e.g. the `ImageVersion`/`ImageOS` values
+GitHub Actions exposes in the runner environment, or the platform version a
+diagnostic step prints), not just the rolling label — so a row states which
+macOS, Windows, or Ubuntu build actually ran, even though this plan can
+only name the moving label in advance. For `windows-11` specifically, this
+is also the row's only defense against the Server-vs-retail gap above:
+without the resolved build recorded, a future reader has no way to tell
+*which* Windows Server build backed a given run's "Windows 11 behavior as
+observed on Windows Server" claim.
 
 `ROADMAP.md` previously recorded "RFC-078 host access for Linux, Windows,
 and macOS is confirmed available" — now superseded by the more precise
 statement above: CI access is confirmed and already usable *today* for
-`linux-x11`, `windows-10`/`windows-11` (except F45's prerequisite sub-case),
-and `macos-aarch64` (except F46 entirely); the *manual* passes
-(`linux-wayland`, and Windows 11's prerequisite sub-case) are executed by
-the owner — see §4 Q2.
+`linux-x11`, `windows-11` (R2: no exception remains — F45 resolved), and
+`macos-aarch64` (F46 now has a method, not an exception, per §1 above); the
+*manual* passes — `linux-wayland` and, new, `linux-flatpak` — are executed
+by the dev team, with the owner for judgment calls — see §4 Q2.
 
 ---
 
@@ -119,20 +163,34 @@ row is explicit:
   reason, per the handoff's explicit instruction that an unjustified N/A is
   how coverage silently shrinks.
 
-| Case | linux-wayland | linux-x11 | windows-11 | windows-10 | macos-aarch64 |
-|---|---|---|---|---|---|
-| P01 — Install and cold launch | Required | Required | Required | Required | Required |
-| P02 — CLI file compare | Required | Required | Required | Required | Required |
-| P03 — Compare layout and scrolling | Required (full — "mandatory on WebKitGTK" per RFC-078) | Spot-check | Spot-check (basic, per RFC-078) | Spot-check | Spot-check (basic, per RFC-078) |
-| P04 — Merge, undo/redo, safe save | Required | Required | Required | Required | Required |
-| P05 — External modification | Required | Required | Required | Required | Required |
-| P06 — Async identity regressions | Required | Spot-check | Required | Spot-check | Required |
-| P07 — Explorer and directory report | Required | Required | Required | Required | Required |
-| P08 — Persistence migration (F37: Exit/Continue/Reset) | Required | Required | Required | Required | Required |
-| P09 — Mergetool | Required | Required | Required | Required | Required |
-| P10 — Binary/XLSX fail-closed policy | Required | Spot-check | Required | Spot-check | Spot-check |
-| P11 — Keyboard and modal safety | Required | Required | Required | Required | Required |
-| P12 — Session/settings restart | Required | Spot-check | Required | Spot-check | Required |
+**Six rows now** (R2's `linux-flatpak` added) and **three new cases**
+(P13–P15, R3) — their columns are added below, not reasoned from scratch:
+R1's inventory (`claims-inventory.md`) fixes each one's concrete steps, and
+R3's own text already states most of their row-level reasoning directly
+("the Flatpak row runs the cases its sandbox can change"; "on Windows it
+includes F251").
+
+| Case | linux-wayland | linux-x11 | linux-flatpak | windows-11 | windows-10 | macos-aarch64 |
+|---|---|---|---|---|---|---|
+| P01 — Install and cold launch | Required | Required | **Required (new)** | Required | N/A — withdrawn row | Required |
+| P02 — CLI file compare | Required | Required | Spot-check | Required | N/A | Required |
+| P03 — Compare layout and scrolling | Required (full — "mandatory on WebKitGTK" per RFC-078) | Spot-check | Spot-check | Spot-check (basic, per RFC-078) | N/A | Spot-check (basic, per RFC-078) |
+| P04 — Merge, undo/redo, safe save | Required | Required | Spot-check | Required | N/A | Required |
+| P05 — External modification | Required | Required | Spot-check | Required | N/A | Required |
+| P06 — Async identity regressions | Required | Spot-check | N/A — no distinct async runtime from `linux-wayland`'s | Required | N/A | Required |
+| P07 — Explorer and directory report | Required | Required | Spot-check | Required | N/A | Required |
+| P08 — Persistence migration (F37: Exit/Continue/Reset) | Required | Required | **Required** — R2 names "where settings live" for this row explicitly | Required | N/A | Required |
+| P09 — Mergetool | Required | Required | Spot-check | Required | N/A | Required |
+| P10 — Binary/XLSX fail-closed policy | Required | Spot-check | N/A — no distinct binary/XLSX handling in the sandbox | Required | N/A | Spot-check |
+| P11 — Keyboard and modal safety | Required | Required | Spot-check | Required | N/A | Required |
+| P12 — Session/settings restart | Required | Spot-check | N/A — folds into P08 above, which is already Required on this row | Required | N/A | Required |
+| **P13 — One program (compare/mcp from a terminal)** | Required | Required | N/A — the Flatpak only runs through its own sandboxed entry point, not a bare terminal invocation of `compare`/`mcp`; see `claims-inventory.md` | **Required — the row's own named risk** (R3: "the Windows console is the platform-specific risk") | N/A | Required |
+| **P14 — Where data lives** | Required | Spot-check | **Required** — R2 names "where settings live" for this row explicitly; the Flatpak's portable/private modes are distinct from the other Linux rows' | Required | N/A | Required — the macOS half is "both modes refused, as documented" (R3), a shorter, N/A-adjacent procedure, not skipped |
+| **P15 — Accessibility** | Required | Spot-check | Required — "a screen reader (RFC-095 stage 1's method)" is R2's own named Flatpak step | **Required, and includes F251** (R3: Tab/Shift+Tab stay inside an open dialog) | N/A | Required |
+
+`windows-10`'s row is entirely N/A, consistently — it is a withdrawn
+platform (§1); no case runs there, for the same reason P01 is N/A there:
+no evidence is required for a platform the project does not claim.
 
 ### Justifications
 
@@ -194,26 +252,70 @@ semantic on a supported platform, normal save fails rather than falling back
 to replacement"). This is not optional confirmation; it is where RFC-077's
 own open question about Windows replacement semantics gets answered.
 
-**P10 (Spot-check on linux-x11, windows-10, macos-aarch64).** Low
-platform-variance risk — this case verifies a translated UI message
-displays and that binary/XLSX content is not parsed, not a filesystem or
-process-lifecycle behavior that could plausibly differ per platform. Full
-depth is reserved for `linux-wayland` and `windows-11` (the two "Full
-functional" rows); the other three get a lighter confirmation (message
-renders once) rather than the full procedure, because RFC-078's acceptance
-criteria does not name P10 as a cross-platform-sensitive case the way
-P04/P09 (save semantics) or P08 (process termination) are. `macos-aarch64`
-is treated the same as the other narrower rows here rather than promoted to
-Required, since nothing about binary/XLSX handling is WKWebView-specific.
+**P10 (Spot-check on linux-x11, macos-aarch64; N/A on linux-flatpak;
+windows-10 N/A as a withdrawn row).** Low platform-variance risk — this
+case verifies a translated UI message displays and that binary/XLSX
+content is not parsed, not a filesystem or process-lifecycle behavior that
+could plausibly differ per platform. Full depth is reserved for
+`linux-wayland` and `windows-11` (the two "Full functional" rows); the
+narrower rows get a lighter confirmation (message renders once) rather
+than the full procedure, because RFC-078's acceptance criteria does not
+name P10 as a cross-platform-sensitive case the way P04/P09 (save
+semantics) or P08 (process termination) are. `macos-aarch64` is treated
+the same as the other narrower rows here rather than promoted to Required,
+since nothing about binary/XLSX handling is WKWebView-specific.
+`linux-flatpak` is N/A, not merely spot-checked: the sandbox changes
+filesystem/network access and settings location, nothing about binary/XLSX
+parsing, so there is no sandbox-specific risk for even a light pass to
+catch.
 
-**P12 (Spot-check on linux-x11, windows-10).** Significant overlap with P08,
-which is Required on every row per F37: both exercise the same persistence
+**P12 (Spot-check on linux-x11; N/A on linux-flatpak, folded into P08;
+windows-10 N/A as a withdrawn row).** Significant overlap with P08, which
+is Required on every row per F37: both exercise the same persistence
 layer, just from a different trigger (fresh launch against a fixture vs. a
-live restart after changing settings). The narrower rows inherit meaningful
-coverage of the underlying persistence code from their own Required P08
-pass; P12 specifically adds "does a live in-process restart round-trip
-theme/language/font," which is lower-risk of platform-specific failure than
-P08's fixture-based migration paths.
+live restart after changing settings). The narrower rows inherit
+meaningful coverage of the underlying persistence code from their own
+Required P08 pass; P12 specifically adds "does a live in-process restart
+round-trip theme/language/font," which is lower-risk of platform-specific
+failure than P08's fixture-based migration paths. `linux-flatpak` is N/A
+here specifically because its own P08 pass is already Required (R2 names
+"where settings live" for this row directly) — P12 would add nothing P08
+doesn't already cover there.
+
+**P13 — One program (new, R3).** Required on both CI Linux rows and
+`windows-11` (R3's own text: "the Windows console is the platform-specific
+risk" — this is the row the case exists for) and on `macos-aarch64`.
+`linux-wayland` and `macos-aarch64` get the full procedure too — nothing
+about `compare`/`mcp`'s terminal behavior is specific to a manual-vs-CI
+executor, so there's no reason to narrow it there the way a GUI-specific
+case might be. N/A on `linux-flatpak`: the Flatpak's own sandboxed entry
+point is not a bare terminal invocation of the `compare`/`mcp`
+subcommands, and R2's own list of what the Flatpak row runs does not name
+this case.
+
+**P14 — Where data lives (new, R3).** Required everywhere except the
+`windows-10`/`linux-flatpak` split stated directly in R3's own text:
+"Linux: a home-write capture; Windows: an equivalent observation; macOS:
+both modes refused, as documented." `linux-flatpak` is **Required, not
+Spot-check**, unlike the other new-case rows above, because R2 names
+exactly this case's subject — "where settings live," "behaviour without
+network permission" — as the Flatpak row's own reason to exist; narrowing
+it there would skip the one platform-specific risk this row was added for.
+`macos-aarch64`'s Required procedure is shorter than the other rows' (the
+claim itself is "refused," not "writes correctly"), not absent.
+
+**P15 — Accessibility (new, R3).** Required everywhere a screen reader or
+forced-colors interface exists to measure against — every row except the
+withdrawn `windows-10`. `linux-x11` is Spot-check: it shares
+`linux-wayland`'s AT-SPI/WebKitGTK accessibility stack, the same
+engine-family reasoning P03 already uses, so a full duplicate pass has low
+marginal value there. `linux-flatpak` is Required, not Spot-check, because
+R2 names "a screen reader (RFC-095 stage 1's method)" as this row's own
+step directly — the sandbox can plausibly change whether an accessibility
+bus is reachable at all, which is exactly the kind of platform-specific
+risk Spot-check reasoning elsewhere in this table exists to rule out
+before downgrading. `windows-11` carries F251 specifically (R3: already
+decided, not this stage A's call to make).
 
 ### Platform-specific addenda (not separate case IDs)
 
@@ -237,11 +339,29 @@ already covers the relevant numbered case, not tracked separately:
 
 ---
 
-## 3. Known facts folded in (not rediscovered at M5)
+## 3. Known facts folded in (not rediscovered at stage B/C)
 
-**F44 — the published Linux artifact does not start on libxdo-4
-distributions, and this is now a Go/No-Go input, not a footnote (F56/M4-C4,
-2026-08-13).** Fixed upstream (`DioxusLabs/dioxus#5749`, merged 2026-08-10),
+**F44 — RESOLVED, by a different route than the paragraphs below describe
+(F179, `0.186.0`, 2026-10-07; restated in the "Restarting B4 for v1"
+amendment's own "why now": "F44, by the vendored `muda`").** The binary
+schedule dependency on an upstream `dioxus-desktop` release never
+resolved — instead, the Linux binary stopped linking `libxdo` at all. The
+released Ubuntu-built artifact was run on Arch and starts; a 0.168.0 AUR
+source build was independently confirmed to link and run via
+`libxdo.so.4` (`release-evidence/0.168.0/linux-aur-source.md`). **This
+whole entry is kept for its history** (the reasoning the project went
+through — a dioxus fork considered and withdrawn, two non-fork routes
+measured, the claim narrowed before the dependency was finally removed —
+remains instructive), **not because the dependency still exists.** P01 on
+`linux-wayland`/`linux-x11`/`linux-flatpak` runs with no F44-related
+caveat needed; stage B's rehearsal is the first chance to confirm this
+holds against the actual v1 candidate rather than the `0.167.x`/`0.186.0`
+artifacts this history was gathered against.
+
+**F44 (original text, 2026-08-13 freeze) — the published Linux artifact
+does not start on libxdo-4 distributions, and this is now a Go/No-Go
+input, not a footnote (F56/M4-C4, 2026-08-13).** Fixed upstream
+(`DioxusLabs/dioxus#5749`, merged 2026-08-10),
 not yet released as of this freeze. Because §1a establishes Linux support as
 **unqualified** — no per-distribution floor — a libxdo-4 distribution
 (Arch/CachyOS-family) is a supported platform like any other, not an
@@ -300,10 +420,24 @@ exercise of `audit.yml`'s path-filtered `push`/`pull_request` trigger
 workflow fired, closing that residual as a side effect of unrelated,
 already-scheduled work rather than needing a dedicated demonstration.
 
-**F45 — the Windows artifact's undeclared `VCRUNTIME140.dll`/WebView2
-dependencies — structurally invisible to CI (RFC-078 "Execution model"
-amendment).** `windows-latest` runners ship with the VC++ redistributable
-and WebView2 already preinstalled, so a CI pass on `windows-11`/`windows-10`
+**F45 — RESOLVED (both halves), by R2 (the "Restarting B4 for v1"
+amendment).** (a) The VC++ runtime dependency: closed by the hybrid CRT,
+`0.193.0` — the program no longer links `VCRUNTIME*`/`MSVCP*` at all, and
+every release's `check-imports.ps1` asserts this. (b) The structurally-
+invisible-to-CI WebView2 case: no longer manual-only — R2 turns it into a
+CI case by making the WebView2 check fail for one run (method: stage B
+measures it; `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` pointed at an empty
+folder is already proven, under F109/review 111, to simulate a missing
+runtime). **`windows-11`'s P01 manual sub-case is withdrawn — there is no
+manual Windows row left at all** (§1). The paragraph below is kept for
+history (why this was once thought to need a human), not as a current
+status.
+
+**F45 (original text, 2026-08-13 freeze) — the Windows artifact's
+undeclared `VCRUNTIME140.dll`/WebView2 dependencies — structurally
+invisible to CI (RFC-078 "Execution model" amendment).** `windows-latest`
+runners ship with the VC++ redistributable and WebView2 already
+preinstalled, so a CI pass on `windows-11`/`windows-10`
 proves the binary runs on a machine that already has both — it cannot
 observe the actual failure mode. **P01's prerequisite sub-case is marked
 manual-only** on both Windows rows; it depends entirely on the owner's
@@ -313,8 +447,22 @@ gap as `macos-aarch64`'s F46 below — recorded, not yet resolved by this
 plan). This is inspection-level (artifact import-table analysis) until that
 manual pass runs.
 
-**F46 — the macOS artifact is unsigned and unnotarized — unverifiable under
-current resourcing (RFC-078 "Execution model" amendment).** Gatekeeper only
+**F46 — has a method now (R2), though signing/notarization itself is
+still the owner's own open decision, not resolved by this amendment.**
+R2's own phrase: "F46 becomes 'verified as documented.'" CI quarantines
+the downloaded app (applying the extended attribute `actions/checkout`
+never would), confirms Gatekeeper refuses it (`spctl`), and confirms the
+guide's own `xattr -d` workaround lets it launch — closing exactly the gap
+the paragraph below identifies (no way to apply the quarantine bit in CI).
+**What this does not resolve:** whether to sign and notarize at all stays
+the owner's decision (R4: "Signing and notarization stay the owner's
+decision"); this method verifies the documented *workaround* behaves as
+written, not that the Gatekeeper warning itself should exist. Still an
+explicit Gate D input, now with real CI evidence behind it instead of none.
+
+**F46 (original text, 2026-08-13 freeze) — the macOS artifact is unsigned
+and unnotarized — unverifiable under current resourcing (RFC-078
+"Execution model" amendment).** Gatekeeper only
 refuses a file carrying the quarantine extended attribute, which a real
 browser/`curl` download applies and `actions/checkout` does not — a
 `macos-latest` CI job launching a locally-built, unquarantined bundle cannot
@@ -333,14 +481,81 @@ supported platform," which is never waivable. The macOS-12-vs-
 `LSMinimumSystemVersion`-13.0 conflict itself is resolved by F49 (§1) —
 what remains open here is Gatekeeper specifically, not the version conflict.
 
-**All three now have a clear disposition.** F44 has direct execution
+**All three now have a clear disposition (2026-08-13 freeze; superseded by
+R2, see each entry above).** F44 has direct execution
 evidence (the owner ran the artifact and observed the launch failure) and,
 as of this freeze, a defined resolution path with a real Go/No-Go
 consequence if the upstream fix hasn't landed by M5 — see above. F45 has a
 resolution path (the manual Windows 11 pass) that this plan records but has
 not yet executed. F46 has no resolution path under current resourcing at
 all — the matrix's job for F46 is to make that gap an explicit Gate D
-input, not to close it.
+input, not to close it. **As of this restart: F44 is resolved by a
+different route, F45 is resolved, and F46 has a method** — none of the
+three blocks stage B/C the way this paragraph originally anticipated.
+
+**F70 — re-measured in stage B, not assumed still true (R2).** The
+Explorer listed no rows on Windows CI in August; the owner's manual run at
+the time settled it as a limitation of the CI host environment, not a
+product defect. R2 names this explicitly: "F70 is measured again in stage
+B... If it still holds, the Windows functional cases can't run in CI, and
+the architect brings that to the owner before stage C. It isn't waived
+silently." This plan records the dependency, not the outcome — stage B's
+rehearsal is where it gets re-measured, against the v1 candidate rather
+than a 37-releases-old one (RFC-078's own Preconditions: old evidence
+approves nothing).
+
+**F251 — `Tab`/`Shift+Tab` stay inside an open dialog, on Windows (added
+2026-12-05, review 276; already in R3).** `keyboard.md`'s own Tab-trap
+claim (`claims-inventory.md` §1) names no platform, so it is Required
+everywhere under P11 as ordinary keyboard-safety coverage — but R3 names
+Windows specifically as P15's own addition, since this is where the defect
+was actually found and fixed. P15 on `windows-11` carries this as a named
+sub-step, not folded silently into the general P11 pass the way
+platform-unnamed claims usually are.
+
+**F256/F259 — the automatic-digest batch announcement and the
+failed-row-says-why rule (RFC-080's amendment, owner-accepted
+2026-12-07).** Plan these **as fixed**, per the handoff's own instruction
+— the owner has accepted the amendment. **Status as of this stage A pass:
+Parts 1–2 (the `IoErrorKind`/`ErrorSide` classification and the pure
+catalog-id functions) are committed on local `main` (`d4d0a2d8`, review
+request 234); Part 3 (wiring either rule into the live Explorer) is still
+blocked on handoff 141's stage 2 being pushed.** P15 cannot exercise
+either rule — on any row — until Part 3 lands; this plan records that as
+a dependency rather than guessing a date. When Part 3 ships, P15's
+"names, focus and spoken notices" step (§2) already covers both: the
+batch announcement's counts, and each of the five failed-row kinds'
+`{ $side }` wording.
+
+**Guide gaps found while building the claims inventory (R1) — not F-numbers
+yet, since none is a product defect; flagged here so they aren't lost
+between stage A and whoever edits the guide.** Full detail in
+`claims-inventory.md` §1:
+- `installation.md` still tells Windows users to install the Visual C++
+  redistributable and describes the `VCRUNTIME140.dll` failure mode —
+  **stale since the hybrid CRT (`0.193.0`, F45(a))**, which removed the
+  dependency entirely. This is the one gap-finding this stage A treats as
+  urgent rather than merely noted: it actively tells users to do something
+  unnecessary.
+- `installation.md` never names the Flatpak/Flathub channel or the MSIX
+  artifact anywhere, though both already ship (R2). P01 will run against
+  artifacts the guide doesn't describe until this is fixed.
+- Building from source on non-x86_64 hardware, or an older-glibc
+  distribution, is the guide's own documented path (`installation.md`,
+  `quick-start.md`) but is not separately verified by any row in this
+  matrix (every row is x86_64).
+
+**How the Linux passive-notices limitation is recorded (the handoff's own
+"known now" item).** `known-limitations.md`'s own text — WebKitGTK doesn't
+fire the live-region accessibility event a passive (non-focus-taking)
+notice needs, so Orca stays silent for those specifically — is a
+**stated limitation, not a claim to prove.** It gets no Pass/Fail case.
+P15's `linux-wayland`/`linux-x11` runs record this point as "limitation
+reproduced, matches the guide," a third disposition distinct from Pass or
+Fail, re-confirmed each cut by comparing shipped behavior against
+`known-limitations.md` rather than by treating a reproduction of the
+documented gap as a row failure. See `claims-inventory.md` §2 for the full
+reasoning.
 
 ---
 
@@ -393,7 +608,87 @@ what was asked and why, not just the resulting numbers.
 This plan does not gather any platform evidence, does not run any case,
 and does not create `release-evidence/<tag>/`'s contents
 (`README.md`, `artifacts.md`, `linux-wayland.md`, `linux-x11.md`,
-`windows-11.md`, `windows-10.md`, `macos-aarch64.md`) — those are M5's
-outputs, created at the actual cut, each following the evidence record
-schema in RFC-078 §"Evidence record schema," populated only once a real
-release candidate exists to test.
+**`linux-flatpak.md` (new)**, `windows-11.md`, `windows-10.md`,
+`macos-aarch64.md`) — those are stage B's (rehearsal) and stage C's (the v1
+candidate) outputs, created at the actual cut, each following the evidence
+record schema in RFC-078 §"Evidence record schema," populated only once a
+real release candidate exists to test. **Stage A (this handoff) also does
+not build or change any harness** — §6 below lists what stage B needs to
+change, as a list, not as work done here.
+
+---
+
+## 6. What stage B needs (R1's required work item 3 — a list, not built)
+
+**For each existing harness, what is hard-wired to `0.167.1` or its
+0.167.x-era interface, and what changes.** Found by reading
+`packaging/evidence/*.py` and `.github/workflows/m5-evidence-*.yml`
+directly — not assumed from the amendment's own summary of the problem.
+
+- **`.github/workflows/m5-evidence-{linux,macos,windows}.yml`** — each
+  one's `workflow_dispatch` only takes `case` (a `p01`–`p12` choice list —
+  **P13–P15 are missing from the choices entirely**) and `break_case`. The
+  release **tag itself is hard-wired** in the body of each workflow:
+  - `m5-evidence-linux.yml:43,47–48,53,57` — `gh release download 0.167.1`,
+    the literal asset filename `forskscope-v0.167.1-linux-x86_64.tar.gz`,
+    and a **hard-coded SHA-256 digest** checked with `sha256sum -c -`.
+  - `m5-evidence-windows.yml:74,77,84,93,104` and
+    `m5-evidence-macos.yml:49,53–54,59,68` — the same three things, for
+    their own platform's asset name and hash.
+  - **What changes:** add a `tag` (or `version`) `workflow_dispatch` input;
+    derive the asset filename from it; and, since a hard-coded hash is
+    tag-specific by definition, verify against the release's own
+    `SHA256SUMS` asset instead (download it, `grep` the one line, same
+    method `installation.md`'s own "Verifying your download" section
+    already documents for a person to do by hand) rather than a literal
+    hash that would need editing on every run. Add `p13`/`p14`/`p15` to
+    each workflow's `case` choice list once stage B writes them.
+- **`packaging/evidence/windows_harness.py:3172`** and
+  **`macos_harness.py:2119`** — a seeded persistence fixture's envelope
+  carries a literal `"app_version": "0.167.0"`. Read in context: this is a
+  fixture value inside a simulated *old* settings/session file for a
+  migration test, not an assertion against the running binary's actual
+  version — so it may be harmless as an arbitrary "this is an old file"
+  marker. **Flagged for stage B to confirm, not asserted broken**: if any
+  assertion anywhere compares output against this literal (for example a
+  generated backup filename or an "upgraded from `0.167.0`" message), it
+  needs to parameterize; if nothing does, it can stay as a realistic
+  fixture constant.
+- **Comment/case-list drift, found in passing:** `m5-evidence-linux.yml`'s
+  own header comment says "runs P01/P02/P09/P10," but `linux_harness.py`
+  implements all of P01–P12 (`CASES = {"p01": p01, ..., "p12": p12}`,
+  confirmed by reading the dispatch table directly) — the comment
+  undercounts what the harness can actually do today. Minor, but stage B
+  should fix the comment while touching this file anyway rather than leave
+  a second stale claim behind.
+
+**What is not a de-hardwiring job, because nothing exists yet to
+de-hardwire — new builds, not interface updates:**
+- **`linux-flatpak` row:** no harness of any kind. R2's own case list
+  (launch, home-folder access, where settings live, no-network-permission
+  behavior, a screen reader) has to be built from nothing, inside the
+  Flathub sandbox, installed so the owner's own Flatpak installation is
+  never touched (R2's own constraint).
+- **P13 (one program):** grepped all three harnesses for `--data-dir`,
+  `--private`, `forskscope compare`, `forskscope mcp`, and `flatpak` —
+  zero matches in any of them. `claims-inventory.md`'s proposed P13 steps
+  (§1 above) are not adaptations of existing code.
+- **P14 (where data lives):** same zero-match result for `--data-dir`/
+  `--private`. The project's own home-write-capture method exists
+  elsewhere (used for other evidence) and is the natural technique to
+  reuse, but nothing in these three harnesses calls it today.
+- **P15 (accessibility) is the one partial exception:** `linux_harness.py`
+  and `windows_harness.py` already drive AT-SPI/UI Automation respectively
+  (used for the existing F242 announcement measurements) — stage B
+  extends this infrastructure for the new claims (text size, theme-follow,
+  title-bar-follows-theme, reduced motion, F251, F256/F259 once Part 3
+  lands) rather than starting from nothing, unlike P13/P14/the Flatpak row.
+
+**Not attempted here:** a full line-by-line audit of all three harness
+files (2,473–4,009 lines each) for every 0.167.x-era UI-structure
+assumption. Stage A's own framing is "a list, not built" — the items above
+are the hard-wired *interface* points (tag, filename, hash, case
+choices) a careful read surfaced; stage B's own first pass against a real
+v1 candidate will surface any UI-structure assumption (a changed dialog
+title, a renamed control) this read did not, the same way `--break`
+exists to prove each case is a real assertion rather than a vacuous one.
