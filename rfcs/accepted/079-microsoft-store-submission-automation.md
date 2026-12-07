@@ -17,6 +17,46 @@ version claims, `release.md`, and the threat model.
 **Depends on.** **F60 — blocking** (see Dependencies). One remaining owner
 decision, §9 Q4. Sequencing relative to Gate D in §8.
 
+## Amendment, 2026-12-07: build on every release; submit by hand
+
+**Decided by the owner, 2026-12-07.** The project has no Microsoft Store API token, so the
+submission half of this RFC (§2, §4, the API part of §5) can never run. Every Store release
+since 0.174.0 was uploaded by hand.
+
+The owner also asked whether a maintainer should have to install anything to get the
+package. Building it locally needs Rust, the Visual Studio C++ build tools, the Windows SDK
+and PowerShell 7. None of them comes with Windows.
+
+**What stays:**
+- **§1, the MSIX build, and §3, the validation:** unchanged, including the install-and-launch
+  check on a real Windows runner.
+- **The local script** (`store-package.ps1`): a fallback for a tag whose CI package has
+  expired.
+
+**What changes:**
+1. **The release workflow builds and validates the MSIX on every tag,** and keeps it as a
+   workflow artifact for 90 days.
+   - It is **not** a release asset. An unsigned package can't be installed by users, so
+     offering it on the release page would mislead them.
+   - The Store signs the package itself (§2a).
+2. **The same build can be dispatched for any released tag,** with no credential.
+3. **The maintainer downloads the package with one `gh run download` and uploads it in
+   Partner Center.** No API submission exists, so F106 (a)'s trap can no longer occur.
+4. **Retired:**
+   - the submission job;
+   - `store-submit.ps1`;
+   - the `store-publish` environment and its three secrets;
+   - the threat model's credential flow.
+
+**Superseded by this amendment:**
+- §2 (credentials);
+- §4 (submission and reporting);
+- §5's API recovery path;
+- §9 Q4;
+- the acceptance criteria and tests that need Partner Center.
+
+**Implemented by handoff 140.** This RFC moves to `done/` when that ships.
+
 ## Summary
 
 ForskScope is published on the Microsoft Store, and every submission to date has
