@@ -8,6 +8,9 @@ end), proposed by the architect and accepted by the owner the same day
 ("1. Yes."). The frozen plan is unfrozen for stage A. **The Windows row
 was amended again the same day** (CI only; R2), accepted by the owner
 ("Yes.").
+**Stage A done 2026-12-07:** the refreshed plan (`matrix-plan.md`, `claims-inventory.md`;
+handoff 144, reviews 297–298) was agreed by the owner and the architect and is frozen again.
+Stage B is handoff 146.
 **Touches.** Release candidate artifacts, GTK/WebKitGTK smoke tests, Windows
 and macOS runtime tests, save semantics, evidence records, and v1 go/no-go.
 

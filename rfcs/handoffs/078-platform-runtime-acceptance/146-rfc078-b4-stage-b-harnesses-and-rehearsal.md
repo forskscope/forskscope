@@ -1,0 +1,122 @@
+# Handoff 146: B4 stage B, the harnesses and a rehearsal
+
+**RFC:** 078, "Restarting B4 for v1", R4 stage B.
+**Added 2026-12-07.** **Scoped by:** the architect.
+**The plan is frozen** (owner and architect, 2026-12-07):
+- `docs/src/maintainers/release-evidence/matrix-plan.md`;
+- `claims-inventory.md` beside it.
+
+**Build exactly what they say.** A case that turns out to be impossible as written comes back
+to me. It is never adapted quietly, because changing the frozen plan needs the owner too.
+
+**Runs in parallel with `0.206.0`.** **`0.206.0`'s handoffs come first** when the two compete
+for your time: 141 (F257), then 145 part 3.
+
+## What stage B is (R4)
+
+1. **The harnesses take the tag as an input** and match today's interface.
+2. **Every case is falsified** (`--break`).
+3. **One rehearsal runs against the latest published release.** It is `0.205.0` today; use
+   whichever is latest when you run it. **Its results don't count toward Gate D.**
+4. **Defects the rehearsal finds become F-numbers,** registered by me and fixed in normal
+   releases. **The harness never works around a product defect.**
+
+## Units, each with its own reply
+
+Send them in this order. Each unit's workflow changes reach `main` only through my review and
+push, and **a dispatch can only run what's on `main`.**
+
+### B1: take the tag (no new cases)
+
+Follow `matrix-plan.md` §6:
+- **The three `m5-evidence-*.yml` workflows:**
+  - a `tag` input;
+  - the asset name derived from it;
+  - **verification against the release's own `SHA256SUMS`,** never a literal hash.
+- **The `app_version: "0.167.0"` fixture constants:** confirm that nothing asserts against
+  them. Quote the search. Parameterize only if something does.
+- **The stale header comment** in `m5-evidence-linux.yml`.
+- **Every existing case P01–P12 gets a `--break` that makes it fail.** Quote each failure, or
+  name the cases that already have one.
+
+**Reply:** `235-b4-stage-b1.md`.
+
+### B2: the rehearsal of P01–P12 on CI
+
+After I push B1, dispatch each `m5-evidence-*.yml` for the latest release, each case once.
+**My go-ahead is given here, within these limits:**
+- these three workflows, on `main`;
+- the latest release's tag;
+- **at most two runs per case and platform,** so one retry.
+
+Anything beyond that needs a new go-ahead.
+
+**For each result,** record whether it:
+- **passes;** or
+- **fails because the harness is stale** (an interface it doesn't know yet): fix the harness
+  and say how; or
+- **fails because of the product:** a defect for me to register. Quote the evidence.
+
+**In this unit:**
+- **F70 is measured again** (R2): does the Explorer list rows on Windows CI now? If not, the
+  Windows functional cases can't run there. **Stop and report it; I take it to the owner.**
+- **The missing-WebView2 case** (R2): the method (for example
+  `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` set to an empty folder, F109's precedent), its
+  `--break`, and what's observed: the message, the stderr line, exit code 3.
+- **macOS, F46 "verified as documented"** (R2):
+  - quarantine the downloaded app;
+  - `spctl` refuses it;
+  - the guide's `xattr -d` step lets it launch.
+
+**Reply:** `235b-b4-stage-b2.md`. The records go under `release-evidence/rehearsal-<tag>/`,
+**clearly marked as a rehearsal.**
+
+### B3: the new cases, P13–P15
+
+**Write them as `claims-inventory.md` states them:**
+- **P13:** the five steps, including the Windows console and the library-less container.
+- **P14:** the capture in the three modes, and the network capture. **Name the method per
+  platform before you build it.**
+- **P15:** names, focus, the spoken notices, forced colors, the System theme (through a
+  stand-in settings service, review 298), text size, reduced motion and F251.
+  - **F257 and F256/F259 are measured against `0.206.0`'s behavior.** Their steps are
+    written now, and they will fail on `0.205.0`. That's expected: mark them "pending
+    `0.206.0`". **Don't weaken them.**
+
+**Each step gets a `--break`.** The rehearsal for B3 runs on CI under B2's limits; the Linux
+Wayland part runs in your isolated session.
+
+**Reply:** `235c-b4-stage-b3.md`.
+
+### B4: the `linux-flatpak` row
+
+- **It needs a Flatpak build of a release.** Before the Flathub listing exists, that means a
+  local build from **the owner's manifest** (`.git-exclude/tasks/owner/flathub-draft/`).
+  - **Don't edit the manifest or generate its `cargo-sources.json`.** Flathub's policy makes
+    those the owner's.
+  - **If the owner's `cargo-sources.json` isn't there yet, this unit waits.** Say so and move
+    on.
+- **Install into a separate Flatpak installation,** never the owner's own (R2):
+  `FLATPAK_USER_DIR` pointed at a scratch folder, or a custom installation.
+- **The cases are the plan's for this row:**
+  - P01, P08, P09 (file forwarding, and "no backup"), P13, P14 and P15 at Required;
+  - the rest at Spot-check.
+
+**Reply:** `235d-b4-stage-b4.md`.
+
+## Rules throughout
+
+**The GUI rules apply in full to every manual run:**
+- an evidence plan first;
+- isolated XDG directories and fixture folders, never real files;
+- keys only where the keyboard is tested, with a focus check before each key;
+- assert, then abort; a repeat limit;
+- afterwards, list the home config folders (names and times only).
+
+**Also:**
+- **No product code changes in this handoff.** A product defect is a finding.
+- **Don't change `matrix-plan.md` or `claims-inventory.md`.** They are frozen. A needed
+  change comes to me as a proposal.
+- **Every log ends with its exit status.** Each harness change keeps the existing harness
+  tests green.
+- **Commit on local `main`; I check it and push it.**

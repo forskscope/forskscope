@@ -7,7 +7,11 @@ plan frozen by F56/M4-C4 (2026-08-13), **restarted for v1 by the "Restarting
 B4 for v1" amendment (owner-accepted 2026-12-02) and stage A of that restart
 (handoff 144).**
 
-**Status: Unfrozen for stage A (RFC-078 amendment, 2026-12-02).** The
+**Status: FROZEN again as of 2026-12-07,** agreed by the owner ("Yes. Agreed.") and the
+architect after stage A (handoff 144; reviews 297, 298). Changing a row, a case or an
+executor now needs both of them, and the affected evidence is gathered again.
+
+**History:** unfrozen for stage A (RFC-078 amendment, 2026-12-02). The
 2026-08-13 freeze stood through the matrix's last run (against `0.167.x`);
 B4 resumes for v1.0.0, against a v1 candidate, not that evidence — RFC-078's
 own Preconditions: "evidence from an older artifact approves nothing." This

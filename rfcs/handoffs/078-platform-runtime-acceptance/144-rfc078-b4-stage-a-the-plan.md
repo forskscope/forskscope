@@ -144,3 +144,7 @@ The architect's last decisions are in `8a46f885`:
 
 **Stage A's plan now waits for the owner's agreement (R4).** It freezes again once the owner
 and the architect agree it.
+
+## Closed (2026-12-07)
+
+**The owner agreed the plan** ("Yes. Agreed."), and it is frozen again. Stage B is handoff 146.
