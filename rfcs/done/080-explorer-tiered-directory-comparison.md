@@ -1,6 +1,7 @@
 # RFC 080: Tiered Directory Comparison in the Explorer
 
 **Status.** Implemented (`0.175.0`, handoff 060) — tier 1 shipped in `0.173.0`; tier 2 (the certain pass, triggered per row by a "Verify" control), F145's move, and the `Identical` state close the RFC. Moved to `rfcs/done/` (RFC-000, 5-folder variant).
+**Amendment proposed 2026-12-07** (F256, at the end): one announcement when the automatic comparisons settle. Awaiting the owner.
 **Scheduling (as shipped).** Tier 1 shipped in `0.173.0` (2026-09-30); tier 2 in `0.175.0`, re-levelled several times before landing — see the implementation history below, kept for the record rather than cleaned up after the fact.
 **Accepted.** 2026-08-21 by the project owner — Gate A cleared, and
 **re-confirmed 2026-08-22 after a self-review found nine defects in it**, one of
@@ -449,3 +450,76 @@ about not knowing, which is a correct state to ship, not a placeholder.
 
 **Nothing in this RFC is open.** The design is settled; only Gate D stands
 between it and implementation.
+
+## Amendment, 2026-12-07: announce the automatic results (F256), proposed
+
+**Status: proposed by the architect, awaiting the owner's acceptance.** It is part of
+`0.206.0`'s accepted scope ("every Explorer row is heard"). Only the message text and its
+rules need the owner's yes.
+
+**The gap.** §6 says a running comparison "must announce completion, not silently swap a
+glyph". Two of the Explorer's three comparisons do:
+- a folder's tier-1 result, once you rest on it;
+- *Verify*.
+
+**The third doesn't.** As a folder's list loads, the Explorer compares each shown file pair by
+itself (the automatic digest pass). Each row then changes from *Comparing…* to its result
+without a word. The guide states this today (`known-limitations.md`).
+
+**Why not one announcement per file.** A folder of 200 files would read out 200 messages, and
+each would interrupt the one before it. That's noise, and it buries the result.
+
+### The rule
+
+1. **One announcement per batch.** A batch is the automatic comparisons that one action
+   starts:
+   - opening or navigating a pair of folders;
+   - expanding a folder;
+   - changing what's shown (the filter, or showing hidden files).
+2. **It's announced when the batch has settled,** that is, when every comparison in it has a
+   result.
+3. **Only a batch where at least one comparison actually ran is announced.** A row whose
+   result needs no reading (left only, right only) doesn't make a batch on its own. It was
+   never *Comparing…*, so nothing changes silently.
+4. **A batch cancelled before it settles is never announced.** For example, the user
+   navigated away: the epoch it ran under is no longer current.
+5. **It counts files only, in that batch only.** Folders keep their own tier-1 announcement.
+6. **The counts use the row vocabulary,** with zero counts left out:
+   - *different*;
+   - *identical*;
+   - *comparison failed*.
+7. **The shape is RFC-102's polite region,** the Explorer's existing `tier1_announcement`,
+   cleared and then set. There is no new region and no focus change.
+   - A tier-1 announcement in the same moment replaces it, or is replaced by it. The rows
+     still carry every result as their names (F257).
+
+### The message (RFC-101 catalog: plural-aware parts, joined by the translated separator)
+
+| | English | Japanese |
+|---|---|---|
+| Lead | `Files compared — { $summary }` | `ファイルの比較が完了 — { $summary }` |
+| Part | `{ $count } different` | `差分あり { $count } 件` |
+| Part | `{ $count } identical` | `同一 { $count } 件` |
+| Part | `{ $count } failed` | `比較失敗 { $count } 件` |
+| Separator | `, ` | `、` |
+
+**Examples:**
+- *Files compared — 3 different, 10 identical*;
+- *ファイルの比較が完了 — 差分あり 3 件、同一 10 件*;
+- *Files compared — 1 failed*.
+
+### What it doesn't change
+
+- **Linux still won't speak it.** WebKitGTK doesn't send the event live regions need. That is
+  stated in `known-limitations.md`, and this amendment narrows that paragraph rather than
+  removing it.
+- **It needs no new setting.**
+
+### Acceptance (added)
+
+- **The rule is a pure function in `ui-logic`,** unit-tested for every point above. Given a
+  batch's results and whether it is still current, it returns the message or nothing.
+- **Measured on Windows CI through UI Automation:** spoken once per batch, 3 of 3, in the
+  shape handoff 137 used.
+- **The guide:** `known-limitations.md`'s Explorer sentence, and `accessibility.md` if it lists
+  what is announced.
