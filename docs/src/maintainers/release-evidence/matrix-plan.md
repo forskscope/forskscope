@@ -185,7 +185,7 @@ includes F251").
 | P11 — Keyboard and modal safety | Required | Required | Spot-check | Required | N/A | Required |
 | P12 — Session/settings restart | Required | Spot-check | N/A — folds into P08 above, which is already Required on this row | Required | N/A | Required |
 | **P13 — One program (compare/mcp from a terminal)** | Required | Required | **Required (round 2 — was N/A)** — `flatpak run io.github.forskscope.forskscope compare …`/`… mcp --root …` are documented forms (held text, `670fbdc7^`) | **Required — the row's own named risk** (R3: "the Windows console is the platform-specific risk") | N/A | Required |
-| **P14 — Where data lives** | Required | Spot-check | **Still none yet, held open (round 2 — "Required, distinct" was wrong).** The held text names `--data-dir`/`--private` as "on Windows and Linux," full stop — nothing says whether either behaves differently, or means anything at all, inside the sandbox. See `claims-inventory.md`'s Held-claims section: propose asking before stage B writes a harness for an unstated behavior. | Required | N/A | Required — the macOS half is "both modes refused, as documented" (R3), a shorter, N/A-adjacent procedure, not skipped |
+| **P14 — Where data lives** | Required | Spot-check | **Required** (review 298): `--data-dir` and `--private` apply in the sandbox as on any Linux build (no Flatpak branch in the code); a folder beside the program can't exist there. Steps in `claims-inventory.md` | Required | N/A | Required — the macOS half is "both modes refused, as documented" (R3), a shorter, N/A-adjacent procedure, not skipped |
 | **P15 — Accessibility** | Required | Spot-check | Required — "a screen reader (RFC-095 stage 1's method)" is R2's own named Flatpak step | **Required, and includes F251** (R3: Tab/Shift+Tab stay inside an open dialog) | N/A | Required |
 
 `windows-10`'s row is entirely N/A, consistently — it is a withdrawn
@@ -316,17 +316,12 @@ them the same as it confirms the other rows' own forms.
 **P14 — Where data lives (new, R3).** Required everywhere except the
 `windows-10` split stated directly in R3's own text: "Linux: a home-write
 capture; Windows: an equivalent observation; macOS: both modes refused, as
-documented." **`linux-flatpak` stays none yet (round 2 correction — review
-297 §2): not "Required, distinct" as round 1 assumed.** The held
-`installation.md` text (`670fbdc7^`) names `--data-dir`/`--private` as "on
-Windows and Linux," full stop — it never says whether either flag behaves
-differently inside the sandbox, is accepted there at all, or is even
-meaningful given Flatpak already redirects `XDG_DATA_HOME`/etc. into the
-sandbox's own data directory. Asserting "distinct" was round 1 filling a
-silence with an assumption rather than reporting it as one. **Proposed:**
-ask whether these flags apply inside the Flatpak and document the answer,
-before stage B writes a harness that would otherwise test an unstated
-behavior. `macos-aarch64`'s Required procedure is shorter than the other
+documented." **`linux-flatpak` is Required (decided in review 298).** The code
+has no Flatpak branch in choosing where data lives, so `--data-dir` and
+`--private` apply inside the sandbox as on any Linux build. A
+`forskscope-data` folder beside the program can't exist there, because
+`/app` is read-only. The held `installation.md` text says so when it
+publishes. The steps are in `claims-inventory.md`. `macos-aarch64`'s Required procedure is shorter than the other
 rows' (the
 claim itself is "refused," not "writes correctly"), not absent.
 
