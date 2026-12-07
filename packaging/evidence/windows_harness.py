@@ -3977,6 +3977,77 @@ def p11(binary, break_mode=False):
     return 0
 
 
+# ── F109 — missing WebView2 Runtime (RFC-078 B4 stage B) ────────────────────
+
+
+def webview2_missing(binary, break_mode=False):
+    """`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` pointed at a fresh empty
+    directory simulates a missing WebView2 Runtime - proven against a real
+    `windows-latest` runner by `windows-check.yml` (F109/review 111, run
+    `35171995087`: the variable produces a "not found" line that an
+    actually-installed runtime never does). A cold launch (no args) with
+    that variable set must show the native message box (F109's `rfd`
+    dialog), write to stderr, and exit with code 3 -
+    `claims-inventory.md`'s `installation.md:133-136` row.
+
+    `--break`: launches with the variable unset instead, so the runtime is
+    genuinely present and the missing-runtime path can never fire -
+    proving the exit-code-3 assertion below is real, not vacuous.
+    """
+    run_env = dict(os.environ)
+    if not break_mode:
+        empty_dir = tempfile.mkdtemp(prefix="webview2-empty-")
+        run_env["WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"] = empty_dir
+
+    with tempfile.TemporaryDirectory() as cwd:
+        proc = launch(binary, [], cwd, env=run_env)
+        dialog_text = None
+        try:
+            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+            dialog_text = win.window_text() or "\n".join(collect_texts(win))
+            no_button = wait_for_exact(win, "No", control_type="Button", timeout_s=READY_TIMEOUT_S)
+            if no_button is not None:
+                invoke(no_button)
+        except RuntimeError:
+            # No window ever appeared - expected in --break, where the
+            # runtime is present and there is no dialog to connect to.
+            pass
+
+        try:
+            code = proc.wait(timeout=LAUNCH_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            terminate(proc)
+            if break_mode:
+                print(
+                    "OK(break): the process did not exit on its own with the runtime "
+                    "present (no missing-runtime path to trigger) - terminated for cleanup."
+                )
+                return 0
+            print("FAIL: the process did not exit within the timeout", file=sys.stderr)
+            return 1
+
+    if break_mode:
+        if code == 3:
+            print(
+                "FAIL(--break): exited 3 even with WEBVIEW2_BROWSER_EXECUTABLE_FOLDER unset - "
+                "either the runtime is not actually present on this runner, or the check fires "
+                "unconditionally; either way this assertion is not falsifiable as written.",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"OK(break): exited {code} with the runtime present - the exit-3 assertion is real.")
+        return 0
+
+    if code != 3:
+        print(f"FAIL: expected exit code 3, got {code}", file=sys.stderr)
+        return 1
+    if not dialog_text:
+        print("FAIL: no message box text was captured before the process exited", file=sys.stderr)
+        return 1
+    print(f"OK: missing-WebView2 path exited 3; message box text: {dialog_text!r}")
+    return 0
+
+
 CASES = {
     "p01": p01,
     "p02": p02,
@@ -3992,6 +4063,7 @@ CASES = {
     "p10": p10,
     "p11": p11,
     "p12": p12,
+    "webview2_missing": webview2_missing,
 }
 
 

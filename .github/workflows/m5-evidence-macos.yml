@@ -12,10 +12,15 @@ name: M5 Evidence - macOS
 # release) stage B or C actually needs, without editing the workflow body
 # per run.
 #
-# This does NOT and cannot exercise F46 (Gatekeeper) - a CI checkout/download
-# via `gh release download` carries no quarantine attribute, so Gatekeeper
-# never engages here, matching matrix-plan.md §3's F46 note exactly. This
-# workflow is functional evidence only; F46 is verified separately.
+# F46 (RFC-078 B4 stage B, handoff 146, matrix-plan.md §1/R2): a plain
+# `gh release download`/`actions/checkout` never applies the quarantine
+# extended attribute a real browser download would, so Gatekeeper would
+# never engage on its own here. The dedicated `f46_gatekeeper` case
+# (packaging/evidence/macos_harness.py) applies the attribute by hand,
+# confirms `spctl` refuses the quarantined app, then confirms the guide's
+# own `xattr -d` workaround lets it launch - matrix-plan.md's own phrase,
+# "verified as documented." Signing/notarization itself stays the owner's
+# decision; this only verifies the documented workaround.
 #
 # `break_case: true` runs the selected case's built-in falsifiability
 # demonstration (packaging/evidence/macos_harness.py's `--break` flag) -
@@ -31,7 +36,7 @@ on:
       case:
         description: 'Which case to run'
         type: choice
-        options: [p01, p02, p03, p04, p05, p06, p07, p08_exit, p08_continue, p08_reset, p08_fs, p09, p10, p11_modal_focus, p12, recon_settings, recon_explorer, recon_session_save, recon_tab_plus_explorer, recon_generated_pair_alone, recon_f63_investigation, recon_f63_v2_single_call, recon_f63_v3_count_rows_alone, recon_p03_scroll]
+        options: [p01, p02, p03, p04, p05, p06, p07, p08_exit, p08_continue, p08_reset, p08_fs, p09, p10, p11_modal_focus, p12, f46_gatekeeper, recon_settings, recon_explorer, recon_session_save, recon_tab_plus_explorer, recon_generated_pair_alone, recon_f63_investigation, recon_f63_v2_single_call, recon_f63_v3_count_rows_alone, recon_p03_scroll]
         required: true
       break_case:
         description: 'Run in --break mode (falsifiability demonstration)'

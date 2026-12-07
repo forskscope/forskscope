@@ -3410,6 +3410,85 @@ def recon_p03_scroll(binary, break_mode=False):
     return 0
 
 
+# ── F46 — Gatekeeper, verified as documented (RFC-078 B4 stage B) ──────────
+
+
+def f46_gatekeeper(binary, break_mode=False):
+    """`gh release download`/`actions/checkout` never apply the quarantine
+    extended attribute a real browser or `curl`-to-Finder download would,
+    so `matrix-plan.md` §1/F46 (R2) has this case apply it by hand: confirm
+    Gatekeeper refuses the quarantined, unsigned/unnotarized app (`spctl`),
+    then apply the guide's own `xattr -d com.apple.quarantine` workaround
+    and confirm the app actually launches afterward (`--diagnostics`, via
+    `run_diagnostics`, not just a changed `spctl` verdict). This verifies
+    the documented workaround behaves as written - not that the app is
+    signed, which stays the owner's own open decision (R4).
+
+    `--break`: skips applying the quarantine attribute, so there is
+    nothing for Gatekeeper to refuse - proving the refusal assertion below
+    is real, not vacuous.
+    """
+    app_path = str(Path(binary).resolve().parents[2])
+    if not app_path.endswith(".app"):
+        print(
+            f"FAIL: could not derive the .app bundle path from {binary!r} (got {app_path!r})",
+            file=sys.stderr,
+        )
+        return 1
+
+    if not break_mode:
+        quarantine_value = f"0083;{int(time.time()):x};Safari;"
+        subprocess.run(
+            ["xattr", "-w", "com.apple.quarantine", quarantine_value, app_path], check=True
+        )
+
+    spctl1 = subprocess.run(
+        ["spctl", "--assess", "--type", "execute", "-v", app_path],
+        capture_output=True,
+        text=True,
+    )
+    print(f"spctl (quarantined={not break_mode}): exit {spctl1.returncode}: {spctl1.stdout}{spctl1.stderr}")
+
+    if break_mode:
+        if spctl1.returncode != 0:
+            print(
+                "FAIL(--break): spctl still refused with no quarantine attribute applied - "
+                "the refusal assertion is not falsifiable as written",
+                file=sys.stderr,
+            )
+            return 1
+        print("OK(break): without quarantine, spctl does not refuse - the refusal assertion is real.")
+        return 0
+
+    if spctl1.returncode == 0:
+        print(
+            "FAIL: spctl accepted the quarantined, unsigned app - expected Gatekeeper to refuse it",
+            file=sys.stderr,
+        )
+        return 1
+
+    subprocess.run(["xattr", "-d", "com.apple.quarantine", app_path], check=True)
+
+    spctl2 = subprocess.run(
+        ["spctl", "--assess", "--type", "execute", "-v", app_path],
+        capture_output=True,
+        text=True,
+    )
+    print(f"spctl (after xattr -d): exit {spctl2.returncode}: {spctl2.stdout}{spctl2.stderr}")
+    if spctl2.returncode != 0:
+        print("FAIL: spctl still refuses after the guide's xattr -d workaround", file=sys.stderr)
+        return 1
+
+    code, out, err = run_diagnostics(binary)
+    print(f"cold launch after xattr -d: exit {code}\n{out}{err}")
+    if code != 0:
+        print("FAIL: the binary did not launch after the documented workaround", file=sys.stderr)
+        return 1
+
+    print("OK: Gatekeeper refuses the quarantined app; the guide's xattr -d workaround lets it launch.")
+    return 0
+
+
 CASES = {
     "p01": p01,
     "p02": p02,
@@ -3435,6 +3514,7 @@ CASES = {
     "recon_f63_v2_single_call": recon_f63_v2_single_call,
     "recon_f63_v3_count_rows_alone": recon_f63_v3_count_rows_alone,
     "recon_p03_scroll": recon_p03_scroll,
+    "f46_gatekeeper": f46_gatekeeper,
 }
 
 
