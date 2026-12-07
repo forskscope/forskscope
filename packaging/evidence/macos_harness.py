@@ -538,9 +538,9 @@ def p04(binary, break_mode=False):
     outstanding, mirroring F45's shape) rather than silently skipped.
 
     Sequence: apply hunk -> dirty marker ("unsaved", statusbar.rs) appears
-    -> Undo -> dirty marker disappears -> open the advanced panel ("More
-    (British Cross) - actually "More ▼") -> Redo -> dirty marker
-    reappears -> Save -> dirty marker disappears again, `<right>`'s saved
+    -> Undo -> dirty marker disappears -> Redo (RFC-097 stage 3 §4: beside
+    Undo in the primary toolbar now, no "More ▼" panel to open first) ->
+    dirty marker reappears -> Save -> dirty marker disappears again, `<right>`'s saved
     content differs from its pre-edit content, a `.bak` sibling exists
     whose bytes equal the *pre-save* content (the original `right` fixture
     - RFC-077's `SiblingBak` copies the target before overwriting), and no
@@ -603,10 +603,6 @@ def p04(binary, break_mode=False):
                 print(f"FAIL: dirty marker still present after Undo: {r}", file=sys.stderr)
                 return 1
 
-            r = click_wait("More ▼")
-            if not r.startswith("CLICKED"):
-                print(f"FAIL: could not open the advanced panel ('More ▼'): {r}", file=sys.stderr)
-                return 1
             r = click_wait("Redo")
             if not r.startswith("CLICKED"):
                 print(f"FAIL: could not click Redo: {r}", file=sys.stderr)
@@ -1271,7 +1267,7 @@ def p08_reset(binary, break_mode=False):
 def p08_fs(binary, break_mode=False):
     """Filesystem-only checks needing no dialog interaction: a legacy v0
     settings/session pair (F34/M5-A's own fixture format, reused verbatim
-    from `crates/forskscope-core/src/tests/fixtures/persistence/
+    from `crates/forskscope-desktop/src/tests/fixtures/persistence/
     settings-v0.json`/`session-v0.json` - already sanitized, `/tmp/
     fixtures/...` paths, per RFC-078's schema) migrates without loss to a
     versioned envelope, with a `.pre-v2.bak` backup of the original bytes
@@ -1282,10 +1278,10 @@ def p08_fs(binary, break_mode=False):
     must fail.
     """
     v0_settings = (
-        REPO_ROOT / "crates/forskscope-core/src/tests/fixtures/persistence/settings-v0.json"
+        REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/settings-v0.json"
     ).read_text()
     v0_session = (
-        REPO_ROOT / "crates/forskscope-core/src/tests/fixtures/persistence/session-v0.json"
+        REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/session-v0.json"
     ).read_text()
 
     # The v0 session fixture's tab paths are literal `/tmp/fixtures/...`
@@ -1552,7 +1548,7 @@ def p12(binary, break_mode=False):
                 return 1
             time.sleep(0.3)
 
-            r = ui("select_popup_item", "1", "Night", timeout=20)
+            r = ui("select_popup_item", "2", "Night", timeout=20)
             if not r.startswith("SELECTED"):
                 print(f"FAIL: could not select Theme=Night: {r}", file=sys.stderr)
                 return 1
@@ -1560,7 +1556,7 @@ def p12(binary, break_mode=False):
             r = poll_ui(
                 "get_value",
                 "AXPopUpButton",
-                "1",
+                "2",
                 predicate=lambda r: r == "VALUE: Night",
                 timeout=10,
             )
@@ -1575,11 +1571,12 @@ def p12(binary, break_mode=False):
                 flush=True,
             )
 
-            # RFC-097 stage 2 inserted a Contrast popup (#2) between Theme
-            # (#1) and Colour vision (#3), so Language is now popup #4, not
-            # #2 - the same ordinal-by-position reasoning this harness
-            # already uses for Theme, updated for the new field.
-            r = ui("select_popup_item", "4", "日本語", timeout=20)
+            # RFC-097 stage 1 inserted a Text size popup (#1) in front of
+            # Theme, and stage 2 inserted a Contrast popup between Theme
+            # (#2) and Colour vision (#4), so Language is now popup #5, not
+            # #4 - the same ordinal-by-position reasoning this harness
+            # already uses for Theme, updated for both new fields.
+            r = ui("select_popup_item", "5", "日本語", timeout=20)
             if not r.startswith("SELECTED"):
                 print(f"FAIL: could not select Language=日本語: {r}", file=sys.stderr)
                 return 1
@@ -1587,7 +1584,7 @@ def p12(binary, break_mode=False):
             r = poll_ui(
                 "get_value",
                 "AXPopUpButton",
-                "4",
+                "5",
                 predicate=lambda r: r == "VALUE: 日本語",
                 timeout=10,
             )
@@ -1657,7 +1654,7 @@ def p12(binary, break_mode=False):
             r = poll_ui(
                 "get_value",
                 "AXPopUpButton",
-                "1",
+                "2",
                 predicate=lambda r: r == f"VALUE: {expected_theme}",
                 timeout=10,
             )
@@ -1670,7 +1667,7 @@ def p12(binary, break_mode=False):
             r = poll_ui(
                 "get_value",
                 "AXPopUpButton",
-                "4",
+                "5",
                 predicate=lambda r: r == "VALUE: 日本語",
                 timeout=10,
             )

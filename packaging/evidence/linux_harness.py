@@ -629,14 +629,9 @@ def p04(binary, break_mode=False):
                 print("FAIL: Save button did not become disabled again after Undo", file=sys.stderr)
                 return 1
 
-            # Redo lives in the "Advanced" disclosure panel (toolbar.rs),
-            # collapsed by default - reveal it first.
-            more_button = find_by_exact_name(app, "More ▼")
-            if more_button is None:
-                print('FAIL: could not find the "More ▼" disclosure toggle', file=sys.stderr)
-                return 1
-            click(more_button)
-
+            # RFC-097 stage 3 §4: Redo moved beside Undo in the primary
+            # toolbar (toolbar.rs) - no longer under "Advanced", nothing to
+            # expand first.
             redo_button = None
             deadline = time.monotonic() + LAUNCH_TIMEOUT_S
             while time.monotonic() < deadline and redo_button is None:
@@ -644,7 +639,7 @@ def p04(binary, break_mode=False):
                 if redo_button is None:
                     time.sleep(0.5)
             if redo_button is None:
-                print('FAIL: could not find the "Redo" toolbar button after expanding Advanced', file=sys.stderr)
+                print('FAIL: could not find the "Redo" toolbar button', file=sys.stderr)
                 return 1
             click(redo_button)
 
@@ -1488,9 +1483,9 @@ FUTURE_SCHEMA_SESSION = (
 )
 CORRUPT_SESSION = "{not valid json"
 
-SETTINGS_V0_FIXTURE = REPO_ROOT / "crates/forskscope-core/src/tests/fixtures/persistence/settings-v0.json"
-SESSION_V0_FIXTURE = REPO_ROOT / "crates/forskscope-core/src/tests/fixtures/persistence/session-v0.json"
-SETTINGS_V2_FIXTURE = REPO_ROOT / "crates/forskscope-core/src/tests/fixtures/persistence/settings-v2.json"
+SETTINGS_V0_FIXTURE = REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/settings-v0.json"
+SESSION_V0_FIXTURE = REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/session-v0.json"
+SETTINGS_V2_FIXTURE = REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/settings-v2.json"
 
 
 def process_died(proc, timeout_s=2):
