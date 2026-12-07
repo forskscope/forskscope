@@ -132,3 +132,15 @@ and mine (R4).
    wording.
 
 **Reply:** `.git-exclude/review-request/233b-b4-stage-a.md`.
+
+## Round 2 accepted (2026-12-07, review 298)
+
+The architect's last decisions are in `8a46f885`:
+- **P14 on `linux-flatpak` is Required.** The code has no Flatpak branch, and a folder beside
+  the program can't exist in the sandbox.
+- **The KDE System-theme half is covered by testing the mechanism.**
+- **KDE's server-side title bar is a stated limitation.**
+- **The guide's build-from-source sentence** is reworded for users.
+
+**Stage A's plan now waits for the owner's agreement (R4).** It freezes again once the owner
+and the architect agree it.
