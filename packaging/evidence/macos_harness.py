@@ -579,7 +579,7 @@ def p10(binary, break_mode=False):
             [XLSX_BASIC_OLD, XLSX_BASIC_NEW],
             scratch_path,
             home_xlsx,
-            [cell_needle, XLSX_READ_ONLY_MESSAGE],
+            [cell_needle, "A1 [value]: world", XLSX_READ_ONLY_MESSAGE],
         )
         if err is not None:
             print(f"FAIL (xlsx structural compare): {err}", file=sys.stderr)
@@ -3588,18 +3588,22 @@ def recon_gatekeeper(binary, break_mode=False):
         return r
 
     def try_open_and_check(label):
-        subprocess.run(["pkill", "-f", PROC_NAME], capture_output=True)
+        subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
         time.sleep(1)
-        r = subprocess.run(["open", "-W", "-n", app_path], capture_output=True, text=True, timeout=20)
+        # `-x`, not `-f`: this harness's own command line holds the
+        # binary path, so `-f` would match (and kill) the harness itself.
+        # No `-W`: it waits for the app to quit, so a launch that works
+        # would time out (review 301).
+        r = subprocess.run(["open", "-n", app_path], capture_output=True, text=True, timeout=20)
         time.sleep(2)
-        pg = subprocess.run(["pgrep", "-f", PROC_NAME], capture_output=True, text=True)
+        pg = subprocess.run(["pgrep", "-x", PROC_NAME], capture_output=True, text=True)
         launched = bool(pg.stdout.strip())
         print(
             f"PROBE open ({label}): exit={r.returncode} stdout={r.stdout.strip()!r} "
             f"stderr={r.stderr.strip()!r} -> process running after open+pgrep: {launched}",
             flush=True,
         )
-        subprocess.run(["pkill", "-f", PROC_NAME], capture_output=True)
+        subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
         time.sleep(1)
 
     run("spctl", "--status")

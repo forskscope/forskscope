@@ -634,7 +634,7 @@ def p10(binary, break_mode=False):
             binary,
             [XLSX_BASIC_OLD, XLSX_BASIC_NEW],
             env_xlsx,
-            [cell_needle, XLSX_READ_ONLY_MESSAGE],
+            [cell_needle, "A1 [value]: world", XLSX_READ_ONLY_MESSAGE],
             scratch_path,
         )
         if err is not None:

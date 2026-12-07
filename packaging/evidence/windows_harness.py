@@ -2086,7 +2086,7 @@ def p10(binary, break_mode=False):
             binary,
             [XLSX_BASIC_OLD, XLSX_BASIC_NEW],
             scratch_path,
-            [cell_needle, XLSX_READ_ONLY_MESSAGE],
+            [cell_needle, "A1 [value]: world", XLSX_READ_ONLY_MESSAGE],
         )
         if err is not None:
             print(f"FAIL (xlsx structural compare): {err}", file=sys.stderr)
@@ -4096,7 +4096,9 @@ def webview2_missing(binary, break_mode=False):
         dialog_text = None
         try:
             app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
-            dialog_text = win.window_text() or "\n".join(collect_texts(win))
+            # Every text, title included: `window_text()` alone is the box's
+            # title ("ForskScope"), never the message (review 301).
+            dialog_text = "\n".join(collect_texts(win))
             no_button = wait_for_exact(win, "No", control_type="Button", timeout_s=READY_TIMEOUT_S)
             if no_button is not None:
                 invoke(no_button)
