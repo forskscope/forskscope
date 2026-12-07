@@ -120,3 +120,14 @@ Wayland part runs in your isolated session.
 - **Every log ends with its exit status.** Each harness change keeps the existing harness
   tests green.
 - **Commit on local `main`; I check it and push it.**
+
+## B1 accepted (2026-12-07, review 299)
+
+**Pushed** as `97def9aa`, with a header fix (`8e79312e`).
+
+**B2's go-ahead now also covers one `break_case` run per case and platform.** It must fail at
+the assertion it targets. A break that passes, or fails elsewhere, is a harness defect.
+- **The limit:** at most three dispatches in flight at once.
+- **Polling:** every 90 s or more.
+
+**B2 may start.**
