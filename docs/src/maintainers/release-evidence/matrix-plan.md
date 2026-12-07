@@ -270,12 +270,21 @@ pass would miss the one thing this row's save path actually does
 differently.
 
 **P10 (Spot-check on linux-x11, macos-aarch64; N/A on linux-flatpak;
-windows-10 N/A as a withdrawn row).** Low platform-variance risk — this
-case verifies a translated UI message displays and that binary/XLSX
-content is not parsed, not a filesystem or process-lifecycle behavior that
-could plausibly differ per platform. Full depth is reserved for
+windows-10 N/A as a withdrawn row).** Low platform-variance risk. **The case
+is RFC-078's P10 as amended for RFC-085, unchanged:**
+- with binary comparison off, a binary pair shows the localized guidance;
+- with it on, a read-only hex preview, with no merge or save;
+- an `.xlsx` pair compares structurally (sheet and cell changes in the
+  ordinary diff view), with no merge or save.
+
+*(Corrected 2026-12-07, review 300: this paragraph still described the
+`0.167.x` behavior, "binary/XLSX content is not parsed", from before
+`.xlsx` comparison was restored. The case's definition in RFC-078 was
+already current, so no row, case or executor changes.)* None of it is a
+filesystem or process-lifecycle behavior that could plausibly differ per
+platform. Full depth is reserved for
 `linux-wayland` and `windows-11` (the two "Full functional" rows); the
-narrower rows get a lighter confirmation (message renders once) rather
+narrower rows get a lighter confirmation (one `.xlsx` pair compares) rather
 than the full procedure, because RFC-078's acceptance criteria does not
 name P10 as a cross-platform-sensitive case the way P04/P09 (save
 semantics) or P08 (process termination) are. `macos-aarch64` is treated
