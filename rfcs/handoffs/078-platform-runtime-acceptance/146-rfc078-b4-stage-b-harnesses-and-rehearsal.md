@@ -131,3 +131,59 @@ the assertion it targets. A break that passes, or fails elsewhere, is a harness 
 - **Polling:** every 90 s or more.
 
 **B2 may start.**
+
+## B2 round 2 (2026-12-07, after reply 235b and review 300)
+
+**Pushed:**
+- the harness-stale fixes (`3e68b084`);
+- the P10 paragraph in `matrix-plan.md`, corrected to RFC-078's own P10 (`b2524b01`).
+
+**Held:** the two new cases, and the rehearsal record.
+
+1. **A `--break` run must fail.** Both new cases return 0 ("OK(break)") in break mode, which
+   inverts every other case's convention: a break makes the run fail, at the assertion it
+   targets.
+2. **`webview2_missing`:**
+   - check **the documented message text** and **the stderr line**, not only that some text
+     exists (R2: the message, the stderr line, exit code 3);
+   - `--break` removes the empty-folder variable, so the exit-3 assertion fails.
+3. **`f46_gatekeeper`: measure before you assert.** `spctl --assess` judges the signature,
+   not the quarantine flag, so it may refuse this unsigned app in both states. Launching the
+   binary directly may also bypass Gatekeeper.
+   - **First, one exploration run** (within the budget). Record:
+     - `spctl --status`;
+     - `spctl --assess` with and without quarantine;
+     - **`open` (LaunchServices)** with and without quarantine: does the process start
+       (`pgrep`)?
+     - the `com.apple.syspolicy` log lines.
+   - **Then shape the case:** the quarantined app is refused through the same launch path the
+     guide's user takes, and it starts after `xattr -d`.
+4. **P10 is a harness fix, not a plan conflict.** RFC-078's P10 already says `.xlsx` compares
+   (RFC-085). Only the plan's paragraph was stale, and that is corrected.
+   - Rewrite P10 to the three bullets in `matrix-plan.md`'s P10 paragraph, with **real
+     workbooks:** the `basic/` fixture pair from `forskscope-compare`.
+   - Its `--break` still fails at its own assertion.
+5. **Linux `p06`:** find the Explorer tab by its role and name (AT-SPI `page tab`, "Explorer"),
+   never by position. Confirm it live in your session first.
+6. **Linux `p07`'s race:** a flaky case is not evidence.
+   - Wait on a state (the scan finished, the rows present), not on a time.
+   - Run it five times locally, and say how many pass.
+7. **Settings controls located by position (Windows and macOS `p12`).** The harness comment
+   says the combo boxes have no accessible names.
+   - **Check that today,** through UI Automation and the macOS accessibility API.
+   - **If they have names, locate them by name.**
+   - **If they don't, that's a product defect** against `accessibility.md:69`. Report it for
+     me to register, and keep the positions meanwhile.
+8. **Then re-dispatch:**
+   - every case blocked by the fixed bugs;
+   - F70 (Windows `p07`). **If the Explorer lists no rows, stop and report;**
+   - P10 on three platforms;
+   - the two new cases, with their breaks;
+   - the two macOS runs that hit runner capacity.
+
+   B2's budget, refreshed for these.
+
+**The rehearsal record** (`rehearsal-0.205.0/README.md`) follows the final results. Its P10
+section says "a harness fix", not "the plan contradicts itself".
+
+**Reply:** `235c-b4-stage-b2-round-2.md`. **B3 becomes `235d`, and B4 becomes `235e`.**
