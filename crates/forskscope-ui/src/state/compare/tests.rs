@@ -1147,6 +1147,7 @@ fn io_error(operation: forskscope_compare::IoOperation) -> forskscope_compare::C
     forskscope_compare::CoreError::Io {
         path: None,
         operation,
+        kind: forskscope_compare::IoErrorKind::Other, // this helper is about `operation`, not `kind`
         message: "boom".into(),
     }
 }

@@ -799,4 +799,171 @@ mod tests {
             }
         }
     }
+
+    // ── RFC-080's amendment (handoff 145, F256/F259): both languages, against
+    // the real catalog, per the memory lesson these ids exist to honor
+    // (never a copy-based stand-in translator) ───────────────────────────────
+
+    /// F259's own table, both languages — `forskscope-ui-logic`'s
+    /// `failed_row::failed_row_catalog_id`/`side_catalog_id` choose the
+    /// ids; this looks them up for real, the same as a live row would.
+    #[test]
+    fn failed_row_label_matches_the_amendments_table_in_both_languages() {
+        use forskscope_compare::dir::ErrorSide;
+        use forskscope_compare::error::IoErrorKind;
+        use forskscope_ui_logic::explore::failed_row::{failed_row_catalog_id, side_catalog_id};
+
+        let cases: &[(IoErrorKind, ErrorSide, &str, &str)] = &[
+            (
+                IoErrorKind::PermissionDenied,
+                ErrorSide::Left,
+                "Comparison failed: you don't have permission to read the left file",
+                "比較失敗: 左のファイルを読む権限がありません",
+            ),
+            (
+                IoErrorKind::NotFound,
+                ErrorSide::Right,
+                "Comparison failed: the right file was moved or deleted while being compared",
+                "比較失敗: 比較中に右のファイルが移動または削除されました",
+            ),
+            (
+                IoErrorKind::InUse,
+                ErrorSide::Left,
+                "Comparison failed: another program has the left file locked",
+                "比較失敗: 左のファイルを別のプログラムがロックしています",
+            ),
+            (
+                IoErrorKind::LocationUnavailable,
+                ErrorSide::Right,
+                "Comparison failed: the drive or network location of the right file couldn't be read",
+                "比較失敗: 右のファイルがあるドライブまたはネットワークの場所を読めませんでした",
+            ),
+            (
+                IoErrorKind::Other,
+                ErrorSide::Left,
+                "Comparison failed: the left file couldn't be read",
+                "比較失敗: 左のファイルを読めませんでした",
+            ),
+        ];
+        for (kind, side, want_en, want_ja) in cases {
+            let id = failed_row_catalog_id(*kind, *side);
+            let side_word_en = t(Lang::En, side_catalog_id(*side).unwrap());
+            let side_word_ja = t(Lang::Ja, side_catalog_id(*side).unwrap());
+            assert_eq!(
+                tf(Lang::En, id, &[("side", &side_word_en)], None),
+                *want_en,
+                "{kind:?}/{side:?} (en)"
+            );
+            assert_eq!(
+                tf(Lang::Ja, id, &[("side", &side_word_ja)], None),
+                *want_ja,
+                "{kind:?}/{side:?} (ja)"
+            );
+        }
+    }
+
+    /// Falsifies the lookup above: a wrong kind must not pass. Confirmed by
+    /// temporarily swapping `IoErrorKind::PermissionDenied` for
+    /// `IoErrorKind::InUse` in the first case and rerunning - real failure:
+    ///   assertion `left == right` failed: InUse/Left (en)
+    ///     left: "Comparison failed: another program has the left file locked"
+    ///    right: "Comparison failed: you don't have permission to read the left file"
+    /// Reverted; not committed.
+    #[test]
+    fn failed_row_label_kinds_are_genuinely_distinct() {
+        use forskscope_compare::dir::ErrorSide;
+        use forskscope_compare::error::IoErrorKind;
+        use forskscope_ui_logic::explore::failed_row::failed_row_catalog_id;
+
+        let texts: Vec<String> = [
+            IoErrorKind::PermissionDenied,
+            IoErrorKind::NotFound,
+            IoErrorKind::InUse,
+            IoErrorKind::LocationUnavailable,
+            IoErrorKind::Other,
+        ]
+        .into_iter()
+        .map(|k| {
+            tf(
+                Lang::En,
+                failed_row_catalog_id(k, ErrorSide::Left),
+                &[("side", "left")],
+                None,
+            )
+        })
+        .collect();
+        let unique: std::collections::HashSet<&String> = texts.iter().collect();
+        assert_eq!(unique.len(), texts.len(), "{texts:?}");
+    }
+
+    /// Handoff 145 round 2's decision 1: whatever the kind, an unknown
+    /// side keeps the existing "Comparison failed" text — the same id
+    /// folder rows already use — rather than guessing filler for
+    /// `{ $side }`.
+    #[test]
+    fn a_not_known_side_gives_comparison_failed_for_every_kind_in_both_languages() {
+        use forskscope_compare::dir::ErrorSide;
+        use forskscope_compare::error::IoErrorKind;
+        use forskscope_ui_logic::explore::failed_row::failed_row_catalog_id;
+
+        for kind in [
+            IoErrorKind::PermissionDenied,
+            IoErrorKind::NotFound,
+            IoErrorKind::InUse,
+            IoErrorKind::LocationUnavailable,
+            IoErrorKind::Other,
+        ] {
+            let id = failed_row_catalog_id(kind, ErrorSide::NotKnown);
+            assert_eq!(t(Lang::En, id), "Comparison failed", "{kind:?} (en)");
+            assert_eq!(t(Lang::Ja, id), "比較に失敗しました", "{kind:?} (ja)");
+        }
+    }
+
+    /// F256's own two examples, built the same way a live announcement
+    /// would be: `batch_announcement_parts` picks the non-zero parts in
+    /// order, each rendered through `tf` for its own plural form, joined
+    /// by the real translated separator, then substituted into the lead.
+    #[test]
+    fn batch_announcement_matches_the_amendments_examples_in_both_languages() {
+        use forskscope_ui_logic::explore::batch_announcement::{
+            BatchCounts, batch_announcement_parts, batch_part_catalog_id,
+        };
+
+        fn render(lang: Lang, counts: BatchCounts) -> String {
+            let parts = batch_announcement_parts(counts, true, true).expect("something to say");
+            let sep = t(lang, "batch-announcement-separator");
+            let summary = parts
+                .into_iter()
+                .map(|(kind, n)| tf(lang, batch_part_catalog_id(kind), &[], Some(n as i64)))
+                .collect::<Vec<_>>()
+                .join(&sep);
+            tf(
+                lang,
+                "batch-announcement-lead",
+                &[("summary", &summary)],
+                None,
+            )
+        }
+
+        let three_and_ten = BatchCounts {
+            different: 3,
+            identical: 10,
+            failed: 0,
+        };
+        assert_eq!(
+            render(Lang::En, three_and_ten),
+            "Files compared — 3 different, 10 identical"
+        );
+        assert_eq!(
+            render(Lang::Ja, three_and_ten),
+            "ファイルの比較が完了 — 差分あり 3 件、同一 10 件"
+        );
+
+        let one_failed = BatchCounts {
+            different: 0,
+            identical: 0,
+            failed: 1,
+        };
+        assert_eq!(render(Lang::En, one_failed), "Files compared — 1 failed");
+    }
 }

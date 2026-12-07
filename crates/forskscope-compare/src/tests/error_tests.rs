@@ -6,12 +6,13 @@
 //! blocking), write failures are blocking, decode issues are warnings, and
 //! internal faults are blocking with a bug-report hint.
 
-use crate::error::{CoreError, ErrorSeverity, IoOperation, RecoveryHint};
+use crate::error::{CoreError, ErrorSeverity, IoErrorKind, IoOperation, RecoveryHint};
 
 fn io(op: IoOperation) -> CoreError {
     CoreError::Io {
         path: Some(std::path::PathBuf::from("/test/path")),
         operation: op,
+        kind: IoErrorKind::Other, // these tests are about `operation`, not `kind`
         message: "simulated error".into(),
     }
 }

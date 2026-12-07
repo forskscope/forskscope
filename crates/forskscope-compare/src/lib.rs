@@ -43,8 +43,8 @@ pub use encoding::{
     BomPolicy, BomPresence, COMMON_ENCODING_LABELS, NewlinePolicy, NewlineStyle, TextEncoding,
 };
 pub use error::{
-    AppErrorKind, CoreError, ErrorSeverity, IoOperation, RecoveryAction, RecoveryHint, Result,
-    UserMessage,
+    AppErrorKind, CoreError, ErrorSeverity, IoErrorKind, IoOperation, RecoveryAction, RecoveryHint,
+    Result, UserMessage,
 };
 pub use file_kind::{EditabilityClass, FileKind};
 pub use ignore::IgnoreRules;

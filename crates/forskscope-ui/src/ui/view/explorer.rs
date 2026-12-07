@@ -22,10 +22,11 @@ use dioxus_swdir_tree::{DirectoryTree, DisplayFilter, use_scan_driver};
 
 use forskscope_compare::IgnoreRules;
 use forskscope_compare::dir::{
-    DigestOutcome, EntryType, EqualityEvidence, file_digest_equal_with_cancel,
+    DigestOutcome, EntryType, EqualityEvidence, ErrorSide, file_digest_equal_with_cancel,
     list_recursive_for_display_with_rules, recursive_diff_with_rules,
 };
-use forskscope_compare::error::Result as CoreResult;
+use forskscope_compare::error::{IoErrorKind, Result as CoreResult};
+use forskscope_ui_logic::explore::failed_row::{classify_error_kind, classify_error_side};
 
 use crate::i18n::t;
 use crate::state::Store;
@@ -184,14 +185,27 @@ fn classify_entry(rel: &Path, is_dir: bool, l_root: &Path, r_root: &Path) -> Ent
 /// this handoff closes was asserting a verdict nothing measured. `None`
 /// means "establish nothing, apply nothing" (`Cancelled` - the root change
 /// that cancelled this already cleared the map).
-fn classify_digest_outcome(outcome: CoreResult<DigestOutcome>) -> Option<EqualityEvidence> {
+fn classify_digest_outcome(
+    outcome: CoreResult<DigestOutcome>,
+    left: &Path,
+    right: &Path,
+) -> Option<EqualityEvidence> {
     match outcome {
         Ok(DigestOutcome::Equal) => Some(EqualityEvidence::DigestEqual),
         Ok(DigestOutcome::Different) => Some(EqualityEvidence::DigestDifferent),
         Ok(DigestOutcome::Cancelled) => None,
-        Err(e) => Some(EqualityEvidence::Error {
-            message: e.to_string(),
-        }),
+        Err(e) => {
+            // F259: kind and side, found from the real error - never
+            // guessed (ui-logic's own pure rule, so this call site stays
+            // mechanical).
+            let kind = classify_error_kind(&e);
+            let side = classify_error_side(&e, left, right);
+            Some(EqualityEvidence::Error {
+                kind,
+                side,
+                message: e.to_string(),
+            })
+        }
     }
 }
 
@@ -576,13 +590,20 @@ fn start_tier2_file_verify(
         let _permit = sem.acquire_owned().await;
         let (left, right) = (l_root.join(&rel), r_root.join(&rel));
         let file_token = token.clone();
+        let (blocking_left, blocking_right) = (left.clone(), right.clone());
         let joined = tokio::task::spawn_blocking(move || {
-            file_digest_equal_with_cancel(&left, &right, &file_token)
+            file_digest_equal_with_cancel(&blocking_left, &blocking_right, &file_token)
         })
         .await;
         let evidence = match joined {
-            Ok(outcome) => classify_digest_outcome(outcome),
+            Ok(outcome) => classify_digest_outcome(outcome, &left, &right),
+            // A task panic carries no std::io::Error and no side - there is
+            // nothing to classify (F259: ui-logic's own rule, `Other`/
+            // `NotKnown`, is the honest "nothing more is known" value, not
+            // a special case here).
             Err(_) => Some(EqualityEvidence::Error {
+                kind: IoErrorKind::Other,
+                side: ErrorSide::NotKnown,
                 message: "digest comparison task panicked".to_string(),
             }),
         };
@@ -1029,17 +1050,22 @@ pub fn Explorer() -> Element {
                         // `begin_task()` read guard above has already been
                         // dropped - never held across an await.
                         let _permit = sem.acquire_owned().await;
+                        let (blocking_left, blocking_right) = (left_abs.clone(), right_abs.clone());
                         let joined = tokio::task::spawn_blocking(move || {
-                            file_digest_equal_with_cancel(&left_abs, &right_abs, &token)
+                            file_digest_equal_with_cancel(&blocking_left, &blocking_right, &token)
                         })
                         .await;
                         let evidence = match joined {
-                            Ok(outcome) => classify_digest_outcome(outcome),
+                            Ok(outcome) => classify_digest_outcome(outcome, &left_abs, &right_abs),
                             // A join error (the blocking task panicked) has
                             // no real verdict either - F76's second
                             // instance applies here too: establish nothing,
-                            // don't fabricate one.
+                            // don't fabricate one. No std::io::Error and no
+                            // side either (F259: same reasoning as the
+                            // tier-2 file-verify panic path above).
                             Err(_) => Some(EqualityEvidence::Error {
+                                kind: IoErrorKind::Other,
+                                side: ErrorSide::NotKnown,
                                 message: "digest comparison task panicked".to_string(),
                             }),
                         };
@@ -1472,12 +1498,26 @@ mod tests {
         );
         assert!(outcome.is_err(), "a nonexistent path must fail to compare");
 
-        let evidence = classify_digest_outcome(outcome);
+        let evidence = classify_digest_outcome(outcome, missing_a, missing_b);
 
         assert!(
             matches!(evidence, Some(EqualityEvidence::Error { .. })),
             "a failed comparison must be reported as Error, not a fabricated \
              verdict: {evidence:?}"
+        );
+        // F259: `fs::metadata(a)` fails first, before `b` is ever touched,
+        // so the error's own path is `missing_a` - kind `NotFound`, side
+        // `Left`, found from the real error, not assumed.
+        assert!(
+            matches!(
+                evidence,
+                Some(EqualityEvidence::Error {
+                    kind: IoErrorKind::NotFound,
+                    side: ErrorSide::Left,
+                    ..
+                })
+            ),
+            "expected NotFound on the left side: {evidence:?}"
         );
         assert!(
             !matches!(evidence, Some(EqualityEvidence::DigestDifferent)),

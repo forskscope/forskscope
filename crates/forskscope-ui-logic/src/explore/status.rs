@@ -242,7 +242,8 @@ impl RowStatusKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forskscope_compare::dir::{EntryType, EqualityEvidence};
+    use forskscope_compare::dir::{EntryType, EqualityEvidence, ErrorSide};
+    use forskscope_compare::error::IoErrorKind;
 
     // ── RowStatusKind from EqualityEvidence ───────────────────────────────────
 
@@ -319,6 +320,8 @@ mod tests {
     #[test]
     fn error_maps_to_error() {
         let e = EqualityEvidence::Error {
+            kind: IoErrorKind::Other, // this test is about RowStatusKind, not kind/side
+            side: ErrorSide::NotKnown,
             message: "io error".into(),
         };
         assert_eq!(RowStatusKind::from_evidence(&e), RowStatusKind::Error);

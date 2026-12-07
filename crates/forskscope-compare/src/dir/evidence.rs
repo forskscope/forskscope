@@ -18,6 +18,17 @@ pub enum EntryType {
     Directory,
 }
 
+/// Which side of a comparison pair an [`EqualityEvidence::Error`] happened
+/// on (F259, RFC-080's amendment). `NotKnown` when the error carries no
+/// path, or one that matches neither side — found by comparing the error's
+/// own path against the pair's two paths, never guessed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorSide {
+    Left,
+    Right,
+    NotKnown,
+}
+
 /// The evidence behind an equality determination for one path pair.
 ///
 /// Variants are named for what was measured, not for the verdict they lead
@@ -63,7 +74,16 @@ pub enum EqualityEvidence {
     /// entitled to claim identity; tier 1 alone must never reach it.
     TreeIdentical,
     /// One or both sides had an error; comparison result is unreliable.
-    Error { message: String },
+    Error {
+        /// F259: coarse classification, for the failed-row label.
+        kind: crate::error::IoErrorKind,
+        /// F259: which side the error happened on.
+        side: ErrorSide,
+        /// The system's own text — diagnostics only, never shown as the
+        /// label (the label is built from `kind`/`side` through a catalog
+        /// message, not this text).
+        message: String,
+    },
     /// Comparison has not been attempted yet.
     Unknown,
 }

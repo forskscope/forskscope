@@ -1,7 +1,7 @@
 //! AppErrorKind, RecoveryAction, and UserMessage tests (RFC-017 §5, §"Recovery Actions", §"UserMessage").
 
 use crate::error::{
-    AppErrorKind, CoreError, ErrorSeverity, IoOperation, RecoveryAction, UserMessage,
+    AppErrorKind, CoreError, ErrorSeverity, IoErrorKind, IoOperation, RecoveryAction, UserMessage,
 };
 
 // ── AppErrorKind::default_severity ───────────────────────────────────────────
@@ -96,6 +96,7 @@ fn io_read_maps_to_file_read_failed() {
     let err = CoreError::Io {
         path: None,
         operation: IoOperation::Read,
+        kind: IoErrorKind::Other, // this test is about `operation`, not `kind`
         message: "err".into(),
     };
     assert_eq!(AppErrorKind::from_core(&err), AppErrorKind::FileReadFailed);
@@ -106,6 +107,7 @@ fn io_write_maps_to_file_write_failed() {
     let err = CoreError::Io {
         path: None,
         operation: IoOperation::Write,
+        kind: IoErrorKind::Other, // this test is about `operation`, not `kind`
         message: "err".into(),
     };
     assert_eq!(AppErrorKind::from_core(&err), AppErrorKind::FileWriteFailed);
@@ -116,6 +118,7 @@ fn io_backup_maps_to_backup_failed() {
     let err = CoreError::Io {
         path: None,
         operation: IoOperation::CreateBackup,
+        kind: IoErrorKind::Other, // this test is about `operation`, not `kind`
         message: "err".into(),
     };
     assert_eq!(AppErrorKind::from_core(&err), AppErrorKind::BackupFailed);
@@ -240,6 +243,7 @@ fn app_error_from_core_io_read_has_expected_kind_and_recovery() {
     let core_err = CoreError::Io {
         path: Some(std::path::PathBuf::from("/some/file.rs")),
         operation: IoOperation::Read,
+        kind: IoErrorKind::PermissionDenied, // matches the test's own fixture message
         message: "permission denied".into(),
     };
     let app_err = crate::error::AppError::from_core(&core_err);

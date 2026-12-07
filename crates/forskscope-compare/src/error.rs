@@ -33,6 +33,75 @@ pub enum IoOperation {
     CreateBackup,
 }
 
+/// F259: what kind of I/O failure this was, independent of `message`'s
+/// system-supplied text (which is never shown to the user as a label — see
+/// `CoreError::Io`'s own doc comment). Coarser than `std::io::ErrorKind`:
+/// a label has five things to say, not forty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IoErrorKind {
+    /// `std::io::ErrorKind::PermissionDenied`.
+    PermissionDenied,
+    /// `std::io::ErrorKind::NotFound`.
+    NotFound,
+    /// Windows only: raw OS error 32 (`ERROR_SHARING_VIOLATION`) or 33
+    /// (`ERROR_LOCK_VIOLATION`) — neither has its own `std::io::ErrorKind`
+    /// (confirmed against the standard library's own Windows error-code
+    /// table, `sys/io/error/windows.rs`: both fall through to the
+    /// catch-all, unlike e.g. `ERROR_BUSY` → `ResourceBusy`), so this is
+    /// the one case read from `raw_os_error()` instead of `kind()`.
+    InUse,
+    /// `TimedOut`, every socket/network-connectivity kind (`HostUnreachable`,
+    /// `NetworkUnreachable`, `NetworkDown`, `ConnectionRefused`,
+    /// `ConnectionReset`, `ConnectionAborted`, `NotConnected`, `AddrInUse`,
+    /// `AddrNotAvailable`), `StaleNetworkFileHandle` (Unix `ESTALE`, a
+    /// network filesystem's handle outliving the file), and, on Unix,
+    /// raw OS error 5 (`EIO`). `std::io::ErrorKind` does have a dedicated
+    /// `InputOutputError` variant for this, but it's still unstable on this
+    /// toolchain (`io_error_input_output_error`, rust-lang/rust#159066), so
+    /// `EIO` is read from `raw_os_error()` instead, the same way `InUse`
+    /// below reads Windows' two codes.
+    LocationUnavailable,
+    /// Everything else, including every kind this crate never saw a real
+    /// case of (not just the ones instructions name, so "I/O failed, no
+    /// further kind known" stays the honest fallback rather than a panic).
+    Other,
+}
+
+impl IoErrorKind {
+    fn from_std(err: &std::io::Error) -> Self {
+        use std::io::ErrorKind as K;
+        if let Some(code) = err.raw_os_error() {
+            // Windows ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION: no
+            // dedicated ErrorKind (see this variant's own doc comment).
+            if cfg!(windows) && (code == 32 || code == 33) {
+                return Self::InUse;
+            }
+            // Unix EIO: ErrorKind::InputOutputError exists but is still
+            // unstable on this toolchain (see LocationUnavailable's doc
+            // comment) - read the raw code instead.
+            if cfg!(unix) && code == 5 {
+                return Self::LocationUnavailable;
+            }
+        }
+        match err.kind() {
+            K::PermissionDenied => Self::PermissionDenied,
+            K::NotFound => Self::NotFound,
+            K::TimedOut
+            | K::HostUnreachable
+            | K::NetworkUnreachable
+            | K::NetworkDown
+            | K::ConnectionRefused
+            | K::ConnectionReset
+            | K::ConnectionAborted
+            | K::NotConnected
+            | K::AddrInUse
+            | K::AddrNotAvailable
+            | K::StaleNetworkFileHandle => Self::LocationUnavailable,
+            _ => Self::Other,
+        }
+    }
+}
+
 impl fmt::Display for IoOperation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = match self {
@@ -104,6 +173,10 @@ pub enum CoreError {
     Io {
         path: Option<PathBuf>,
         operation: IoOperation,
+        /// F259: coarse classification, for the failed-row label — never
+        /// the system text itself (that stays in `message`, diagnostics
+        /// only; see `IoErrorKind`'s own doc comment).
+        kind: IoErrorKind,
         message: String,
     },
     /// Text decoding failed or produced unusable content.
@@ -143,6 +216,7 @@ impl CoreError {
         Self::Io {
             path: Some(path.into()),
             operation,
+            kind: IoErrorKind::from_std(err),
             message: err.to_string(),
         }
     }
@@ -204,6 +278,7 @@ impl fmt::Display for CoreError {
                 path,
                 operation,
                 message,
+                ..
             } => match path {
                 Some(p) => write!(f, "{operation} failed for `{}`: {message}", p.display()),
                 None => write!(f, "{operation} failed: {message}"),

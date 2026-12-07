@@ -10,7 +10,7 @@ mod recursive;
 pub use digest::{
     DigestOutcome, dir_digest_equal, file_digest_equal, file_digest_equal_with_cancel,
 };
-pub use evidence::{EntryType, EqualityEvidence};
+pub use evidence::{EntryType, EqualityEvidence, ErrorSide};
 pub use listing::{DirectoryListing, FileEntry, list_dir};
 pub use recursive::{
     RecEntry, RecStatus, RecursiveScan, list_recursive_for_display,

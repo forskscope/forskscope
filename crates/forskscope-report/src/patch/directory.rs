@@ -12,7 +12,7 @@ use std::path::Path;
 use forskscope_compare::diff::{DiffOptions, compute_diff};
 use forskscope_compare::dir::{RecStatus, recursive_diff, recursive_diff_with_rules};
 use forskscope_compare::document::{LoadOptions, load_path};
-use forskscope_compare::error::{CoreError, IoOperation, Result};
+use forskscope_compare::error::{CoreError, IoErrorKind, IoOperation, Result};
 use forskscope_compare::file_kind::FileKind;
 use forskscope_compare::{CancellationToken, IgnoreRules};
 
@@ -67,9 +67,13 @@ fn patch_from_scan(
     patch_options: PatchOptions,
 ) -> Result<PatchDocument> {
     if scan.left_root_unreadable {
+        // F259: the scan only records that the root was unreadable, not
+        // the std::io::Error that said so - `Other` is the honest kind
+        // when the real one is already lost, not a guess at it.
         return Err(CoreError::Io {
             path: Some(left_root.to_path_buf()),
             operation: IoOperation::ListDir,
+            kind: IoErrorKind::Other,
             message: "left root could not be read; the patch would be incomplete".to_string(),
         });
     }
@@ -77,6 +81,7 @@ fn patch_from_scan(
         return Err(CoreError::Io {
             path: Some(right_root.to_path_buf()),
             operation: IoOperation::ListDir,
+            kind: IoErrorKind::Other,
             message: "right root could not be read; the patch would be incomplete".to_string(),
         });
     }
@@ -88,9 +93,13 @@ fn patch_from_scan(
         match entry.status {
             RecStatus::Equal | RecStatus::Computing => {}
             RecStatus::Unreadable => {
+                // Same loss as the two root checks above: `RecStatus` keeps
+                // only that the entry was unreadable, not the original
+                // error's kind.
                 return Err(CoreError::Io {
                     path: Some(rel),
                     operation: IoOperation::Read,
+                    kind: IoErrorKind::Other,
                     message:
                         "entry could not be read during the directory scan; the patch would be incomplete"
                             .to_string(),

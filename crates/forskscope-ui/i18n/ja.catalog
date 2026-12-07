@@ -561,3 +561,16 @@ a-file-changed-since-it-was-compared-compare-again-then-detail = 比較した後
 
 session-upgraded = セッションは現在の形式にアップグレードされました。
 settings-upgraded = 設定は現在の形式にアップグレードされました。
+
+failed-row-no-permission = 比較失敗: { $side }のファイルを読む権限がありません
+failed-row-gone = 比較失敗: 比較中に{ $side }のファイルが移動または削除されました
+failed-row-in-use = 比較失敗: { $side }のファイルを別のプログラムがロックしています
+failed-row-location-unavailable = 比較失敗: { $side }のファイルがあるドライブまたはネットワークの場所を読めませんでした
+failed-row-other = 比較失敗: { $side }のファイルを読めませんでした
+failed-row-side-left = 左
+failed-row-side-right = 右
+batch-announcement-lead = ファイルの比較が完了 — { $summary }
+batch-announcement-different.other = 差分あり { $count } 件
+batch-announcement-identical.other = 同一 { $count } 件
+batch-announcement-failed.other = 比較失敗 { $count } 件
+batch-announcement-separator = 、

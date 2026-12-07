@@ -649,3 +649,28 @@ a-file-changed-since-it-was-compared-compare-again-then-detail = A file changed 
 
 session-upgraded = Your session was upgraded to the current format.
 settings-upgraded = Your settings were upgraded to the current format.
+
+# RFC-080's amendment, 2026-12-07 (handoff 145, F256/F259): "every Explorer
+# row is heard". Part 3 (wiring these into the Explorer's automatic digest
+# pass) waits on handoff 141's stage 2; these ids are not called from the
+# live Explorer yet. Their only call sites today are i18n/mod.rs's own
+# tests below, exercising `forskscope-ui-logic`'s pure decision functions
+# (`explore::failed_row`, `explore::batch_announcement`) against the real
+# table — so `cargo xtask i18n`'s "no unused message" check sees them as
+# used, the same convention `test-fixture-plural` above already
+# established.
+failed-row-no-permission = Comparison failed: you don't have permission to read the { $side } file
+failed-row-gone = Comparison failed: the { $side } file was moved or deleted while being compared
+failed-row-in-use = Comparison failed: another program has the { $side } file locked
+failed-row-location-unavailable = Comparison failed: the drive or network location of the { $side } file couldn't be read
+failed-row-other = Comparison failed: the { $side } file couldn't be read
+failed-row-side-left = left
+failed-row-side-right = right
+batch-announcement-lead = Files compared — { $summary }
+batch-announcement-different.one = { $count } different
+batch-announcement-different.other = { $count } different
+batch-announcement-identical.one = { $count } identical
+batch-announcement-identical.other = { $count } identical
+batch-announcement-failed.one = { $count } failed
+batch-announcement-failed.other = { $count } failed
+batch-announcement-separator = , 

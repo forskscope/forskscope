@@ -236,6 +236,24 @@ const DYNAMIC_LOOKUP_IDS: &[&str] = &[
     // call this scan can see.
     "session-upgraded",
     "settings-upgraded",
+    // RFC-080's amendment (handoff 145, F256/F259): `forskscope-ui-logic`'s
+    // `explore::failed_row::failed_row_catalog_id`/`side_catalog_id` and
+    // `explore::batch_announcement::batch_part_catalog_id` return a
+    // computed `&'static str`, the same shape as the theme/contrast
+    // choice ids above - every call site passes the id as a variable, not
+    // a literal, by construction. Used today only by `i18n/mod.rs`'s own
+    // tests (Part 3, wiring these into the live Explorer, waits on
+    // handoff 141's stage 2).
+    "failed-row-no-permission",
+    "failed-row-gone",
+    "failed-row-in-use",
+    "failed-row-location-unavailable",
+    "failed-row-other",
+    "failed-row-side-left",
+    "failed-row-side-right",
+    "batch-announcement-different",
+    "batch-announcement-identical",
+    "batch-announcement-failed",
 ];
 
 /// The plural forms each language's CLDR cardinal rule requires, for any
