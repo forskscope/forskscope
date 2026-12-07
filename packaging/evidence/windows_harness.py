@@ -3986,21 +3986,34 @@ def webview2_missing(binary, break_mode=False):
     `windows-latest` runner by `windows-check.yml` (F109/review 111, run
     `35171995087`: the variable produces a "not found" line that an
     actually-installed runtime never does). A cold launch (no args) with
-    that variable set must show the native message box (F109's `rfd`
-    dialog), write to stderr, and exit with code 3 -
+    that variable set must print `webview2.rs`'s exact stderr line, show
+    `main.rs`'s exact dialog text (`check_webview2_or_exit`,
+    `en.catalog` lines 143-144), and exit with code 3 -
     `claims-inventory.md`'s `installation.md:133-136` row.
 
-    `--break`: launches with the variable unset instead, so the runtime is
-    genuinely present and the missing-runtime path can never fire -
-    proving the exit-code-3 assertion below is real, not vacuous.
-    """
+    RFC-078 B4 stage B2 round 2 (review 300 items 1-2): the first version
+    of this case gave `--break` its own separate pass/fail branch instead
+    of letting one changed input drive the SAME assertions to their
+    natural FAIL path, and only checked that *some* text was present
+    rather than the documented message. Fixed: `--break` just leaves the
+    variable unset (the runtime genuinely present), so `code == 3` and
+    the stderr/dialog-text assertions below fail on their own, the same
+    way every other case's `--break` does; no separate branch."""
     run_env = dict(os.environ)
     if not break_mode:
         empty_dir = tempfile.mkdtemp(prefix="webview2-empty-")
         run_env["WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"] = empty_dir
 
+    expected_stderr = "the Microsoft Edge WebView2 Runtime is not installed"
+    expected_dialog = (
+        "ForskScope needs the Microsoft Edge WebView2 Runtime, which is "
+        "not installed on this computer. Open the download page?"
+    )
+
     with tempfile.TemporaryDirectory() as cwd:
-        proc = launch(binary, [], cwd, env=run_env)
+        proc = subprocess.Popen(
+            [str(binary)], cwd=str(cwd), env=run_env, stderr=subprocess.PIPE, text=True
+        )
         dialog_text = None
         try:
             app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
@@ -4016,35 +4029,36 @@ def webview2_missing(binary, break_mode=False):
         try:
             code = proc.wait(timeout=LAUNCH_TIMEOUT_S)
         except subprocess.TimeoutExpired:
+            # In `--break`, the runtime is genuinely present, so the
+            # process runs normally and never exits on its own - the
+            # same natural mismatch the assertions below need, not a
+            # separate pass/fail branch: `code` becomes whatever
+            # `terminate()` leaves it as (never 3), so `code != 3` below
+            # fails this case on its own, same as a real regression
+            # would.
             terminate(proc)
-            if break_mode:
-                print(
-                    "OK(break): the process did not exit on its own with the runtime "
-                    "present (no missing-runtime path to trigger) - terminated for cleanup."
-                )
-                return 0
-            print("FAIL: the process did not exit within the timeout", file=sys.stderr)
-            return 1
-
-    if break_mode:
-        if code == 3:
-            print(
-                "FAIL(--break): exited 3 even with WEBVIEW2_BROWSER_EXECUTABLE_FOLDER unset - "
-                "either the runtime is not actually present on this runner, or the check fires "
-                "unconditionally; either way this assertion is not falsifiable as written.",
-                file=sys.stderr,
-            )
-            return 1
-        print(f"OK(break): exited {code} with the runtime present - the exit-3 assertion is real.")
-        return 0
+            try:
+                code = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                code = proc.returncode
+        stderr_text = proc.stderr.read() if proc.stderr else ""
 
     if code != 3:
         print(f"FAIL: expected exit code 3, got {code}", file=sys.stderr)
         return 1
-    if not dialog_text:
-        print("FAIL: no message box text was captured before the process exited", file=sys.stderr)
+    if expected_stderr not in stderr_text:
+        print(
+            f"FAIL: expected {expected_stderr!r} in stderr, got {stderr_text!r}",
+            file=sys.stderr,
+        )
         return 1
-    print(f"OK: missing-WebView2 path exited 3; message box text: {dialog_text!r}")
+    if not dialog_text or expected_dialog not in dialog_text:
+        print(
+            f"FAIL: expected {expected_dialog!r} in the message box text, got {dialog_text!r}",
+            file=sys.stderr,
+        )
+        return 1
+    print("OK: missing-WebView2 path exited 3; stderr and dialog text both matched.")
     return 0
 
 
