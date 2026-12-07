@@ -317,6 +317,40 @@ def find_exact(win, text, control_type=None):
     return None
 
 
+def find_pane_more_buttons(win):
+    """Both panes' "More" (⋯) buttons, in DOM order (left pane first) -
+    the Windows analogue of `linux_harness.py`'s `navigate_pane_to` pane-
+    group scoping, which has no equivalent group-by-aria-label lookup
+    here; relying on DOM order instead is the same convention this
+    function's own pre-F185 "✎"/"⌂" lookups already used (`edit_buttons[:2]`,
+    `home_buttons[0]`). F185 moved Home folder/Open folder/Edit path out
+    of their own standalone buttons into this "More" menu
+    (`dir_pane.rs`), on both platforms - the same shared Dioxus markup,
+    just rendered through UI Automation here instead of AT-SPI."""
+    return [b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "More"]
+
+
+def open_pane_menu_and_click(win, more_btn, item_text_contains, timeout_s=LAUNCH_TIMEOUT_S):
+    """Invokes a pane's "More" button, then polls for and invokes the
+    menu item whose text contains `item_text_contains` (the menu item's
+    accessible name concatenates its visible label with a shortcut hint,
+    e.g. "Home folderAlt+Home", so a substring match is required, not an
+    exact one - same reasoning as `linux_harness.py`'s "Edit path"
+    lookup). Returns the invoked item, or `None` if it never appeared."""
+    invoke(more_btn)
+    item = None
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        item = find_by_text_containing(win, item_text_contains)
+        if item is not None:
+            break
+        time.sleep(0.3)
+    if item is None:
+        return None
+    invoke(item)
+    return item
+
+
 def wait_for_exact(win, text, control_type=None, timeout_s=READY_TIMEOUT_S):
     """Polls `find_exact` until it succeeds or `timeout_s` elapses -
     re-searches the live tree every iteration rather than caching a
@@ -3525,18 +3559,19 @@ def p07(binary, break_mode=False):
                         file=sys.stderr,
                     )
                     print(f"  seeded settings.json: {(config_dir / 'settings.json').read_text()!r}", file=sys.stderr)
-                    edit_buttons = [
-                        b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "✎"
-                    ]
-                    if len(edit_buttons) < 2:
-                        print(f"FAIL: expected 2 path-edit ('✎') buttons, found {len(edit_buttons)}", file=sys.stderr)
+                    more_buttons = find_pane_more_buttons(win)
+                    if len(more_buttons) < 2:
+                        print(f"FAIL: expected 2 pane 'More' buttons, found {len(more_buttons)}", file=sys.stderr)
                         debug_dump(texts)
                         return 1
-                    for edit_btn in edit_buttons[:2]:
-                        invoke(edit_btn)
+                    for more_btn in more_buttons[:2]:
+                        edit_item = open_pane_menu_and_click(win, more_btn, "Edit path")
+                        if edit_item is None:
+                            print("FAIL: pane's 'More' menu never showed an 'Edit path' item", file=sys.stderr)
+                            return 1
                         edit_field = wait_for_first(win, "Edit", timeout_s=LAUNCH_TIMEOUT_S)
                         if edit_field is None:
-                            print("FAIL: path-edit input never appeared after clicking '✎'", file=sys.stderr)
+                            print("FAIL: path-edit input never appeared after clicking 'Edit path'", file=sys.stderr)
                             return 1
                         try:
                             set_value_text(edit_field, str(browse))
@@ -3546,19 +3581,26 @@ def p07(binary, break_mode=False):
                     ok, texts, missing = wait_for_tokens(win, ["left_root", "right_root"], timeout_s=READY_TIMEOUT_S)
                     if not ok:
                         # One more, cheap diagnostic before giving up:
-                        # click Home ('⌂') on the left pane and see whether
-                        # a REAL, pre-existing directory (not a freshly
-                        # created fixture) shows any row at all - if even
-                        # the home directory renders nothing, that rules
+                        # click Home folder on the left pane (via its
+                        # "More" menu - F185 moved it off its own
+                        # standalone button) and see whether a REAL,
+                        # pre-existing directory (not a freshly created
+                        # fixture) shows any row at all - if even the
+                        # home directory renders nothing, that rules
                         # out anything specific to this fixture (freshly
                         # created temp dirs, their permissions, etc.) and
                         # points at the directory-scan mechanism itself.
-                        home_buttons = [
-                            b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "⌂"
-                        ]
-                        home_diag = "no '⌂' button found"
-                        if home_buttons:
-                            invoke(home_buttons[0])
+                        left_more_buttons = find_pane_more_buttons(win)
+                        home_item = (
+                            open_pane_menu_and_click(win, left_more_buttons[0], "Home folder")
+                            if left_more_buttons
+                            else None
+                        )
+                        if not left_more_buttons:
+                            home_diag = "no pane 'More' button found"
+                        elif home_item is None:
+                            home_diag = "'More' menu never showed a 'Home folder' item"
+                        else:
                             # Generous, diagnostic-only budget (P06's own
                             # precedent: this app+runner combination has
                             # been found slower than assumed before) -
@@ -3588,11 +3630,17 @@ def p07(binary, break_mode=False):
                         return 1
                     print("  real PathBar navigation succeeded where the settings-restored initial listing did not", file=sys.stderr)
 
+                # Up is still its own standalone button, but with a real
+                # accessible name now (`dir_pane.rs`'s `aria_label`,
+                # "Go up one directory") - a bare button with no
+                # aria-label falls back to its own text content, which is
+                # the only reason the glyph ever matched here; now that
+                # it has one, the glyph stopped being the accessible name.
                 up_buttons = [
-                    b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "↑"
+                    b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "Go up one directory"
                 ]
                 if not up_buttons:
-                    print('FAIL: could not find the "Go up one directory" (↑) button', file=sys.stderr)
+                    print('FAIL: could not find the "Go up one directory" button', file=sys.stderr)
                     return 1
                 invoke(up_buttons[0])
 

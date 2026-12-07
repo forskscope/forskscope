@@ -150,6 +150,27 @@ def find_by_role_and_name(node, role_name, exact_name, depth=0, max_depth=60):
     return None
 
 
+def find_by_role_and_name_containing(node, role_name, substring, depth=0, max_depth=60):
+    """Like `find_by_role_and_name`, but a substring match on the name -
+    needed wherever the exact rendered label isn't known up front (e.g. a
+    tab's own label can carry extra disambiguating context RFC-104 §2
+    adds, dirty/loading suffixes, etc.), while still scoping by role so a
+    name substring that could otherwise match more than one kind of
+    element (a tab *and*, elsewhere, plain text showing the same
+    filename) only ever matches the one role asked for."""
+    if depth > max_depth:
+        return None
+    if _role_name_or_empty(node) == role_name and substring in _name_or_empty(node):
+        return node
+    for i in range(_child_count_or_zero(node)):
+        child = _child_at_or_none(node, i)
+        if child is not None:
+            found = find_by_role_and_name_containing(child, role_name, substring, depth + 1, max_depth)
+            if found is not None:
+                return found
+    return None
+
+
 def click(node):
     """Invoke a button's primary action via AT-SPI's Action interface -
     directly triggers the same Dioxus `onclick` handler a real mouse click
@@ -197,6 +218,35 @@ def type_into_field(node, window_title, text):
     # than a clean failure - a real, reproducible synthesis-speed defect
     # in this harness, not a flake. A per-keystroke delay fixes it.
     subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "80", text], check=True, timeout=30)
+    time.sleep(0.3)
+
+
+def close_tab_via_keyboard(node, window_title):
+    """Closes a comparison tab the only way it's reachable at all: the ×
+    close button is a DOM *sibling* of the tab, deliberately kept out of
+    the tab's own accessible subtree (RFC-087 §1 - see `tabs.rs`'s
+    `TabItem` doc comment: WebKitGTK's `do_action` resolves a composite
+    element's action by walking *any* clickable DOM descendant, ARIA role
+    and `aria-hidden` notwithstanding, so nesting the × inside the tab
+    made `do_action` on the tab fire the close button instead of
+    selecting it). The close button itself carries `aria_hidden="true"`
+    and only a generic, non-per-tab `title` - there is no accessible
+    element to find by name here at all, named or not. The one real path
+    is the one RFC-087 actually ships: Delete, while the tab itself has
+    keyboard focus (`tabs.rs`'s own `onkeydown`, `Key::Delete`).
+
+    `click()` (AT-SPI `do_action`) does not establish real X11/DOM
+    keyboard focus the way a genuine click does - same reasoning
+    `type_into_field` above already applies to the path-entry field, so
+    this clicks `node`'s own on-screen center via real XTEST synthesis
+    first, then sends a real `Delete` keypress."""
+    ext = extents(node)
+    cx, cy = ext.x + ext.width // 2, ext.y + ext.height // 2
+    subprocess.run(["xdotool", "search", "--onlyvisible", "--name", window_title], timeout=15)
+    subprocess.run(["xdotool", "mousemove", "--sync", str(cx), str(cy)], check=True, timeout=15)
+    subprocess.run(["xdotool", "click", "1"], check=True, timeout=15)
+    time.sleep(0.3)
+    subprocess.run(["xdotool", "key", "Delete"], check=True, timeout=15)
     time.sleep(0.3)
 
 
@@ -1481,11 +1531,25 @@ def p06(binary, break_mode=False):
                 return 1
             click(compare_btn)
 
-            close_a = find_by_name_containing(app, "Close pair-a-left.txt")
-            if close_a is None:
-                print("FAIL: could not find pair A's tab-close button", file=sys.stderr)
+            # RFC-087 §1: the × close button is deliberately kept out of
+            # the tab's own accessible subtree (and `aria_hidden`), so
+            # there is no "Close ..." element to find by name at all -
+            # confirmed by inspection (round 3), not a selector typo. The
+            # one accessible path is the one RFC-087 actually ships:
+            # select the tab, then Delete.
+            tab_a = None
+            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+            while time.monotonic() < deadline:
+                tab_a = find_by_role_and_name_containing(app, "page tab", "pair-a-left.txt")
+                if tab_a is not None:
+                    break
+                time.sleep(0.3)
+            if tab_a is None:
+                print("FAIL: could not find pair A's tab", file=sys.stderr)
                 return 1
-            click(close_a)
+            click(tab_a)
+            time.sleep(0.3)
+            close_tab_via_keyboard(tab_a, "ForskScope")
 
             required_marker = "PAIR-A-MARKER" if break_mode else "PAIR-B-MARKER"
             found = None
@@ -2405,28 +2469,58 @@ def p07(binary, break_mode=False):
             if app is None:
                 print("FAIL: forskscope never registered (navigation-history launch)", file=sys.stderr)
                 return 1
-            # dir_pane.rs's Up/Home buttons carry only a `title` tooltip
-            # ("Go up one directory"/"Home directory"), never an
-            # aria_label - their AT-SPI accessible name is their glyph
-            # text content instead ("↑"/"⌂"), the same pattern already
-            # established for this exact path-bar's Edit-path button
-            # ("✎", not "Edit path") in navigate_pane_to.
-            up_buttons, home_buttons = [], []
+            # Up is still its own standalone button, with a real
+            # `aria_label` (`dir_pane.rs:309`, "Go up one directory") -
+            # this check used to search for its glyph text ("↑") instead,
+            # which happened to work only because a *bare* HTML button
+            # with no `aria-label` falls back to its own text content;
+            # once it got one, the glyph stopped being the accessible
+            # name at all (round 3, this same CI dispatch). Home is no
+            # longer a standalone button: F185 moved it into the pane's
+            # "More" menu alongside Edit path (`dir_pane.rs:173`,
+            # `pathbar-menu-label` "Home folder") - same root cause
+            # `navigate_pane_to` was already fixed for in round 2, never
+            # ported to this second call site.
+            up_buttons = []
             deadline = time.monotonic() + LAUNCH_TIMEOUT_S
             while time.monotonic() < deadline:
                 up_buttons = []
-                find_all_by_name_containing(app, "↑", up_buttons)
-                home_buttons = []
-                find_all_by_name_containing(app, "⌂", home_buttons)
-                if up_buttons and home_buttons:
+                find_all_by_name_containing(app, "Go up one directory", up_buttons)
+                if up_buttons:
                     break
                 time.sleep(0.3)
-            if not up_buttons or not home_buttons:
-                print("FAIL: could not find the left pane's Up/Home navigation buttons", file=sys.stderr)
+            if not up_buttons:
+                print("FAIL: could not find the left pane's Up navigation button", file=sys.stderr)
                 return 1
             click(up_buttons[0])
             time.sleep(0.3)
-            click(home_buttons[0])
+
+            pane_node = None
+            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+            while time.monotonic() < deadline:
+                pane_node = find_by_name_containing(app, "Left pane")
+                if pane_node is not None:
+                    break
+                time.sleep(0.3)
+            if pane_node is None:
+                print("FAIL: could not find the left pane's group", file=sys.stderr)
+                return 1
+            more_btn = find_by_exact_name(pane_node, "More")
+            if more_btn is None:
+                print("FAIL: could not find the left pane's 'More' button", file=sys.stderr)
+                return 1
+            click(more_btn)
+            home_item = None
+            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+            while time.monotonic() < deadline:
+                home_item = find_by_name_containing(app, "Home folder")
+                if home_item is not None:
+                    break
+                time.sleep(0.3)
+            if home_item is None:
+                print("FAIL: 'More' menu never showed a 'Home folder' item", file=sys.stderr)
+                return 1
+            click(home_item)
         finally:
             terminate(proc)
 

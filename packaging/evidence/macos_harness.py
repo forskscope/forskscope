@@ -3593,14 +3593,23 @@ def recon_gatekeeper(binary, break_mode=False):
         # `-x`, not `-f`: this harness's own command line holds the
         # binary path, so `-f` would match (and kill) the harness itself.
         # No `-W`: it waits for the app to quit, so a launch that works
-        # would time out (review 301).
-        r = subprocess.run(["open", "-n", app_path], capture_output=True, text=True, timeout=20)
+        # would time out (review 301). A quarantined, unsigned app can
+        # still make `open` itself hang past any reasonable timeout - this
+        # IS the real decision surface (an interactive Gatekeeper prompt
+        # with nothing in a headless CI session able to answer it), not
+        # a flake to retry past - so a timeout here is caught and reported
+        # as its own observed state, not left to crash the whole probe
+        # the way a prior run's own `TimeoutExpired` did (round 3, F46).
+        try:
+            r = subprocess.run(["open", "-n", app_path], capture_output=True, text=True, timeout=20)
+            open_result = f"exit={r.returncode} stdout={r.stdout.strip()!r} stderr={r.stderr.strip()!r}"
+        except subprocess.TimeoutExpired:
+            open_result = "did not return within 20s (treated as its own observed state, not an error)"
         time.sleep(2)
         pg = subprocess.run(["pgrep", "-x", PROC_NAME], capture_output=True, text=True)
         launched = bool(pg.stdout.strip())
         print(
-            f"PROBE open ({label}): exit={r.returncode} stdout={r.stdout.strip()!r} "
-            f"stderr={r.stderr.strip()!r} -> process running after open+pgrep: {launched}",
+            f"PROBE open ({label}): {open_result} -> process running after open+pgrep: {launched}",
             flush=True,
         )
         subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
