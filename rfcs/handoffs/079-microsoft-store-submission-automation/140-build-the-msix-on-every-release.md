@@ -164,3 +164,14 @@
 `229-evidence/`.
 - **Every log ends with its command's exit status.**
 - **First line:** whether the `git grep` above leaves only the expected hits.
+
+## Closed (2026-12-07)
+
+**Accepted with the architect's changes** (review 296), and pushed as `96b10ee7`:
+- the artifact is named `store-msix-<tag>`;
+- the threat model's §6 names the old credential as a residual concern until the owner
+  removes it.
+
+**Proven by dispatch for `0.205.0`** (run `47722374508`): the package was built, installed,
+launched and downloaded. It has the Store identity, `0.205.0.0`, is unsigned and holds the
+three license files. **The call from `release.yml` is proven at the next tag.**

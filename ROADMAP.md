@@ -1462,7 +1462,7 @@ were in `proposed/`. Nothing checks this — see **F83**.
 | 042 | Ongoing | Roadmap (this document) |
 | 074 | Pre-v1 stabilization | Umbrella schedule, milestones, gates, and final go/no-go package |
 | 078 | Milestone M5 | Platform runtime acceptance and retained release evidence |
-| 079 | **Amended 2026-12-07** (owner): no Store API token, so the submission half is retired; CI builds and validates the MSIX on every release tag and the owner uploads it by hand. **Handoff 140**, for the next release | Microsoft Store submission automation — **accepted, amended**: build on every release, submit by hand. F106 (a) and (b) become moot when handoff 140 ships |
+| 079 | **Amended 2026-12-07** (owner): no Store API token, so the submission half is retired. **Handoff 140 shipped** (`96b10ee7`, review 296): CI builds and validates the MSIX on every tag, as artifact `store-msix-<tag>`, and the owner uploads it by hand. Proven by dispatch for `0.205.0` (run `47722374508`). Moves to `done/` when the next tag proves the `release.yml` call. **Owner:** delete the `store-publish` Environment and its secrets, and revoke the Entra ID client secret | Microsoft Store packaging — **accepted, amended**: build on every release, submit by hand. F106 (a) and (b) are moot: nothing submits through the API |
 | 081 | **Implemented `8e54e44`** (review 102); stays **accepted** until the owner moves it to `done/`. Real pushes have run since 0.176.0, each verified against the tag tarball | AUR publication automation — **accepted**; publishing is a `workflow_dispatch` of `aur-publish.yml` per release (`release.md` step 5) |
 
 *(The four RFCs once marked* disposition needed *moved to `done/` on 2026-09-02; no row carries that mark now.)*
