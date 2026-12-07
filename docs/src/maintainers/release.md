@@ -308,13 +308,14 @@ What that means for a maintainer:
    > resolve to one, so releases were being missed.
    >
    > **The gate moved rather than disappeared (F147/F158, handoff 061).**
-   > `aur-publish.yml` and `store-submit.yml` no longer trigger on this release
-   > existing — neither has a `release:` trigger at all, and F158 found that a
-   > `GITHUB_TOKEN`-authored publish event never started them in the first
-   > place, so there was nothing actually guarding this. Each now runs only on
-   > an explicit `workflow_dispatch`: see steps 5 and 6 below. The gate is on
-   > distribution, not visibility — exactly the trade this paragraph used to
-   > say still needed making.
+   > `aur-publish.yml` no longer triggers on this release existing — it has no
+   > `release:` trigger at all, and F158 found that a `GITHUB_TOKEN`-authored
+   > publish event never started it in the first place, so there was nothing
+   > actually guarding this. It now runs only on an explicit
+   > `workflow_dispatch`: see step 5 below. The gate is on distribution, not
+   > visibility — exactly the trade this paragraph used to say still needed
+   > making. The Microsoft Store has no such gate to keep: nothing submits to
+   > it automatically, and the maintainer uploads the package (step 6).
 5. **Publish to the AUR by dispatching `.github/workflows/aur-publish.yml`
    yourself** (RFC-081) — publishing the release above does not start it
    (F147/F158, handoff 061):
@@ -458,62 +459,39 @@ What that means for a maintainer:
    releases behind between `0.170.1` and `0.173.0` for exactly that reason,
    with nothing reporting it at the time. `audit.yml`'s scheduled check now
    catches this within a day either way (F147).
-6. **Submit to the Microsoft Store by dispatching
-   `.github/workflows/store-submit.yml` yourself** (RFC-079) — publishing the
-   release above does not start it either (F147/F158, handoff 061):
+6. **Download the Microsoft Store package `release.yml` built, and upload it
+   yourself** (RFC-079, amended 2026-12-07). `release.yml`'s "Microsoft Store
+   package" job builds and validates the MSIX on every tag and keeps it as a
+   90-day workflow artifact. It is not a release asset: an unsigned package
+   can't be installed by users, so offering it on the release page would
+   mislead them.
 
    ```sh
-   gh workflow run store-submit.yml -f tag=${VER} -f dry_run=false
+   gh run list --workflow release.yml --branch ${VER} --limit 1   # shows the run ID
+   gh run download <run-id> -n store-msix-${VER}
    ```
 
-   **No submission has succeeded since 0.174.0.** The dispatch fails at the
-   Partner Center step, which waits on the owner's account work (F106 (b)).
-   - So **the Store listing is not updated with each release** (F189), and the
-     user guide says so.
+   then upload `forskscope-${VER}.msix` in [Partner
+   Center](https://partner.microsoft.com/dashboard). **The version must be
+   higher than the last one submitted** — a version is spent once it's
+   uploaded (F103).
+
+   - So **the Store listing is not updated with each release** (F189), and
+     the user guide says so.
    - The listing copy is tracked in `packaging/windows/store-listing/`.
 
-   What follows describes the dispatched path as designed, and applies once
-   that account work is done. It checks out
-   the released tag, builds the MSIX, validates it (manifest version against
-   the tag, `Identity`/`Publisher`/`PublisherDisplayName` against the tracked
-   Store identity, every manifest-referenced asset present, and — the
-   expensive check — **installs and launches the package for real**, signed
-   with a throwaway validation-only certificate the workflow generates and
-   discards; the real, unsigned MSIX that gets uploaded is never touched by
-   that signing step), then submits through the Microsoft Store submission
-   API. **This is submission, not publication** — Microsoft's certification
-   runs asynchronously and can take hours to days, so the workflow reports a
-   submission ID and its status at the time polling ended and stops; watch
-   [Partner Center](https://partner.microsoft.com/dashboard) for the
-   certification outcome. A failure before submission leaves Partner Center
-   untouched; a rejection after submission arrives by mail and is a human
-   recovery (see below) — never fixed by editing the published GitHub
-   release, which is immutable.
+   **If the packaging job failed,** the release itself still published — it
+   does not wait on this job — so check the run, fix the problem, and
+   dispatch `store-package.yml` for the tag (see *Resubmitting to the
+   Store*, below) rather than re-cutting.
 
-   > ### Do not open an automated submission in Partner Center
-   >
-   > **Once the API creates a submission, change it only through the API.**
-   > This is Microsoft's own constraint, not a project convention:
-   >
-   > > If you use Partner Center to change a submission that you originally
-   > > created by using the API, **you will no longer be able to change or
-   > > commit that submission by using the API**. In some cases, the submission
-   > > could be left in an error state where it cannot proceed … you must
-   > > delete the submission and create a new submission.
-   >
-   > **This is easy to walk into precisely because the manual habit is the
-   > right one everywhere else.** Every release before RFC-079 was published by
-   > opening Partner Center and working there, so opening an automated
-   > submission to adjust one field is the natural reflex — and it strands the
-   > submission, requiring deletion and a fresh one.
-   >
-   > **Reading Partner Center is fine**, and is what step 6 above tells you to
-   > do for the certification outcome. **Editing a submission the API created
-   > is not.** If something needs changing, either re-run the workflow (see
-   > *Resubmitting to the Store*) or delete the submission in Partner Center
-   > first and then create a new one — never edit in place.
-   >
-   > Recorded as **F106(a)**, from Microsoft's submission-API prerequisites.
+   The build checks out the released tag, validates the package (manifest
+   version against the tag, `Identity`/`Publisher`/`PublisherDisplayName`
+   against the tracked Store identity, every manifest-referenced asset
+   present, and — the expensive check — **installs and launches the package
+   for real**, signed with a throwaway validation-only certificate the
+   workflow generates and discards; the uploaded MSIX stays unsigned until
+   Microsoft signs it during certification).
 
 ## A packaging-only fix, with no new release
 
@@ -533,25 +511,17 @@ above, the one path that is validated and works.
 
 ## Resubmitting to the Store, with no new release
 
-Recovering from a rejected Store submission, or a packaging-only fix, uses the
-same `store-submit.yml` dispatch as step 6 above, against the already-published
-tag that needs resubmitting:
+For a rejected submission, a packaging-only fix, or a CI artifact that has
+passed its 90-day retention — dispatch the packaging workflow for the
+already-published tag, download, and upload:
 
 ```sh
-gh workflow run store-submit.yml -f tag=0.170.1 -f dry_run=false
+gh workflow run store-package.yml -f tag=0.170.1
+gh run list --workflow store-package.yml --limit 1   # shows the run ID
+gh run download <run-id> -n store-msix-0.170.1
 ```
 
-It builds and validates exactly as a release dispatch does, then deletes
-any existing pending submission for the app before creating a new one — a
-second run never leaves two submissions in flight, it replaces the first.
-
-**Rehearse first if in doubt**: `gh workflow run store-submit.yml -f
-tag=0.170.1 -f dry_run=true` (the default) authenticates against Partner
-Center and reads the application's current state — proving the credential
-and connectivity — then stops before creating, uploading, or committing
-anything. Unlike the AUR path, this dry run still needs the real credential:
-Partner Center has no anonymous read the way the AUR's git remote does, so
-there is no zero-credential way to prove the connection works.
+Then upload the `.msix` in Partner Center, same as step 6 above.
 
 ---
 

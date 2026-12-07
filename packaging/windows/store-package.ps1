@@ -41,9 +41,10 @@
 # own source, only packaged with current tooling.
 #
 # CI keeps calling store-build.ps1 and store-validate.ps1 directly
-# (`.github/workflows/store-submit.yml`) - this script is for the manual
-# path only. There, $PSScriptRoot and $RepoRoot are the same checkout (the
-# tag CI checked out), so this split does not change anything for CI.
+# (`.github/workflows/store-package.yml`) - this script is for the manual
+# path only: a tag whose CI-built artifact has expired or was never built.
+# There, $PSScriptRoot and $RepoRoot are the same checkout (the tag CI
+# checked out), so this split does not change anything for CI.
 
 param(
     [Parameter(Mandatory = $true)][string]$Tag

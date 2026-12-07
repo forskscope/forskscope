@@ -4,9 +4,7 @@
 # version-controlled source, even though *publishing* it to Partner Center
 # stays a manual step (RFC-079 is a non-goal for listing-metadata
 # submission). This file is what a maintainer copies from when updating the
-# listing by hand; store-submit.ps1 never reads it — it only ever touches
-# `applicationPackages` (RFC-079 §5, "listing-metadata submission... Q5 keeps
-# manual by decision").
+# listing by hand; nothing in this repository reads it.
 #
 # See ../README.md for the manifest-versus-listing precedence this file's
 # existence implies.

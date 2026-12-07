@@ -392,7 +392,21 @@ jobs:
           name: windows-x64
           path: forskscope-v*-windows-x64.zip
 
+  # ── Microsoft Store package ─────────────────────────────────────────────────
+  store:
+    name: Microsoft Store package
+    needs: preflight
+    permissions:
+      contents: read
+    uses: ./.github/workflows/store-package.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   # ── Create GitHub release ───────────────────────────────────────────────────
+  # `release` does not `need` the `store` job above - a Store packaging
+  # failure must not hold back the GitHub release. This run still goes red
+  # if `store` fails, and the recovery is a `workflow_dispatch` of
+  # store-package.yml for this tag, not a re-cut.
   release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
@@ -494,12 +508,12 @@ jobs:
           # F156: the GitHub release publishes immediately instead of waiting as
           # a draft. The owner authorised this on 2026-10-01 because a draft is
           # invisible on the front page and kept being missed. This used to
-          # remove the approval gate RFC-079 and RFC-081 both rest on; handoff
-          # 061 restored that gate on distribution instead of on visibility -
-          # aur-publish.yml and store-submit.yml no longer trigger on this
-          # release existing at all, only on the owner explicitly dispatching
-          # them (F158's finding that a `GITHUB_TOKEN`-authored publish event
-          # never started them anyway is also why that move cost nothing).
+          # remove the approval gate RFC-081 rests on; handoff 061 restored
+          # that gate on distribution instead of on visibility - aur-publish.yml
+          # no longer triggers on this release existing at all, only on the
+          # owner explicitly dispatching it (F158's finding that a
+          # `GITHUB_TOKEN`-authored publish event never started it anyway is
+          # also why that move cost nothing).
           draft: false
           body_path: release-notes.md
           files: |
@@ -515,6 +529,7 @@ jobs:
         env:
           VER: ${{ github.ref_name }}
           URL: ${{ steps.create_release.outputs.url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           {
             echo "## ${VER} is published"
@@ -523,18 +538,24 @@ jobs:
             echo
             echo "### Distribution is a separate, explicit step"
             echo
-            echo "Publishing this release did not start the AUR or Microsoft"
-            echo "Store workflows - both are dispatched by hand, every time,"
-            echo "so a person always decides when either reaches the outside"
-            echo "world:"
+            echo "Publishing this release did not start the AUR publish - it is"
+            echo "dispatched by hand, every time, so a person always decides"
+            echo "when it reaches the outside world:"
             echo
             echo "\`\`\`sh"
             echo "gh workflow run aur-publish.yml -f tag=${VER} -f dry_run=false"
-            echo "gh workflow run store-submit.yml -f tag=${VER} -f dry_run=false"
             echo "\`\`\`"
             echo
-            echo "See the maintainer release guide for the dry-run rehearsal of"
-            echo "each. The Store submission still returns \`Unauthorized\` until"
-            echo "the Partner Center tenant association exists (F106, separate"
-            echo "from this release and still open)."
+            echo "See the maintainer release guide for the dry-run rehearsal."
+            echo
+            echo "**Microsoft Store:** once this run's \"Microsoft Store package\""
+            echo "job has succeeded, download the package and upload it in"
+            echo "Partner Center:"
+            echo
+            echo "\`\`\`sh"
+            echo "gh run download ${RUN_ID} -n store-msix-${VER}"
+            echo "\`\`\`"
+            echo
+            echo "If that job failed, this release is still published. Fix the"
+            echo "cause and dispatch \`store-package.yml\` for ${VER}."
           } >> "$GITHUB_STEP_SUMMARY"

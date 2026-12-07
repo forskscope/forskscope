@@ -230,60 +230,24 @@ a `CommandDefinition` with an allowlist of argument templates.
 **Residual concerns:** none beyond the user choosing to launch an untrusted
 external tool, which is outside ForskScope's control.
 
-### 6. Publishing credential: Microsoft Store client secret (CI, not the application)
+### 6. Microsoft Store distribution: no credential in CI
 
-**This is not an application data flow** — it does not run on a user's
-machine and ships in no release artifact. It is recorded here because it is
-this project's highest-impact credential: its compromise lets someone submit
-a package to the Microsoft Store under ForskScope's own Store listing.
+**RFC-079, amended 2026-12-07 (handoff 140).** The project has no Microsoft
+Store API token, so nothing in CI submits to the Store.
+`.github/workflows/store-package.yml` builds and validates the MSIX, on every
+tag and on dispatch for a released tag, and keeps it as a workflow artifact.
+It reads no secret. A maintainer downloads the package and uploads it in
+Partner Center.
 
-**Flow:** `.github/workflows/store-submit.yml`'s `publish` job (RFC-079)
-authenticates to the Microsoft Store submission API with an Entra ID
-client-credentials flow — tenant ID, client ID, and client secret — then
-creates, uploads to, and commits a Store submission.
+**Until 2026-12-07** a `publish` job authenticated to the Store submission API
+with an Entra ID client secret held in the `store-publish` GitHub Environment.
+It never got past `Unauthorized`, and it is deleted.
 
-**Controls:**
-- The secret (`STORE_CLIENT_SECRET`, alongside `STORE_TENANT_ID` and
-  `STORE_CLIENT_ID`) lives only in the `store-publish` GitHub Environment,
-  never a plain repository secret. Only a job that explicitly references
-  that environment can read it; `build_and_validate` (the job that builds
-  and installs the package) does not, and never requests it, so a
-  validation failure never even touches the credential. The application ID
-  the API calls also need is **not** among these — it is the public Store
-  ID, tracked as `store_id` in `store-listing/en-us/identity.toml` (F105),
-  not a credential this environment gates.
-- **What the environment does *not* narrow, unlike `aur-publish`
-  (RFC-081):** a Store dry run still authenticates and reads Partner
-  Center, because Partner Center has no anonymous read the way the AUR's
-  git remote does. The `store-publish` environment therefore gates the
-  dry-run and real paths equally — a rehearsal is not credential-free here.
-- The Entra ID app registration is the project's existing one (RFC-079 §9
-  Q4, closed 2026-09-08) — scoped to whatever Partner Center permissions
-  submission requires, not broader.
-- A dedicated key was not created for this credential the way RFC-081's AUR
-  key was; the same caveat applies in reverse here by construction — Entra
-  ID app registrations are not shared with any other credential in this
-  project, so there is no separate "dedicated vs. personal" question to
-  raise.
-
-**Residual concerns:**
-- **Compromise impact:** whoever holds this secret can submit arbitrary
-  packages to the Store under ForskScope's listing. Certification is
-  Microsoft's own backstop against a malicious *binary*, but a submission
-  that passes certification would still reach users as an official update.
-  This is the reasoning for the environment gate above, not a claim that
-  gate is sufficient on its own — a compromised secret with no required
-  reviewer on the environment could still submit before anyone notices.
-- **Expiry:** Entra ID client secrets expire at 24 months at the most, often
-  less under tenant policy, and a lapsed secret breaks submission silently
-  at whatever release happens to land after expiry — `store-submit.ps1`
-  reports the auth failure with expiry named as the likely cause, but that
-  is a loud failure *at* expiry, not a warning *before* it.
-  **`STORE_CLIENT_SECRET` expires: `<owner fills in when the secret is
-  created>`.** Nothing in this repository can supply that date — it is
-  known only inside Partner Center at creation time — so this line is the
-  place it must be recorded once it is, and the place to check before
-  assuming a submission failure is a code problem.
+**Residual concern:** removing the workflow does not remove the credential.
+The `store-publish` Environment, its three `STORE_*` secrets, and the client
+secret in the Entra ID app registration stay valid until the owner deletes or
+revokes them. No workflow reads them.
+**Status: `<recorded when the owner has deleted them>`.**
 
 ### 7. Saving: the write path
 
@@ -1127,3 +1091,4 @@ version-matching gap above.
 | v0.203.0 | F242 (in part), F243, F176; the F212 plan | No network, no new data flow and no new dependency. One app change: the Explorer's announcement clears, then sets (`d589bfd`). **Release tooling:** the AUR workflow has a single path (`release`); the recipe-fix dispatch, which took a separate input, is removed, so there is one fewer way to trigger a publish; `dry_run` still defaults to true. **Test-only:** the layout probe's zoom verification and relaunch live behind the `layout-probe` feature, absent from the published binaries (checked) |
 | v0.204.0 | RFC-103, F245, F246 | No network and no new dependency. **One new file operation (F246):** at startup, `settings.json` and `session.json` found one folder too deep (written by `0.200.0`–`0.203.0`) are moved back into the app's own config folder, never outside it; a file they replace is copied to an unused name and never deleted or overwritten; a failed move leaves both files as they were, and the cross-filesystem fallback goes through `atomic_replace`. Private mode and a read-only portable folder write nothing, as before. **RFC-103** reads the positions of the diff's own elements from the page (no new data leaves the app); hunk ids travel as strings |
 | v0.205.0 | RFC-104, F252 | No network and no new data flow. **Dependencies (F252):** `sheets-diff` 3.7.0 and `calamine` 0.39.0, clearing `RUSTSEC-2026-0628`; `cfb` 0.16.0 and `web-time` 1.1.0 are new, and `cfb` joins `audit-deps`' reviewed paths ("Enabled third-party parser: `.xlsx`"). **RFC-104:** a tab's hover tooltip and accessible description now show both full compared paths — already visible in the diff view itself, now also reachable without opening it. When two tabs' titles collide, the tab, its accessible name and the window title (RFC-089) may also show a nearby folder name, to tell them apart — the same local-disclosure convention RFC-089 already established for the file name, extended to one more path segment. Opening a pair that is already open selects its existing tab instead of a second one; no new persistence (RFC-104 §2: "nothing new is stored") |
+| v0.205.1 | RFC-079 amended (handoff 140): the Store submission job is removed; CI builds the MSIX on every tag | Closes the v0.170.2 row's data flow: no workflow reads a Store credential. The credential itself lasts until the owner deletes the Environment and secrets and revokes the Entra ID client secret (§6) |

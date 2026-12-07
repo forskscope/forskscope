@@ -16,19 +16,16 @@
 # AppxManifest.xml edit that drifts from what this project already recorded
 # as the registered identity. It cannot catch a genuine mismatch against
 # Partner Center's own live record — Partner Center offers no anonymous read
-# for that, unlike the AUR (RFC-081), so that cross-check exists only inside
-# the real submission call, gated on the credential this workflow's
-# `validate` job never has.
+# for that, unlike the AUR (RFC-081); nothing in this repository talks to
+# Partner Center at all any more (RFC-079's 2026-12-07 amendment, handoff
+# 140 — there is no submission API client here, only a package a maintainer
+# uploads by hand).
 #
-# store_id (F105) is the Store submission API's `applicationId` path
-# parameter — the same public identifier already in installation.md's Store
-# link (apps.microsoft.com/detail/9p63f7npc3mh, lowercased and without the
-# `applicationPackages`-adjacent formatting the Store URL uses). It is
-# public - it grants nothing on its own - and belongs here as tracked
-# identity, not as a secret: store-submit.ps1 reads it from this file, not
-# from an environment secret.
+# F105's store_id (the Store submission API's applicationId) was removed
+# 2026-12-07 along with the submission script that was its only reader -
+# nothing left in this repository reads it. The same public identifier is
+# still in installation.md's Store link (apps.microsoft.com/detail/9p63f7npc3mh).
 
 identity_name = "nabbisen.forskscope"
 publisher = "CN=C4BA37E8-8670-4C82-8365-5ECB57373921"
 publisher_display_name = "nabbisen"
-store_id = "9P63F7NPC3MH"

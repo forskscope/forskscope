@@ -12,8 +12,7 @@
 # the release gates would have failed before the tag was ever pushed. This
 # script's job is to catch the one case that check cannot: packaging from
 # the wrong commit (F103 - main's post-release bump names the *next*
-# version within minutes of the tag, well before anyone dispatches
-# store-submit.yml for it).
+# version within minutes of the tag, well before this is built).
 #
 # Usage: store-build.ps1 -Tag <released-tag> -OutDir <output-directory>
 # Runs outside CI too: $env:GITHUB_OUTPUT is only written when it is set,

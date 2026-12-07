@@ -1,0 +1,75 @@
+name: Store Package
+
+# RFC-079, amended 2026-12-07 (handoff 140): build and validate a
+# Store-ready MSIX. There is no submission step - the project has no
+# Microsoft Store API token, so every Store release is still uploaded to
+# Partner Center by hand. This workflow only produces the package and
+# keeps it as a 90-day artifact, `store-msix-<tag>`; `release.yml` calls it on every tag, and
+# it can also be dispatched directly for any already-released tag whose
+# artifact has expired.
+#
+# F103: checks out the tag, not whatever `main` has moved to - the
+# post-release bump names the *next* version within minutes of the tag
+# being pushed, well before anyone downloads this artifact.
+# F175: a duplicate run queues behind the first instead of racing it or
+# being cancelled mid-build.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Released tag to build and validate, e.g. 0.170.1"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Released tag to build and validate, e.g. 0.170.1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-package-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build_and_validate:
+    name: Build and validate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      # RFC-091 §4 / F206: store-build.ps1 runs the hybrid-CRT import gate
+      # on the binary it packs (packaging/windows/check-imports.ps1), which
+      # needs the llvm-tools component's llvm-objdump - not preinstalled on
+      # this runner's own Rust toolchain.
+      - name: Install the llvm-tools component (for the import gate)
+        run: rustup component add llvm-tools
+
+      - name: Build the MSIX
+        id: build
+        shell: pwsh
+        run: |
+          & "./packaging/windows/store-build.ps1" -Tag "${{ inputs.tag }}" -OutDir "${{ runner.temp }}"
+
+      # RFC-079 §3: the expensive check, done for real - not unpacked and
+      # inspected. See store-validate.ps1's own header for exactly what
+      # this does and does not prove.
+      - name: Validate the MSIX (contents, identity, install, launch)
+        shell: pwsh
+        run: |
+          & "./packaging/windows/store-validate.ps1" -MsixPath "${{ steps.build.outputs.msix_path }}" -Tag "${{ inputs.tag }}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          # The tag is in the name, so a download from the wrong run fails
+          # instead of handing over another version's package.
+          name: store-msix-${{ inputs.tag }}
+          path: ${{ steps.build.outputs.msix_path }}
+          retention-days: 90
+          if-no-files-found: error

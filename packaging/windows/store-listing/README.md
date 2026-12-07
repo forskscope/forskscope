@@ -2,9 +2,10 @@
 
 Tracked, reviewable source for the Microsoft Store listing — RFC-079 §9 Q5's
 precondition. **Publishing this to Partner Center stays a manual step**;
-nothing here is read by `store-submit.ps1` or any workflow. This exists so
-that manual step has something version-controlled to copy from, instead of
-text that only ever existed inside Partner Center.
+nothing in this repository reads it — these files are copied into Partner
+Center by hand. This exists so that manual step has something
+version-controlled to copy from, instead of text that only ever existed
+inside Partner Center.
 
 - `en-us/listing.toml`, `ja-jp/listing.toml` — title, short/long
   description, search terms, and which screenshots represent the listing,
@@ -14,8 +15,8 @@ text that only ever existed inside Partner Center.
   `store-validate.ps1` can catch a manifest edit that drifts from it (see
   that file's own comment for what this check can and cannot catch). This
   is language-neutral package identity, not listing content — it stays in
-  `en-us/` only; `store-submit.ps1` and `store-validate.ps1` read it from
-  that exact path, and a second market does not get its own copy.
+  `en-us/` only; `store-validate.ps1` reads it from that exact path, and a
+  second market does not get its own copy.
 - `en-us/screenshots/`, `ja-jp/screenshots/` — committed PNGs, not a
   promise to regenerate them. `packaging/render_check.py` walks the AT-SPI
   tree and asserts geometry; it captures no images, so there is no

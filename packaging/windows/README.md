@@ -1,21 +1,61 @@
 # Windows Packaging — MSIX for the Microsoft Store
 
-**Status: automated, by explicit dispatch, and not currently submitting.**
-`.github/workflows/store-submit.yml` (RFC-079) builds, validates and submits the
-MSIX when dispatched (`gh workflow run store-submit.yml -f tag=X.Y.Z -f
-dry_run=false`).
-
-- It has no `release:` trigger (F147/F158).
-- **No submission has succeeded since 0.174.0:** it fails at the Partner Center
-  step, which waits on the owner's account work (F106 (b)).
-- So the Store listing is not updated with each release (F189).
-
-Until then, a Store release is built here and uploaded by hand. The steps below
-use the same scripts the workflow uses.
+**Status: built and validated on every release, uploaded by hand.** The
+project has no Microsoft Store API token, so there is no submission step —
+`.github/workflows/store-package.yml` (RFC-079, amended 2026-12-07) builds
+and validates the MSIX, as a `release.yml` job on every tag and as a
+dispatchable workflow for any already-released tag. A maintainer downloads
+the result and uploads it in Partner Center.
 
 ---
 
-## Building and submitting by hand
+## Getting the package
+
+### From the release that just shipped
+
+Every tagged release runs the "Microsoft Store package" job. Find the tag's
+release run, then download its package:
+
+```sh
+gh run list --workflow release.yml --branch 0.205.1 --limit 1   # shows the run ID
+gh run download <run-id> -n store-msix-0.205.1
+```
+
+You get `forskscope-0.205.1.msix` in the current folder.
+
+### For an older tag, or after the artifact's 90 days
+
+The artifact expires. Dispatch the packaging workflow for the tag, then
+download the same way:
+
+```sh
+gh workflow run store-package.yml -f tag=0.193.0
+gh run list --workflow store-package.yml --limit 1   # shows the run ID
+gh run download <run-id> -n store-msix-0.193.0
+```
+
+The artifact's name carries the tag, so picking the wrong run fails instead of
+giving you another version.
+
+## Uploading in Partner Center
+
+Upload the downloaded `.msix` to the app's submission page, and submit.
+
+- **Signing is not part of this.** The package's `Publisher` is a
+  Store-assigned identity, and Microsoft signs the package itself (RFC-079
+  §2a).
+- **Keep the package until the upload is accepted** — it is the file you
+  would upload again.
+- **The version must be higher than the last one submitted.** A version is
+  spent once it is uploaded (F103) — Partner Center will not accept the same
+  or a lower one again.
+
+---
+
+## Building on your own Windows PC
+
+The fallback, for a tag whose CI artifact is gone and you would rather not
+wait on a dispatch, or when working offline.
 
 **You need:**
 
@@ -24,7 +64,10 @@ use the same scripts the workflow uses.
   that ships with Windows itself. Every script here starts with `#Requires
   -Version 7.0` and refuses to run under it, with that message, before doing
   anything;
-- Rust (MSVC toolchain) and Git;
+- Rust (MSVC toolchain), with the `llvm-tools` component
+  (`rustup component add llvm-tools`) — `check-imports.ps1` needs its
+  `llvm-objdump`;
+- Git;
 - **a Git clone of this repository** — not a ZIP download. A ZIP marks the
   scripts it contains as downloaded from the internet, and PowerShell 7's
   default execution policy (`RemoteSigned`) then blocks them from running at
@@ -69,55 +112,4 @@ anything but its own source.
 
 ### 3. Upload in Partner Center
 
-Upload the printed `.msix` to the app's submission page, and submit.
-
-- **Signing is not part of this.** The package's `Publisher` is a
-  Store-assigned identity, and Microsoft signs the package itself (RFC-079 §2a).
-- **If the workflow created a pending submission, do not edit it here.**
-  Delete it first. A submission the API created can no longer be changed
-  through the API once Partner Center edits it (`release.md`, *Do not open an
-  automated submission in Partner Center*).
-- **Keep the package until the upload is accepted** — it is the file you would
-  upload again.
-
----
-
-## What the automated workflow does
-
-`.github/workflows/store-submit.yml`, dispatched with the released tag:
-
-1. **Checks out the tag** and runs `store-build.ps1` directly — the same
-   script `store-package.ps1` runs inside its own temporary worktree above.
-2. **Runs `store-validate.ps1`** with the full install-and-launch check. It signs
-   a throwaway, validation-only copy, installs it, launches it, and tears it all
-   down. The uploaded package stays unsigned.
-3. **Submits through the Microsoft Store submission API:**
-   - deletes any pending submission first, so a re-run replaces it rather than
-     duplicating it;
-   - replaces only the package, never the listing, pricing or images (those are
-     published by hand, RFC-079 §9 Q5);
-   - uploads, commits, and reports the status without waiting for
-     certification.
-
-**Rehearse** with `gh workflow run store-submit.yml -f tag=<released tag> -f
-dry_run=true`, the default. It authenticates and reads the app's state, then
-stops before creating anything.
-
-**Re-submit a published release** (a packaging-only fix, or after a rejection)
-with `-f dry_run=false`.
-
-### Owner setup, once
-
-- **A GitHub Environment named `store-publish`** (Settings → Environments). Add
-  required reviewers there for a human check before every real submission.
-- **Three secrets** in it: `STORE_TENANT_ID`, `STORE_CLIENT_ID` and
-  `STORE_CLIENT_SECRET`, from the existing ForskScope Entra ID app registration
-  (RFC-079 §9 Q4).
-- **Record `STORE_CLIENT_SECRET`'s expiry** in
-  `docs/src/maintainers/threat-model.md` when you create it. These secrets last
-  24 months at most, and a lapsed one fails silently.
-
-**The application ID is not a secret.** The Store ID `9P63F7NPC3MH` is public, so
-it is tracked in `store-listing/en-us/identity.toml` (`store_id`), not set up.
-*(A `STORE_APP_ID` secret, if one exists from before F105, is inert and can be
-deleted.)*
+Follow "Uploading in Partner Center" above with the printed `.msix`.

@@ -2,7 +2,7 @@
 #
 # F108 (owner decision 2026-09-17): text written by the architect, committed
 # by the dev team. Publishing it to Partner Center stays a manual step
-# (RFC-079 §9 Q5); store-submit.ps1 never reads this file.
+# (RFC-079 §9 Q5); nothing in this repository reads this file.
 #
 # Keep claims in step with ../en-us/listing.toml. See ../README.md.
 
