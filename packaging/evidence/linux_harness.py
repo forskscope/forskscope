@@ -505,37 +505,44 @@ def p09(binary, break_mode=False):
 
 # ── P10 — Binary/XLSX fail-closed policy ────────────────────────────────────
 
-XLSX_MESSAGE = "Spreadsheet comparison is temporarily disabled for security."
+# RFC-078 B4 stage B2 round 2 (review 300 item 4): this case used to launch
+# with two `.xlsx`-named files holding arbitrary garbage bytes and look for
+# a message ("Spreadsheet comparison is temporarily disabled for security.")
+# that cannot appear any more - `classify()` (`file_kind.rs`) sends any
+# `.xlsx`-extension path down the `ExcelXlsx` branch regardless of content,
+# so garbage bytes there hit a parse-error path, not the generic binary
+# message; the message itself was `0.167.x`-era prose from before RFC-085
+# restored real `.xlsx` comparison (matrix-plan.md's own paragraph, fixed
+# directly by the architect as a correction to stale plan prose, not a
+# case/row change - `b2524b01`). Rewritten against matrix-plan.md's three
+# current bullets: a binary pair with binary comparison off (fail-closed
+# guidance), the same pair with it on (read-only hex preview), and a real
+# `.xlsx` pair (structural compare, still read-only) - `.bin`, not
+# `.xlsx`, for the first two, since `.xlsx`-by-extension never reaches
+# `FileKind::Binary` at all.
+
+BINARY_COMPARISON_OFF_MESSAGE = "Binary comparison is off. Enable it in Settings → Advanced."
+BINARY_HEX_PREVIEW_MESSAGE = "Binary file — read-only comparison (hex preview)."
+XLSX_READ_ONLY_MESSAGE = "Spreadsheet comparison is read-only."
+XLSX_BASIC_OLD = REPO_ROOT / "crates/forskscope-compare/src/tests/fixtures/xlsx/basic/old.xlsx"
+XLSX_BASIC_NEW = REPO_ROOT / "crates/forskscope-compare/src/tests/fixtures/xlsx/basic/new.xlsx"
 
 
-def p10(binary, break_mode=False):
-    """Launches `<binary> <left.xlsx> <right.xlsx>` (classification is by
-    extension only - core::file_kind::classify - so arbitrary bytes
-    suffice) and asserts the fail-closed message reaches the user.
+def _p10_launch_and_find(binary, args, env, needles, scratch_path, no_save_button=True):
+    """Shared steps for each of P10's three sub-tests: launch, find `app`,
+    poll for every string in `needles` in the rendered text, confirm no
+    Save control (read-only), terminate. Returns an error string, or
+    `None` on success."""
+    proc = subprocess.Popen([str(binary), *[str(a) for a in args]], cwd=str(scratch_path), env=env)
+    try:
+        app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
+        if app is None:
+            return "forskscope never registered on the accessibility bus"
+        frame = find_by_role(app, "frame", time.monotonic() + LAUNCH_TIMEOUT_S)
+        if frame is None:
+            return "could not find the application frame"
 
-    `--break`: searches for a string that cannot appear, proving the
-    check reads the actual rendered message rather than passing on any
-    launch that doesn't crash.
-    """
-    with tempfile.TemporaryDirectory() as scratch:
-        scratch_path = Path(scratch)
-        left = scratch_path / "left.xlsx"
-        right = scratch_path / "right.xlsx"
-        left.write_bytes(b"not a real xlsx - classification is by extension only")
-        right.write_bytes(b"also not a real xlsx")
-
-        proc = launch(binary, [left, right], scratch)
-        try:
-            app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
-            if app is None:
-                print("FAIL: forskscope never registered on the accessibility bus", file=sys.stderr)
-                return 1
-            frame = find_by_role(app, "frame", time.monotonic() + LAUNCH_TIMEOUT_S)
-            if frame is None:
-                print("FAIL: could not find the application frame", file=sys.stderr)
-                return 1
-
-            needle = "this message cannot appear" if break_mode else XLSX_MESSAGE
+        for needle in needles:
             deadline = time.monotonic() + LAUNCH_TIMEOUT_S
             found = None
             while time.monotonic() < deadline:
@@ -544,16 +551,100 @@ def p10(binary, break_mode=False):
                     break
                 time.sleep(0.5)
             if found is None:
-                print(
-                    f"FAIL: could not find text containing {needle!r} within "
-                    f"{LAUNCH_TIMEOUT_S}s",
-                    file=sys.stderr,
-                )
-                return 1
-        finally:
-            terminate(proc)
+                return f"could not find text containing {needle!r} within {LAUNCH_TIMEOUT_S}s"
 
-    print(f"OK: found the fail-closed message: {XLSX_MESSAGE!r}")
+        if no_save_button and find_by_name_containing(app, "Save merge result") is not None:
+            return "a 'Save merge result' button rendered for a read-only pair"
+    finally:
+        terminate(proc)
+    return None
+
+
+def p10(binary, break_mode=False):
+    """Three sub-tests, matching `matrix-plan.md`'s current P10 bullets:
+
+    1. A binary pair (`.bin`, a NUL byte in the leading sample -
+       `file_kind::classify`), binary comparison off (the default, a
+       fresh `XDG_CONFIG_HOME`): the fail-closed guidance message, no
+       merge/save.
+    2. The same pair, binary comparison on (seeded directly into
+       `settings.json`, like P12's own theme/language sub-test -
+       `enable_binary_comparison`'s native checkbox is behind Settings'
+       Advanced disclosure, and this harness has no reliable way to
+       drive a WebKitGTK native popup/checkbox's real `onchange` under a
+       bare Xvfb display beyond what P12's docstring already documents
+       for `<select>`s): the read-only hex-preview message, still no
+       merge/save.
+    3. A real `.xlsx` pair (`forskscope-compare`'s own `basic/` fixture,
+       `old.xlsx` A1 "hello" -> `new.xlsx` A1 "world", confirmed by
+       inspecting both workbooks directly): the structural cell-level
+       change reaches the ordinary diff view ("A1 [value]: hello" /
+       "A1 [value]: world"), still read-only.
+
+    `--break`: each sub-test searches for a needle that cannot appear
+    (sub-tests 1-2: the other sub-test's own message - a real fail-
+    closed/hex-preview pair never shows the other's text; sub-test 3: a
+    cell value that was never written to either workbook), proving each
+    check reads the actual rendered text rather than passing on any
+    launch that doesn't crash.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch_path = Path(scratch)
+        left_bin = scratch_path / "left.bin"
+        right_bin = scratch_path / "right.bin"
+        left_bin.write_bytes(b"\x00\x01left binary content\x00")
+        right_bin.write_bytes(b"\x00\x01right binary content\x00")
+
+        # ── Sub-test 1: binary comparison off (fresh config, the default) ──
+        config_off = scratch_path / "config-off"
+        config_off.mkdir()
+        env_off = dict(os.environ)
+        env_off["XDG_CONFIG_HOME"] = str(config_off)
+        needle = BINARY_HEX_PREVIEW_MESSAGE if break_mode else BINARY_COMPARISON_OFF_MESSAGE
+        err = _p10_launch_and_find(binary, [left_bin, right_bin], env_off, [needle], scratch_path)
+        if err is not None:
+            print(f"FAIL (binary comparison off): {err}", file=sys.stderr)
+            return 1
+
+        # ── Sub-test 2: binary comparison on (seeded settings.json) ────────
+        config_on = scratch_path / "config-on"
+        settings_dir = config_on / "forskscope"
+        settings_dir.mkdir(parents=True)
+        settings_v2 = json.loads(SETTINGS_V2_FIXTURE.read_text())
+        settings_v2["payload"]["enable_binary_comparison"] = True
+        # The fixture's own baseline is Japanese (P12's sub-test); this
+        # sub-test checks English message text, so it must be put back.
+        settings_v2["payload"]["language"] = "en"
+        (settings_dir / "settings.json").write_text(json.dumps(settings_v2))
+        env_on = dict(os.environ)
+        env_on["XDG_CONFIG_HOME"] = str(config_on)
+        needle = BINARY_COMPARISON_OFF_MESSAGE if break_mode else BINARY_HEX_PREVIEW_MESSAGE
+        err = _p10_launch_and_find(binary, [left_bin, right_bin], env_on, [needle], scratch_path)
+        if err is not None:
+            print(f"FAIL (binary comparison on): {err}", file=sys.stderr)
+            return 1
+
+        # ── Sub-test 3: a real .xlsx pair, structurally compared ───────────
+        config_xlsx = scratch_path / "config-xlsx"
+        config_xlsx.mkdir()
+        env_xlsx = dict(os.environ)
+        env_xlsx["XDG_CONFIG_HOME"] = str(config_xlsx)
+        cell_needle = "A1 [value]: this cannot appear" if break_mode else "A1 [value]: hello"
+        err = _p10_launch_and_find(
+            binary,
+            [XLSX_BASIC_OLD, XLSX_BASIC_NEW],
+            env_xlsx,
+            [cell_needle, XLSX_READ_ONLY_MESSAGE],
+            scratch_path,
+        )
+        if err is not None:
+            print(f"FAIL (xlsx structural compare): {err}", file=sys.stderr)
+            return 1
+
+    print(
+        "OK: binary-off guidance, binary-on hex preview, and the xlsx pair's "
+        "structural cell change (A1: hello -> world) all rendered read-only, as expected."
+    )
     return 0
 
 
