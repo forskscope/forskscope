@@ -3561,6 +3561,74 @@ def f46_gatekeeper(binary, break_mode=False):
     return 0
 
 
+def recon_gatekeeper(binary, break_mode=False):
+    """Not a scored case. RFC-078 B4 stage B2 round 2 (review 300 item 3):
+    `f46_gatekeeper`'s only real assertion is `spctl --assess`'s exit
+    code, but `spctl --assess` judges the code *signature* (and any
+    notarization ticket), not the quarantine extended attribute by
+    itself - an unsigned/unnotarized app may refuse identically with or
+    without quarantine, which would make that case's `--break` (removes
+    only the quarantine attribute) never falsifiable on a real runner.
+    Gathers the actual facts, within budget, before redesigning it:
+    `spctl --status` (is Gatekeeper even enabled on this runner), `spctl
+    --assess` with and without the quarantine attribute, and whether
+    `open` (the real LaunchServices path a double-click takes, not the
+    CLI assessment) actually launches the process in each state -
+    `pgrep` confirms or refutes a launch `open`'s own exit code alone
+    would not. Always returns 0; this informs a later redesign; it does
+    not gate anything itself."""
+    app_path = str(Path(binary).resolve().parents[2])
+    if not app_path.endswith(".app"):
+        print(f"PROBE: could not derive the .app bundle path from {binary!r} (got {app_path!r})", flush=True)
+        return 0
+
+    def run(*args):
+        r = subprocess.run(args, capture_output=True, text=True, timeout=30)
+        print(f"PROBE $ {' '.join(args)}\n  exit={r.returncode} stdout={r.stdout.strip()!r} stderr={r.stderr.strip()!r}", flush=True)
+        return r
+
+    def try_open_and_check(label):
+        subprocess.run(["pkill", "-f", PROC_NAME], capture_output=True)
+        time.sleep(1)
+        r = subprocess.run(["open", "-W", "-n", app_path], capture_output=True, text=True, timeout=20)
+        time.sleep(2)
+        pg = subprocess.run(["pgrep", "-f", PROC_NAME], capture_output=True, text=True)
+        launched = bool(pg.stdout.strip())
+        print(
+            f"PROBE open ({label}): exit={r.returncode} stdout={r.stdout.strip()!r} "
+            f"stderr={r.stderr.strip()!r} -> process running after open+pgrep: {launched}",
+            flush=True,
+        )
+        subprocess.run(["pkill", "-f", PROC_NAME], capture_output=True)
+        time.sleep(1)
+
+    run("spctl", "--status")
+
+    # State 1: no quarantine attribute (already-checked-out binary).
+    subprocess.run(["xattr", "-d", "com.apple.quarantine", app_path], capture_output=True)
+    run("spctl", "--assess", "--type", "execute", "-v", app_path)
+    try_open_and_check("no quarantine")
+
+    # State 2: quarantine attribute applied by hand (this harness's own
+    # simulation of a browser download, since `gh release download`/
+    # `actions/checkout` never apply it - matrix-plan.md §1/F46 (R2)).
+    quarantine_value = f"0083;{int(time.time()):x};Safari;"
+    subprocess.run(["xattr", "-w", "com.apple.quarantine", quarantine_value, app_path], check=True)
+    run("spctl", "--assess", "--type", "execute", "-v", app_path)
+    try_open_and_check("quarantined")
+
+    # Best-effort: recent syspolicyd decisions, if the runner's log access
+    # allows it (may print nothing or an error - informational only).
+    run(
+        "log", "show", "--last", "2m", "--predicate",
+        'subsystem == "com.apple.syspolicy" OR process == "syspolicyd"',
+    )
+
+    subprocess.run(["xattr", "-d", "com.apple.quarantine", app_path], capture_output=True)
+    print("PROBE: done - see the four spctl/open+pgrep lines above for the real decision surface.", flush=True)
+    return 0
+
+
 CASES = {
     "p01": p01,
     "p02": p02,
@@ -3586,6 +3654,7 @@ CASES = {
     "recon_f63_v2_single_call": recon_f63_v2_single_call,
     "recon_f63_v3_count_rows_alone": recon_f63_v3_count_rows_alone,
     "recon_p03_scroll": recon_p03_scroll,
+    "recon_gatekeeper": recon_gatekeeper,
     "f46_gatekeeper": f46_gatekeeper,
 }
 
