@@ -239,15 +239,23 @@ def close_tab_via_keyboard(node, window_title):
     keyboard focus the way a genuine click does - same reasoning
     `type_into_field` above already applies to the path-entry field, so
     this clicks `node`'s own on-screen center via real XTEST synthesis
-    first, then sends a real `Delete` keypress."""
+    first, then sends a real `Delete` keypress, only once the tab reports
+    FOCUSED. Returns False, sending nothing, if it never does."""
     ext = extents(node)
     cx, cy = ext.x + ext.width // 2, ext.y + ext.height // 2
     subprocess.run(["xdotool", "search", "--onlyvisible", "--name", window_title], timeout=15)
     subprocess.run(["xdotool", "mousemove", "--sync", str(cx), str(cy)], check=True, timeout=15)
     subprocess.run(["xdotool", "click", "1"], check=True, timeout=15)
-    time.sleep(0.3)
+    # Never send a key to whatever happens to hold focus (review 302):
+    # the tab itself must report FOCUSED first, or no Delete is sent.
+    deadline = time.monotonic() + 3
+    while not is_focused(node):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.1)
     subprocess.run(["xdotool", "key", "Delete"], check=True, timeout=15)
     time.sleep(0.3)
+    return True
 
 
 def is_enabled(node):
@@ -1549,7 +1557,9 @@ def p06(binary, break_mode=False):
                 return 1
             click(tab_a)
             time.sleep(0.3)
-            close_tab_via_keyboard(tab_a, "ForskScope")
+            if not close_tab_via_keyboard(tab_a, "ForskScope"):
+                print("FAIL: pair A's tab never took keyboard focus, so no Delete was sent", file=sys.stderr)
+                return 1
 
             required_marker = "PAIR-A-MARKER" if break_mode else "PAIR-B-MARKER"
             found = None
