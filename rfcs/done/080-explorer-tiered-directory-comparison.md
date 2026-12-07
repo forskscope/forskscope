@@ -1,7 +1,7 @@
 # RFC 080: Tiered Directory Comparison in the Explorer
 
 **Status.** Implemented (`0.175.0`, handoff 060) — tier 1 shipped in `0.173.0`; tier 2 (the certain pass, triggered per row by a "Verify" control), F145's move, and the `Identical` state close the RFC. Moved to `rfcs/done/` (RFC-000, 5-folder variant).
-**Amendment proposed 2026-12-07** (F256 and F259, at the end): one announcement when the automatic comparisons settle, and a failed row says why. Awaiting the owner.
+**Amended 2026-12-07** (F256 and F259, at the end): one announcement when the automatic comparisons settle, and a failed row says why. **Accepted by the owner the same day** ("Yes. RFC-080 is accepted."); implemented by handoff 145.
 **Scheduling (as shipped).** Tier 1 shipped in `0.173.0` (2026-09-30); tier 2 in `0.175.0`, re-levelled several times before landing — see the implementation history below, kept for the record rather than cleaned up after the fact.
 **Accepted.** 2026-08-21 by the project owner — Gate A cleared, and
 **re-confirmed 2026-08-22 after a self-review found nine defects in it**, one of
@@ -451,11 +451,10 @@ about not knowing, which is a correct state to ship, not a placeholder.
 **Nothing in this RFC is open.** The design is settled; only Gate D stands
 between it and implementation.
 
-## Amendment, 2026-12-07: announce the automatic results (F256), and say why one failed (F259), proposed
+## Amendment, 2026-12-07: announce the automatic results (F256), and say why one failed (F259)
 
-**Status: proposed by the architect, awaiting the owner's acceptance.** It is part of
-`0.206.0`'s accepted scope ("every Explorer row is heard"). Only the message text and its
-rules need the owner's yes.
+**Status: accepted by the owner, 2026-12-07,** as part of `0.206.0` ("every Explorer row is
+heard"). Implemented by handoff 145.
 
 **The gap.** §6 says a running comparison "must announce completion, not silently swap a
 glyph". Two of the Explorer's three comparisons do:
