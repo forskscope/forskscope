@@ -41,9 +41,9 @@ rows below, changed as the amendment states, plus `linux-flatpak`, new.
 
 | Row | Target | Exact OS version | Architecture | Verification method | Executor (owner/role) | Host-access status |
 |---|---|---|---|---|---|---|
-| `linux-wayland` | Linux x86_64, Wayland, WebKitGTK 4.1 | Unqualified — no per-distribution floor (owner, 2026-08-13; §1a below) | x86_64 | **Manual** — CI's Xvfb is X11-family, not real Wayland | **Dev team** (R2), in the isolated GUI session (AT-SPI on a private bus, under the project's GUI rules) — **the owner only where a person must judge** (for example hearing speech) | Available — dev-team-executed, owner for judgment calls |
+| `linux-wayland` | Linux x86_64, Wayland, WebKitGTK 4.1 | Unqualified — no per-distribution floor (owner, 2026-08-13; §1a below) | x86_64 | **Manual** — CI's Xvfb is X11-family, not real Wayland | **Dev team** (R2), in the isolated GUI session — **a nested niri compositor** (review 297 §5; not GNOME, not KDE — named here because several guide claims below are scoped to a specific desktop and this is the only one this plan has), AT-SPI on a private bus, under the project's GUI rules — **the owner only where a person must judge** (for example hearing speech) | Available — dev-team-executed, owner for judgment calls |
 | `linux-x11` | Linux x86_64, X11, WebKitGTK 4.1 | Unqualified — no per-distribution floor (owner, 2026-08-13; §1a below) | x86_64 | **CI** — `ubuntu-latest` + `xvfb-run`/`dbus-run-session` (F34's mechanism) stands in for this row reasonably | GitHub Actions (CI) | CI — available now (unchanged, R2) |
-| `linux-flatpak` | The Flathub build, Linux x86_64, in its own sandbox | Unqualified, same as the other two Linux rows — the sandbox, not the host distribution, is what's new here | x86_64 | **New (R2).** Manual, dev team, in the sandbox: launch, home-folder access, where settings live, behavior with no network permission (the update check), a screen reader (RFC-095 stage 1's method) | Dev team; owner for judgment calls, same as `linux-wayland` | **New — not yet executed.** Installed so the owner's own Flatpak installation is never touched (R2) |
+| `linux-flatpak` | The Flathub build, Linux x86_64, in its own sandbox | Unqualified, same as the other two Linux rows — the sandbox, not the host distribution, is what's new here | x86_64 | **New (R2).** Manual, dev team, same niri-hosted session as `linux-wayland` with the Flatpak sandbox layered on top: launch, home-folder access, where settings live, behavior with no network permission (the update check), a screen reader (RFC-095 stage 1's method) | Dev team; owner for judgment calls, same as `linux-wayland` | **New — not yet executed.** Installed so the owner's own Flatpak installation is never touched (R2) |
 | `windows-11` | Windows 11 with WebView2 | Windows 11, any build GitHub's `windows-latest` currently backs | x86_64 | **CI only (R2) — no manual step for the owner any more.** Both halves of the old manual-only gap are now covered without one: the VC++ runtime is gone (F45(a), the hybrid CRT, `0.193.0`, checked every release by `check-imports.ps1`), and the missing-WebView2 case becomes a CI case (the check forced to fail for one run; see "Why Windows 11 needs no manual pass any more" below). **What CI still can't claim:** `windows-latest` is Windows Server, not retail Windows 11, sharing only a build line — every record names the exact image/build, and the guide and Gate D verdict say "Windows 11 behavior as observed on Windows Server (GitHub CI)," nothing more | GitHub Actions (CI) | CI — available now; no manual pass needed |
 | `windows-10` | **WITHDRAWN — unchanged (R2)** | Windows 10 reached end of support 2025-10-14; the owner declined to spend time testing it. `installation.md` no longer claims it. **`MinVersion` still stays `10.0.17763.0`** (F49b, confirmed) — an installability floor, not a support claim: the app installs there, untested. | x86_64 | **None.** No evidence is required for a platform the project does not claim. | — | n/a — row retired |
 | `macos-aarch64` | macOS 13.0+ | **13.0** — settled (owner, 2026-08-13: already enforced by `Info.plist` and `MACOSX_DEPLOYMENT_TARGET`) | aarch64 | **CI only, unchanged (R2).** **F46 becomes "verified as documented" (R2's own phrase), not "unverifiable":** CI quarantines the downloaded app, confirms Gatekeeper refuses it (`spctl`), and confirms the guide's `xattr -d` step lets it launch. **Signing/notarization itself stays the owner's decision** — this method verifies the *documented workaround*, not that the app is signed | GitHub Actions (CI) | CI — available now; F46 now has a method (previously had none) |
@@ -180,12 +180,12 @@ includes F251").
 | P06 — Async identity regressions | Required | Spot-check | N/A — no distinct async runtime from `linux-wayland`'s | Required | N/A | Required |
 | P07 — Explorer and directory report | Required | Required | Spot-check | Required | N/A | Required |
 | P08 — Persistence migration (F37: Exit/Continue/Reset) | Required | Required | **Required** — R2 names "where settings live" for this row explicitly | Required | N/A | Required |
-| P09 — Mergetool | Required | Required | Spot-check | Required | N/A | Required |
+| P09 — Mergetool | Required | Required | **Required (round 2 — was Spot-check)** — file forwarding, the Flatpak's own save-semantics risk | Required | N/A | Required |
 | P10 — Binary/XLSX fail-closed policy | Required | Spot-check | N/A — no distinct binary/XLSX handling in the sandbox | Required | N/A | Spot-check |
 | P11 — Keyboard and modal safety | Required | Required | Spot-check | Required | N/A | Required |
 | P12 — Session/settings restart | Required | Spot-check | N/A — folds into P08 above, which is already Required on this row | Required | N/A | Required |
-| **P13 — One program (compare/mcp from a terminal)** | Required | Required | N/A — the Flatpak only runs through its own sandboxed entry point, not a bare terminal invocation of `compare`/`mcp`; see `claims-inventory.md` | **Required — the row's own named risk** (R3: "the Windows console is the platform-specific risk") | N/A | Required |
-| **P14 — Where data lives** | Required | Spot-check | **Required** — R2 names "where settings live" for this row explicitly; the Flatpak's portable/private modes are distinct from the other Linux rows' | Required | N/A | Required — the macOS half is "both modes refused, as documented" (R3), a shorter, N/A-adjacent procedure, not skipped |
+| **P13 — One program (compare/mcp from a terminal)** | Required | Required | **Required (round 2 — was N/A)** — `flatpak run io.github.forskscope.forskscope compare …`/`… mcp --root …` are documented forms (held text, `670fbdc7^`) | **Required — the row's own named risk** (R3: "the Windows console is the platform-specific risk") | N/A | Required |
+| **P14 — Where data lives** | Required | Spot-check | **Still none yet, held open (round 2 — "Required, distinct" was wrong).** The held text names `--data-dir`/`--private` as "on Windows and Linux," full stop — nothing says whether either behaves differently, or means anything at all, inside the sandbox. See `claims-inventory.md`'s Held-claims section: propose asking before stage B writes a harness for an unstated behavior. | Required | N/A | Required — the macOS half is "both modes refused, as documented" (R3), a shorter, N/A-adjacent procedure, not skipped |
 | **P15 — Accessibility** | Required | Spot-check | Required — "a screen reader (RFC-095 stage 1's method)" is R2's own named Flatpak step | **Required, and includes F251** (R3: Tab/Shift+Tab stay inside an open dialog) | N/A | Required |
 
 `windows-10`'s row is entirely N/A, consistently — it is a withdrawn
@@ -242,7 +242,8 @@ scope does not exempt P08. Exit's process-termination path is the specific
 concern; it is exactly the kind of behavior a narrower row would otherwise
 never exercise.
 
-**P09 (Required everywhere).** RFC-077 (`rfcs/done/077-mergetool-save-target-model.md`
+**P09 (Required everywhere, `linux-flatpak` included — round 2, review 297
+§2).** RFC-077 (`rfcs/done/077-mergetool-save-target-model.md`
 §"Core commit semantics") states its own dependency explicitly: *"RFC-078
 exercises this on every primary platform"* — referring to
 `persist_noclobber`'s atomic no-clobber commit, whose only implementation is
@@ -251,6 +252,18 @@ by RFC-077's own admission ("If that API cannot provide the required
 semantic on a supported platform, normal save fails rather than falling back
 to replacement"). This is not optional confirmation; it is where RFC-077's
 own open question about Windows replacement semantics gets answered.
+**`linux-flatpak` is Required here, not Spot-check as round 1 had it:**
+the held Flatpak text (`git-integration.md` at `670fbdc7^`) documents file
+forwarding (`flatpak run --file-forwarding … @@ "$LOCAL" @@ …`) as the
+only way a `git difftool`/`git mergetool` invocation reaches a file
+without the `--filesystem=home` grant — and states a real, documented
+difference from every other row's save path: **no backup is made for a
+file opened this way** (`⚠ No backup`, the status bar says so), though the
+save itself still reaches the real file. That is exactly the shape of risk
+P09's own procedure exists to probe on every other row ("existing merged
+target saves without false conflict and creates backup") — a narrower
+pass would miss the one thing this row's save path actually does
+differently.
 
 **P10 (Spot-check on linux-x11, macos-aarch64; N/A on linux-flatpak;
 windows-10 N/A as a withdrawn row).** Low platform-variance risk — this
@@ -282,26 +295,39 @@ here specifically because its own P08 pass is already Required (R2 names
 "where settings live" for this row directly) — P12 would add nothing P08
 doesn't already cover there.
 
-**P13 — One program (new, R3).** Required on both CI Linux rows and
-`windows-11` (R3's own text: "the Windows console is the platform-specific
-risk" — this is the row the case exists for) and on `macos-aarch64`.
-`linux-wayland` and `macos-aarch64` get the full procedure too — nothing
-about `compare`/`mcp`'s terminal behavior is specific to a manual-vs-CI
-executor, so there's no reason to narrow it there the way a GUI-specific
-case might be. N/A on `linux-flatpak`: the Flatpak's own sandboxed entry
-point is not a bare terminal invocation of the `compare`/`mcp`
-subcommands, and R2's own list of what the Flatpak row runs does not name
-this case.
+**P13 — One program (new, R3), `linux-flatpak` Required, not N/A (round 2
+— review 297 §2 corrected round 1's assumption).** Required on both CI
+Linux rows, `windows-11` (R3's own text: "the Windows console is the
+platform-specific risk" — this is the row the case exists for), and
+`macos-aarch64`. `linux-wayland` and `macos-aarch64` get the full
+procedure too — nothing about `compare`/`mcp`'s terminal behavior is
+specific to a manual-vs-CI executor, so there's no reason to narrow it
+there the way a GUI-specific case might be. **`linux-flatpak`: Required.**
+Round 1 reasoned the Flatpak has no bare terminal entry point for
+`compare`/`mcp` — true of the ordinary binary's own argv parsing, but
+wrong about what the guide actually documents: the held
+`scripts-and-agents.md` text (`670fbdc7^`) names `flatpak run
+io.github.forskscope.forskscope compare …` and `… mcp --root <dir> …`
+directly, including the MCP client config's `"command": "flatpak"` form —
+these *are* the documented terminal invocations for this row, just
+prefixed by `flatpak run` instead of the bare binary name. P13 confirms
+them the same as it confirms the other rows' own forms.
 
 **P14 — Where data lives (new, R3).** Required everywhere except the
-`windows-10`/`linux-flatpak` split stated directly in R3's own text:
-"Linux: a home-write capture; Windows: an equivalent observation; macOS:
-both modes refused, as documented." `linux-flatpak` is **Required, not
-Spot-check**, unlike the other new-case rows above, because R2 names
-exactly this case's subject — "where settings live," "behaviour without
-network permission" — as the Flatpak row's own reason to exist; narrowing
-it there would skip the one platform-specific risk this row was added for.
-`macos-aarch64`'s Required procedure is shorter than the other rows' (the
+`windows-10` split stated directly in R3's own text: "Linux: a home-write
+capture; Windows: an equivalent observation; macOS: both modes refused, as
+documented." **`linux-flatpak` stays none yet (round 2 correction — review
+297 §2): not "Required, distinct" as round 1 assumed.** The held
+`installation.md` text (`670fbdc7^`) names `--data-dir`/`--private` as "on
+Windows and Linux," full stop — it never says whether either flag behaves
+differently inside the sandbox, is accepted there at all, or is even
+meaningful given Flatpak already redirects `XDG_DATA_HOME`/etc. into the
+sandbox's own data directory. Asserting "distinct" was round 1 filling a
+silence with an assumption rather than reporting it as one. **Proposed:**
+ask whether these flags apply inside the Flatpak and document the answer,
+before stage B writes a harness that would otherwise test an unstated
+behavior. `macos-aarch64`'s Required procedure is shorter than the other
+rows' (the
 claim itself is "refused," not "writes correctly"), not absent.
 
 **P15 — Accessibility (new, R3).** Required everywhere a screen reader or
@@ -527,23 +553,33 @@ a dependency rather than guessing a date. When Part 3 ships, P15's
 batch announcement's counts, and each of the five failed-row kinds'
 `{ $side }` wording.
 
-**Guide gaps found while building the claims inventory (R1) — not F-numbers
-yet, since none is a product defect; flagged here so they aren't lost
-between stage A and whoever edits the guide.** Full detail in
-`claims-inventory.md` §1:
-- `installation.md` still tells Windows users to install the Visual C++
-  redistributable and describes the `VCRUNTIME140.dll` failure mode —
-  **stale since the hybrid CRT (`0.193.0`, F45(a))**, which removed the
-  dependency entirely. This is the one gap-finding this stage A treats as
-  urgent rather than merely noted: it actively tells users to do something
-  unnecessary.
-- `installation.md` never names the Flatpak/Flathub channel or the MSIX
-  artifact anywhere, though both already ship (R2). P01 will run against
-  artifacts the guide doesn't describe until this is fixed.
+**Guide findings from building the claims inventory — round 2 corrections
+(review 297).** Full detail in `claims-inventory.md` §1:
+- The Visual C++ redistributable/`VCRUNTIME140.dll` text was stale since
+  the hybrid CRT (`0.193.0`, F45(a)). **Fixed: F260, `f77849a1`** — the
+  architect corrected `installation.md` directly rather than wait for a
+  stage-C pass. That commit is on `origin/main` but **not yet an ancestor
+  of this branch** (local `main`'s own four round-1/round-2 commits sit on
+  top of `19809922`, the same point `f77849a1` branched from) — recorded
+  here as fixed upstream, not claimed as present in this branch's own
+  history; reconciling the two is the architect's/owner's own next step,
+  not this stage's.
+- **Round 1 wrongly read the Flatpak's absence from `installation.md` as
+  a doc gap, and the missing word "MSIX" as a second one. Neither holds
+  (review 297 §2, §3).** The Flatpak text was deliberately held back
+  (`670fbdc7`, across four files) pending the real Flathub listing, and
+  restores with it — see `claims-inventory.md`'s new "Held claims"
+  section. The MSIX is a maintainer-side CI artifact users never download
+  directly; the guide's existing Store section already is the user-facing
+  claim P01 checks. No guide edit from either finding.
 - Building from source on non-x86_64 hardware, or an older-glibc
-  distribution, is the guide's own documented path (`installation.md`,
-  `quick-start.md`) but is not separately verified by any row in this
-  matrix (every row is x86_64).
+  distribution, is the guide's own documented path and is not separately
+  verified by any row in this matrix (every row is x86_64) — **accepted,
+  and `installation.md` now says so directly** (review 297 §6.3; the
+  sentence added this round, see `claims-inventory.md`).
+- `installation.md:127`'s "Tested on Windows 11" needs a stage-C
+  narrowing to R2's own wording once a real Gate D verdict exists —
+  recorded as a to-do, not edited yet (review 297 §7).
 
 **How the Linux passive-notices limitation is recorded (the handoff's own
 "known now" item).** `known-limitations.md`'s own text — WebKitGTK doesn't

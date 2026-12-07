@@ -2,13 +2,22 @@
 
 **A sibling file, not a section of `matrix-plan.md` (the handoff's own choice
 to make, with a reason).** `matrix-plan.md` is the standing document — hosts,
-cases, executors — that does not change per release. This inventory is a
-stage-A artifact: once the owner and architect have used it to agree the
-refreshed plan (R4), its job is done; it is not something a future reader
-needs to re-read every time the plan is consulted. Keeping it separate also
-makes `matrix-plan.md` itself readable — forty-odd granular rows inline
-would bury the plan a reader actually needs at M5 under one-time working
-material. Linked from `matrix-plan.md` §1.
+cases, executors — that does not change per release. Keeping this inventory
+separate keeps `matrix-plan.md` itself readable — forty-odd granular rows
+inline would bury the plan a reader actually needs at a cut under this
+file's own working detail. Linked from `matrix-plan.md` §1.
+
+**This file is maintained, not one-time stage-A material (review 297 §1).**
+R1's own rule is that no platform-dependent claim stays unevidenced at v1,
+and a Gate D verdict cites this file to show that — which means it has to
+stay true of whatever the guide says *then*, not just of the guide as read
+on 2026-12-07. The guide keeps changing its claims (F256 changes one in
+this very release). **The rule, going forward: a guide change that adds,
+removes, or changes a platform-dependent claim updates this inventory in
+the same commit.** Nothing enforces this mechanically yet — review is what
+enforces it for now, the same way `cargo xtask i18n`'s "no unused message"
+check enforces a parallel discipline for catalog entries without a
+dedicated CI gate of its own.
 
 **Scope.** Every page of `docs/src/users/` (13 pages) and
 `docs/src/intermediate/` (6 pages) — read in full, not sampled. For each,
@@ -38,13 +47,57 @@ gap.
 | `installation.md:112–119` | Store listing lags the newest release | Windows | Not case-bearing — a claim about GitHub/Store sync process, not the binary. No case; stays an operational note. |
 | `installation.md:121–131` | Zip tested on Windows 11; installs but untested on Windows 10 1809+ | Windows | P01, Windows 11 row (Required); Windows 10 row stays Withdrawn, matching |
 | `installation.md:133–136` | Missing WebView2 detected at startup, message box, exit code 3 | Windows | P01 — now a CI case per R2 (WebView2 check forced to fail) |
-| `installation.md:137–142` | ⚠ **Needs the Visual C++ redistributable; VCRUNTIME140.dll failure if absent** | Windows | **None — stale.** F45(a) shipped the hybrid CRT in `0.193.0`; every release's `check-imports.ps1` now asserts the binary imports no `VCRUNTIME*`/`MSVCP*` DLL. This paragraph (and its download link) describes a dependency the program no longer has. **Proposed narrowing (delete, replace with):** "ForskScope bundles its own C++ runtime — no separate Visual C++ redistributable install is needed." Flagged prominently, not just logged here: an installation page telling users to install something unnecessary is actively misleading, not merely unevidenced. |
+| `installation.md:137–142` | Needs the Visual C++ redistributable; VCRUNTIME140.dll failure if absent | Windows | **Fixed (F260, `f77849a1`).** Was stale since the hybrid CRT (`0.193.0`, F45(a)) removed the dependency; the architect corrected the guide directly in round 1's review rather than wait for a stage-C pass — the paragraph now says ForskScope carries its own C++ runtime, nothing else needed. No case needed beyond P01's existing WebView2-prerequisite step; P01 confirms the *corrected* claim, not this one. |
 | `installation.md:146–160`, `known-limitations.md:181–187`, `troubleshooting.md:119–130` | DMG, unsigned/unnotarized, Gatekeeper, `xattr -d` | macOS | P01 — **F46 now has a method** (R2: CI quarantines the download, confirms `spctl` refuses it, confirms `xattr -d` lets it launch) — no longer "unverifiable," as the frozen plan's §3 said |
 | `known-limitations.md:137–147`, `faq.md:135–154`, `troubleshooting.md:30–63` | WebKitGTK 4.1 vs 4.0; missing-library error | Linux | P01 (same prerequisite claim, three pages) |
 | `known-limitations.md:191–195`, `troubleshooting.md:159–173` | Windows long-path support, registry/Group Policy toggle | Windows | P01 — already an existing addendum ("verify long-path behavior") |
-| `installation.md:93–106`, `quick-start.md:5–16` | Build from source: the only path on non-x86_64 hardware or older-glibc distributions | Linux, any architecture | **None yet.** No row in this plan runs on non-x86_64 Linux at all (every row is x86_64). Building from scratch, this stage A's own resourcing doesn't add one. **Proposed narrowing:** add a sentence to `installation.md`'s "Build from source" section: "This path is not separately verified by the release matrix beyond the ordinary x86_64 development build." Honest about the gap rather than silently implying it's covered. |
-| `installation.md:224–259` | `SHA256SUMS`, per-platform verification commands | All | Not case-bearing in the functional sense — this *is* M5's own verification step (R2: "digest-verified… per RFC-078 §5"), already how every harness downloads its artifact. No separate case; it is exercised every time P01 runs against a real download. |
-| **Gap, not a claim — flagged separately.** `installation.md` names four artifacts ("tar.gz, zip, DMG, plus SHA256SUMS") and, further down, the Microsoft Store. **It never mentions Flatpak/Flathub at all**, and never uses the word "MSIX." Both already ship (R2: MSIX built on every tag by `store-package.yml`; Flathub is RFC-095's own target). Grepped both doc folders for "flatpak"/"flathub"/"msix": zero hits outside `settings.md`'s two passing mentions of Flatpak's settings-service support (§ below). **Proposed:** `installation.md` gets a Flatpak section and names the MSIX artifact alongside the Store listing, before stage C — the architect decides when, this stage A just surfaces that P01 will soon run against artifacts the guide doesn't describe at all. | — | — | — |
+| `installation.md:93–106`, `quick-start.md:5–16` | Build from source: the only path on non-x86_64 hardware or older-glibc distributions | Linux, any architecture | **Accepted, guide edited this round (review 297 §6.3).** No row in this plan runs on non-x86_64 Linux at all (every row is x86_64), and building one is out of this stage's resourcing. `installation.md`'s "Build from source" section now says so directly: "This path is not separately verified by the release matrix beyond the ordinary x86_64 development build." |
+| `installation.md:224–259` | `SHA256SUMS`, per-platform verification commands | All | Not case-bearing in the functional sense — this *is* stage B/C's own verification step (R2: "digest-verified… per RFC-078 §5"), already how every harness downloads its artifact. No separate case; it is exercised every time P01 runs against a real download. |
+| `installation.md:127` | "**Tested on Windows 11.**" | Windows | **Stage-C narrowing, recorded now (review 297 §7), not a guide edit yet.** R2's own wording for what CI can claim — "Windows 11 behavior as observed on Windows Server (GitHub CI)," nothing more — belongs here once there's a real Gate D verdict to state it in. Changes when that verdict exists, not before; recorded in `matrix-plan.md` §3 as a to-do rather than edited today. |
+
+### Held claims — the Flatpak text exists; it's held, not missing (review 297 §2)
+
+**Round 1 wrongly read the Flatpak's absence from the guide as an
+undocumented gap.** It isn't: `670fbdc7` held four files' Flatpak content
+back on purpose, because the project's own site had claimed a Flathub
+listing that didn't exist yet. The text is in git, at `670fbdc7^`, and
+**publishes with the listing** — stage C's candidate runs against it once
+it's back. **The MSIX, separately, is not a gap at all** (review 297 §3):
+users never download it directly — it's a workflow artifact the
+maintainer uploads to the Store, and `installation.md`'s existing Store
+section is already the user-facing claim P01 checks against that artifact
+(handoff 140; the owner's decision not to make the MSIX a release asset).
+No guide edit needed for the MSIX; the Flatpak restores with the listing.
+
+| Held source (at `670fbdc7^`) | Claim (short) | Case once restored |
+|---|---|---|
+| `installation.md` ("### Flatpak") | `flatpak install flathub io.github.forskscope.forskscope`; `flatpak run io.github.forskscope.forskscope`; needs Flatpak ≥1.15.11 (older: no screen reader, untested startup); needs `--filesystem=home` or the Explorer is replaced by one message | P01 (Required, new) |
+| `installation.md` ("### Flatpak") | A comparison already open by path (including a `git difftool`/`git mergetool` launch) needs **no** home grant — file forwarding reaches it through the document portal instead | P09 (see below) |
+| `scripts-and-agents.md` | `flatpak run io.github.forskscope.forskscope compare …` / `… mcp --root <dir> …`; the MCP client config's `command: "flatpak"`; `--root` must be inside the home folder (or a separately granted one) — MCP paths aren't portal-forwarded the way `git difftool`'s file arguments are | P13 (see below) |
+| `git-integration.md` ("## Flatpak") | `flatpak run --file-forwarding … @@ "$LOCAL" @@ @@ "$REMOTE" @@` (and `@@ "$MERGED" @@` for mergetool); works with no `--filesystem=home` grant; **no backup is made for a file opened this way** (`⚠ No backup` in the status bar) — the save itself still reaches the real file; folder forwarding (`--dir-diff`) needs Flatpak ≥1.18 | P09 (see below) |
+| `threat-model.md` ("### 11. The Flatpak sandbox") | No network permission requested at all; the home grant is the one access beyond sandbox-private storage, checked live each launch; the document-portal "no backup" behavior above, restated as a threat-model entry; the program ID becomes the Flatpak app ID so the accessibility bus has a name to own | P14/P15 (see below) |
+
+**Three case-to-row cells change because of this** (§2 below, reasoned
+there, not just asserted here):
+- **P13 on `linux-flatpak`: Required, not N/A.** The held text names exact
+  documented forms (`flatpak run … compare …`, `… mcp --root …`) — exactly
+  what P13 exists to confirm, on this row like any other.
+- **P09 on `linux-flatpak`: Required, not Spot-check.** File forwarding is
+  the Flatpak-specific risk P09's own procedure already probes for on
+  every other row (backup creation on an existing destination) — and the
+  held text says a forwarded file gets **no** backup at all, a real,
+  documented difference from every other row's save behavior, not a
+  lighter version of the same one.
+- **P14 on `linux-flatpak`: still none yet, not "Required — distinct" as
+  round 1 wrongly assumed.** The held text says `--data-dir`/`--private`
+  are "on Windows and Linux," full stop — it never says whether either
+  flag behaves differently, is accepted at all, or is even meaningful
+  inside the sandbox (Flatpak already redirects `XDG_DATA_HOME`/etc. into
+  the sandbox's own data directory, which could make `--data-dir`'s
+  "write beside the binary" model moot there, or could layer normally —
+  the held text doesn't say). **Proposed, not assumed:** ask whether these
+  flags apply inside the Flatpak and document it, before stage B writes a
+  P14 harness for this row that tests a behavior nobody has stated.
 
 ### Compare/mergetool, save, and directory report (P02/P04/P05/P07/P09, platform-independent engine logic folded in at §3)
 
@@ -54,7 +107,7 @@ gap.
 | `git-integration.md:39–52` (quoting `git help difftool`) | `--no-symlinks` is git's own default on Windows | Windows | **Not a ForskScope claim** — quoted verbatim from git's documentation, describing git's behavior, not this program's. No case: nothing here for this matrix to verify. |
 | `settings.md:207–208` | "Hide hidden files" also excludes the NTFS hidden attribute, name aside | Windows | **None yet.** Propose folding into P07 as an explicit step: with "Hide hidden files" on, an attribute-hidden (not dot-prefixed) fixture file is excluded on the Windows row. |
 | `directory-compare.md:102`, `features.md:78–79`, `settings.md:275–278` | Batch-copy restore manifest path: `$XDG_DATA_HOME/forskscope/manifests/` (Linux) / `%APPDATA%\forskscope\manifests\` (Windows) | Linux, Windows (macOS path absent from these three pages, though present in `troubleshooting.md:206`) | P07 ("per-file and batch copy confirmation, backup, **manifest**…", Required everywhere) — the manifest-path observable already belongs to an existing step; this just names where to look, per row |
-| `troubleshooting.md:177–193` | From `0.204.0`, a doubled settings/session folder from `0.200.0`–`0.203.0` is moved back automatically, with a `.before-0.204` backup if newer settings exist | All | **None yet.** P08 covers general migration fixtures (future-schema, corrupt) but not this specific doubled-folder recovery path. Propose a new P08 fixture: seed the doubled-folder layout, confirm the move-back and the exact backup-file naming, on every row (P08 is already Required everywhere). |
+| `troubleshooting.md:177–193` | From `0.204.0`, a doubled settings/session folder from `0.200.0`–`0.203.0` is moved back automatically, with a `.before-0.204` backup if newer settings exist | All | **Rejected (review 297 §6.3) — claim removed by F248.** `F246`'s relocation migration (what this paragraph documents) has no removal date yet by F248's own finding, but F248 schedules its removal — and this guide paragraph with it — in the first release on or after 2027-01-01, before v1 per the owner's "one month" framing. A new P08 fixture for a migration about to be deleted would test code this matrix would then have to un-test; not proposed. |
 
 ### Scripts and agents — `forskscope compare`/`forskscope mcp` (P13, new)
 
@@ -89,14 +142,14 @@ gap.
 | `accessibility.md:72–77`, `known-limitations.md:151–177` | Errors/warnings take focus and are spoken, every platform including Linux | All | P15 step — confirm via each platform's own AT API |
 | `accessibility.md:79–96`, `known-limitations.md:157–177` | **Not yet on Linux:** passive (non-focus-taking) notices aren't announced — WebKitGTK doesn't send the live-region event Orca needs | Linux | **This is the handoff's own "known now" item.** A **stated limitation**, not a claim to prove — see §2's "how recorded" below, not a pass/fail case. |
 | same | On Windows, passive notices, the search count, the ignore-list change, and both Explorer announcements are spoken (measured previously, UI Automation, three-of-three each) | Windows | P15 — **re-measurement needed against the real v1 candidate.** RFC-078's own Preconditions: "evidence from an older artifact approves nothing." The prior three-of-three runs (F242) prove the method works, not that the v1 build still behaves this way. |
-| `accessibility.md:79-96` | A file result the Explorer finds on its own as the list loads is never announced, on any platform — by design | All | P15 step, negative check (confirm this *stays* unannounced — a regression toward over-announcing is as real a defect as under-announcing) |
-| `accessibility.md:72–77`, F256/F259 | One batch announcement when automatic comparisons settle, with counts; a failed row says why, in five kinds | All (counts), per-row `{ $side }` wording for Left/Right | **F256/F259 — plan as fixed** if the owner's RFC-080 amendment acceptance (2026-12-07) ships. Handoff 145 Parts 1–2 are committed (`d4d0a2d8`); Part 3 (the real wiring P15 would measure) is still blocked on handoff 141's stage 2. **P15 cannot exercise this until Part 3 lands** — recorded as a dependency, not silently assumed done. |
+| `accessibility.md:72–77`, F256/F259 | **One summary announcement when a batch of automatic comparisons settles, with counts; a failed row says why, in five kinds; on Linux, not spoken (the existing passive-notices limitation extends to this one too).** Corrected from round 1, which wrongly read this spot as "a file result is never announced, by design" — that was never the claim; F256 is an *accepted* change (RFC-080's amendment, owner, 2026-12-07) replacing what round 1 misread as settled design. | All (counts and the batch itself), Linux (not spoken, same limitation as the rest of §2) | **F256/F259 — plan as fixed.** Handoff 145 Parts 1–2 are committed (`d4d0a2d8`); Part 3 (the real wiring P15 would measure) is still blocked on handoff 141's stage 2. **P15 cannot exercise this until Part 3 lands** — recorded as a dependency, not silently assumed done. |
+| RFC-080's amendment, points 3–4 | A batch is **not** announced at all when nothing ran, or when the epoch went stale before it settled (a cancelled/superseded batch) | All | **The useful half of round 1's negative check, kept.** `batch_announcement_parts`'s own tests (`forskscope-ui-logic`) already cover both in code; P15's job once Part 3 lands is confirming the *live* Explorer honors the same two conditions, not re-deriving them. |
 | `keyboard.md:109–116` | `Tab`/`Shift+Tab` cycle a dialog's own controls only, never reach the view behind it | All (names no platform) | P11 (Required everywhere, general case) **and** — **F251, already in R3** — P15 on Windows specifically, the platform this defect was actually found on |
-| `accessibility.md:13–20` | System text size (Windows; GNOME-on-Wayland specifically) already applies; other desktops "haven't been checked" | Windows, Linux (GNOME/Wayland only — not KDE, not X11) | **None yet.** Propose a P15 step, worded to match the claim's own narrower scope: confirm on Windows and specifically a GNOME/Wayland session; do not report this as "Linux: confirmed" generally, since the guide itself doesn't claim that. |
+| `accessibility.md:13–20` | System text size (Windows; GNOME-on-Wayland specifically) already applies; other desktops "haven't been checked" | Windows, Linux (GNOME/Wayland only — not KDE, not X11) | **Accepted (review 297 §5/§6.3), host named.** `linux-wayland`'s dev-team session runs **a nested niri compositor** (§1), not GNOME — so the claim as literally written ("GNOME in a Wayland session") has no real host in this plan at all. **Proposed narrowing, not a fresh measurement: reuse reply 177's own method** (an isolated `GSETTINGS_BACKEND=keyfile` injection of GNOME's `text-scaling-factor` schema key, read back through `gtk-xft-dpi`, under niri) as the P15 step — this confirms ForskScope's *own* response to the GNOME-schema key is correct, not that a literal GNOME desktop was run. Worded that way in the evidence record, not reported as "confirmed on GNOME." |
 | `accessibility.md:37–41`, `settings.md:60–66` | Windows forced-contrast themes: ForskScope's own colors replaced, changed-line bar kept in the theme's highlight color | Windows | P15 — "forced colours on Windows," R3's own text |
-| `accessibility.md:45–49`, `settings.md:30–47` | *System* theme follows OS light/dark on Windows and on Linux desktops with the standard settings service (GNOME, KDE, **and the Flatpak**); not offered on macOS at all | Windows, Linux (GNOME/KDE/Flatpak), **not** macOS | **None yet.** Propose a P15 step — and note the Flatpak half is now directly testable on the new `linux-flatpak` row (R2 names "where settings live" for that row already; system-theme-follow fits naturally beside it). |
-| `settings.md:51–58` | Title bar follows the theme choice too: Windows system dark title bar; macOS window chrome; Linux GTK client-side title bars (GNOME, Flatpak) follow; Linux server-side (KDE) does not, by design | Windows, macOS, Linux (both GTK title-bar modes) | **None yet.** Propose folding into the same P15 step group as the system-integration items above (text size, theme-follow) — they're one coherent observation session, not four separate ones. |
-| `accessibility.md:53–57` | Reduced motion (spinners stop turning, progress still in words) follows the system on Windows, macOS, and Linux | All, explicitly all three named | **None yet.** Propose a P15 step, all rows. |
+| `accessibility.md:45–49`, `settings.md:30–47` | *System* theme follows OS light/dark on Windows and on Linux desktops with the standard settings service (GNOME, KDE, **and the Flatpak**); not offered on macOS at all | Windows, Linux (GNOME/KDE/Flatpak), **not** macOS | **Accepted, host named per claim (review 297 §5).** Same niri host as above, no GNOME or KDE desktop in this plan. **GNOME half:** propose the same isolated-gsettings-injection technique reply 177 used (this time for the theme-preference schema key rather than text scaling) under niri — plausible, not yet run; a new measurement, not reply 177 itself. **KDE half: no proposed method at all.** There is no KDE host, and no known cheap substitute the way the GSettings injection stands in for GNOME — this stays an honest, undemonstrated gap under current resourcing, the same shape F46 had before R2 gave it a method, not silently assumed to pass. **Flatpak half:** testable on `linux-flatpak` directly (R2 names "where settings live" for that row), same niri-hosted sandbox. |
+| `settings.md:51–58` | Title bar follows the theme choice too: Windows system dark title bar; macOS window chrome; Linux GTK client-side title bars (GNOME, Flatpak) follow; Linux server-side (KDE) does not, by design | Windows, macOS, Linux (both GTK title-bar modes) | **Accepted, host named per claim (review 297 §5).** The **client-side (GTK CSD) half is testable under niri directly** — CSD is drawn by the GTK app itself, not something the compositor opts into the way GNOME's own settings service does, so niri genuinely exercises the same code path a GNOME session would. Folded into the same P15 step group as the system-integration items above (text size, theme-follow). **The server-side (KDE) half — "does not follow, by design" — has no host and no proposed method**, same honest gap as the System-theme KDE half above: niri doesn't force server-side decoration, so it cannot stand in for a KDE session here. |
+| `accessibility.md:53–57` | Reduced motion (spinners stop turning, progress still in words) follows the system on Windows, macOS, and Linux | All, explicitly all three named | **Accepted (review 297 §6.3), under §5's host rule.** The guide's own wording names no desktop, but the Linux mechanism is plausibly the same GTK/gsettings route as the other system-integration claims above (`gtk-enable-animations` or equivalent) — propose the same isolated-gsettings-injection technique under niri, worded the same way: confirms ForskScope's own response to the setting, not a literal GNOME/KDE session. Windows and macOS have no such caveat — both run on their own CI/manual rows directly. |
 | `comparing-files.md:28–30` | Tab-name collisions' disambiguating folder context, and a tab's full path, both reach a screen reader | All (names none) | P15 — folds into the general "names" step already proposed above |
 | `comparing-files.md:108–114` | Bidirectional-control-character labels carry a real accessible name (e.g. "right-to-left override character") | All (names none) | The *text itself* is platform-independent, unit-tested (§3). Whether it *reaches* each platform's AT API is P15's job — folds into the general "names" step. |
 
@@ -201,7 +254,7 @@ zero is a real count, not a skip):
 
 | Page | Platform-dependent claims (rows in §1) |
 |---|---|
-| `docs/src/users/installation.md` | 10, plus the Flatpak/MSIX gap noted separately |
+| `docs/src/users/installation.md` | 11 (round 2: the VC++ row is now "Fixed F260," not an open flag; added the `127` "Tested on Windows 11" stage-C-narrowing row; removed the wrongly-raised Flatpak/MSIX "gap" — see the Held-claims section instead, 4 more rows, cited separately since they're read from `670fbdc7^`, not the live page) |
 | `docs/src/users/accessibility.md` | 10 |
 | `docs/src/users/known-limitations.md` | 5 (3 overlap with `installation.md`/`accessibility.md` rows above, cited there) |
 | `docs/src/users/settings.md` | 4 |

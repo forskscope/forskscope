@@ -105,6 +105,9 @@ cargo build --release -p forskscope
 ./target/release/forskscope
 ```
 
+This path is not separately verified by the release matrix beyond the
+ordinary x86_64 development build.
+
 ---
 
 ## Windows
