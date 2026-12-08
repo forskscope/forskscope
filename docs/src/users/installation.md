@@ -153,9 +153,18 @@ ForskScope to Applications. Requires **macOS 13.0 or later** (matches
 The license, notice, and third-party license credits are inside the app
 bundle, at `ForskScope.app/Contents/Resources/`.
 
-> **The build is not signed with an Apple Developer ID and is not notarized.**
-> macOS may therefore refuse to open it on first launch. Right-click the app and
-> choose **Open**, or clear the quarantine attribute:
+> **The build is not signed with an Apple Developer ID and is not notarized,**
+> so macOS refuses to open a copy downloaded with a web browser. The message
+> reads like this:
+>
+> *"ForskScope" is damaged and can't be opened. You should move it to the Trash.*
+>
+> **The app isn't damaged.** macOS says this about a downloaded app whose
+> signature it can't check. To be sure your copy is the one we published, see
+> [Verifying your download](#verifying-your-download).
+>
+> Choose **Cancel**, not **Move to Trash**. Then run this once in Terminal, and
+> open ForskScope as usual:
 >
 > ```sh
 > xattr -d com.apple.quarantine /Applications/ForskScope.app

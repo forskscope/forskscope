@@ -184,7 +184,7 @@ footer .wrap { padding-block: 26px 40px; font-size: 14px; color: var(--muted); d
           <h3>macOS</h3>
           <p class="file">forskscope-v…-macos-aarch64.dmg</p>
           <p>For Apple silicon Macs, macOS 13 or later.</p>
-          <p class="note">The app is not signed with an Apple Developer ID and not notarized, so macOS refuses to open it the first time. Right-click the app and choose <b>Open</b>, or run:</p>
+          <p class="note">The app is not signed with an Apple Developer ID and not notarized. The first time, macOS says it &ldquo;is damaged and can&rsquo;t be opened&rdquo;. It isn&rsquo;t damaged: choose <b>Cancel</b>, then run this once in Terminal:</p>
           <pre><code>xattr -d com.apple.quarantine /Applications/ForskScope.app</code></pre>
         </div>
         <div class="card">

@@ -180,11 +180,14 @@ platform.
 
 ### macOS: unsigned binary warning
 
-The release binary is not notarized. macOS Gatekeeper will show a warning on
-first launch. Right-click → Open to bypass it, or run:
+The app isn't signed with an Apple Developer ID or notarized. The first time
+you open a copy downloaded with a web browser, macOS says it "is damaged and
+can't be opened". It isn't damaged. Choose **Cancel**, then run this once in
+Terminal:
 ```sh
 xattr -d com.apple.quarantine /Applications/ForskScope.app
 ```
+See [Troubleshooting](troubleshooting.md#macos-forskscope-is-damaged-and-cant-be-opened).
 
 ---
 

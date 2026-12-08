@@ -528,7 +528,7 @@ platforms and its case, goes in `matrix-plan.md`.
 | `linux-wayland` | **Executor: the dev team,** in the isolated GUI session (AT-SPI on a private bus, under the project's GUI rules). The owner only where a person must judge, for example hearing speech |
 | `linux-flatpak` | **New.** The Flathub build, in its sandbox: launch, home folder access, where settings live, behaviour without network permission (the update check), a screen reader (RFC-095 stage 1's method). Installed so that the owner's own Flatpak installation is never touched |
 | `windows-11` | **CI only** (below). No manual step for the owner |
-| `macos-aarch64` | Unchanged (CI). **F46 becomes "verified as documented":** CI quarantines the downloaded app, confirms Gatekeeper refuses it (`spctl`), and confirms the guide's `xattr -d` step lets it launch. Signing stays the owner's decision |
+| `macos-aarch64` | Unchanged (CI). **F46 becomes "verified as documented":** CI quarantines the downloaded app, confirms Gatekeeper refuses it with the message the guide quotes (the dialog's text; corrected 2026-12-08, review 305: `spctl` judges the signature and refused this app with or without quarantine, F262), and confirms the guide's `xattr -d` step lets it launch. Signing stays the owner's decision |
 | `windows-10` | Withdrawn (unchanged) |
 
 - **P01 runs on every shipped artifact:**

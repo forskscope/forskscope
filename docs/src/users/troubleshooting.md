@@ -116,17 +116,22 @@ Then restart your desktop session.
 
 ---
 
-## macOS: "ForskScope cannot be opened because the developer cannot be verified"
+## macOS: "ForskScope" is damaged and can't be opened
 
-**Symptom:** macOS Gatekeeper blocks the first launch.
+**Symptom:** the first time you open a copy downloaded with a web browser,
+macOS says *"ForskScope" is damaged and can't be opened. You should move it
+to the Trash.*
 
-**Fix:** Right-click the app icon → **Open**, then click **Open** in the
-dialog. Alternatively, from a terminal:
+**Cause:** the app isn't damaged. It isn't signed with an Apple Developer ID
+or notarized, and macOS says this about a downloaded app whose signature it
+can't check. To be sure your copy is the one we published, see
+[Verifying your download](installation.md#verifying-your-download).
+
+**Fix:** choose **Cancel**, not **Move to Trash**. Then run this once in
+Terminal, and open ForskScope as usual:
 ```sh
 xattr -d com.apple.quarantine /Applications/ForskScope.app
 ```
-
-This only needs to be done once.
 
 ---
 

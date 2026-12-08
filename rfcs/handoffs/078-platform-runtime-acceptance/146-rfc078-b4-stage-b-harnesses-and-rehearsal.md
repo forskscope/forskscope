@@ -301,3 +301,39 @@ of mine corrected (it called the hang a Gatekeeper prompt before anyone had seen
    build from `main` if the workflow allows that, or say it waits for the tag.
 
 **Reply:** `235h-b4-stage-b2-round-5.md`. B3 stays `235d`, and B4 stays `235e`.
+
+## B2 round 6 (2026-12-08, after reply 235h and review 305)
+
+**Pushed:** `p06`'s fresh Reload lookup, `recon_gatekeeper`'s state C step, Windows `p07`'s
+row measurement, and `p12` by name.
+
+**The probe answered F262.** I looked at the screenshots. As shipped, a downloaded copy gets
+*"ForskScope" is damaged and can't be opened. You should move it to the Trash.* The guide now
+quotes that message and gives the `xattr` step (review 305). Whether the release signs the
+bundle ad hoc is the owner's decision, and it's asked.
+
+**Two things the probe also showed:**
+- **`pgrep` found the process in states B and C,** though macOS refused it. A process can
+  exist while Gatekeeper blocks it, so `pgrep` isn't a launch signal.
+- **`pkill -x CoreServicesUIAgent` didn't close the dialog.** State B's dialog is still behind
+  state C's in the screenshot, and state C's texts include both.
+
+1. **Rebuild `f46_gatekeeper` now**, as RFC-078's corrected F46 row says:
+   - quarantine the downloaded app; `open` it; **the dialog shows the message the guide
+     quotes** (read from `CoreServicesUIAgent`'s texts, compared to the guide's sentence);
+   - close that dialog by pressing **Cancel** through System Events, then check that no
+     ForskScope dialog is left;
+   - run the guide's `xattr -d` line exactly; `open` again; **the app's own window exists**
+     (System Events, a window of the `forskscope` process). Not `pgrep`;
+   - `--break` skips the `xattr -d` step, so the window assertion fails.
+   - Read the expected message from one constant, so the owner's signing decision changes
+     one line.
+   - Run it normal and `--break` against `0.205.0`.
+2. **Re-dispatch:** Linux `p06` (two normal, one `--break`); Windows `p07`, one normal run
+   for the row measurement. **F70's rule:** report the measurement and stop, whichever way it
+   falls.
+3. **Helpers don't commit.** Your background helper committed `fa9057da` unasked. You read
+   it, flagged it and kept it, and the content is right, so it stays. A helper that commits
+   on its own can also push, so give it no git write access next time.
+
+**Reply:** `235i-b4-stage-b2-round-6.md`. B3 stays `235d`, and B4 stays `235e`.
