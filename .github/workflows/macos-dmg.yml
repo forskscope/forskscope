@@ -1,0 +1,61 @@
+name: macOS DMG build
+
+# F262 (handoff 148 round 2, review 306): everyday CI (ci.yml) is Linux
+# only, and release.yml's macOS job only ever runs at a tag push - so
+# before this workflow existed, the first real run of
+# packaging/macos/build-dmg.sh's signing/verify logic on an actual macOS
+# runner would have been the 0.206.0 cut itself, where a failure leaves a
+# published tag with no release. This builds the release binary and runs
+# build-dmg.sh exactly as release.yml's macOS job does, on every change to
+# the script (or this workflow file) and on demand, so a broken script is
+# caught long before any tag exists.
+#
+# No secrets, no upload: this exercises the ad hoc signing/verify/--version/
+# tamper-detection steps build-dmg.sh already performs on its own, and
+# nothing here needs to publish a result anywhere.
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "packaging/macos/**"
+      - ".github/workflows/macos-dmg.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-dmg:
+    name: Build and verify the signed DMG
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Install packaging tools
+        run: brew install create-dmg
+
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: macos-dmg-${{ hashFiles('**/Cargo.lock') }}
+
+      # F49: matches release.yml's macOS job - Info.plist's
+      # LSMinimumSystemVersion (packaging/macos/build-dmg.sh) must keep
+      # agreeing with this.
+      - name: Build release binary
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+        run: cargo build --release --locked --target aarch64-apple-darwin -p forskscope
+
+      - name: Package (signs, verifies, and self-tests the verify step)
+        run: bash packaging/macos/build-dmg.sh

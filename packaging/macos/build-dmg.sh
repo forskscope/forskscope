@@ -43,6 +43,53 @@ cat > "$DMG_DIR/ForskScope.app/Contents/Info.plist" << 'PLIST'
 PLIST
 sed -i '' "s/VERSION/$VER/" "$DMG_DIR/ForskScope.app/Contents/Info.plist"
 
+# F262 (handoff 148, owner-approved 2026-12-08, from 0.206.0): an unsigned
+# bundle makes macOS call it "damaged" and tell the user to throw it away
+# (run `48021966070`, state B) - ad hoc signing (no certificate, no
+# account, no secret; NOT Developer ID signing, which stays the owner's
+# own separate, unmade decision) replaces that with Apple's ordinary
+# unverified-developer warning instead, which doesn't. The bundle holds
+# exactly one piece of code (the `forskscope` binary; `Resources/` is
+# plain text/license files, nothing executable) - signed without `--deep`
+# per Apple's own guidance (state C used `--deep` only as this RFC's probe,
+# not as something to ship); a bundle with nested code would need its own
+# code signed first, inside out, which this bundle has none of.
+echo "Signing $DMG_DIR/ForskScope.app (ad hoc)..."
+codesign --force --sign - "$DMG_DIR/ForskScope.app"
+
+# Fail the release here, before the DMG exists, rather than ship a bundle
+# whose signature doesn't hold - an invalid signature is killed at exec on
+# Apple silicon, so a user would see nothing but the OS refusing to launch
+# it at all, with no error of ours to explain why.
+echo "Verifying the signature..."
+codesign --verify --deep --strict --verbose=2 "$DMG_DIR/ForskScope.app"
+
+echo "Confirming the signed binary actually runs..."
+VERSION_OUTPUT="$("$APP_DIR/forskscope" --version)"
+if [[ "$VERSION_OUTPUT" != *"$VER"* ]]; then
+    echo "::error::signed binary's --version output ($VERSION_OUTPUT) does not contain $VER"
+    exit 1
+fi
+
+# Shows the verify step above is a real check, not vacuously green: a
+# tampered copy (one byte appended to a resource file, after signing, the
+# same point a corrupted download or a disk error could touch) must fail
+# it. Built and discarded in scratch space; never touches the real
+# $DMG_DIR bundle or $OUT.
+echo "Confirming the verify step actually catches tampering (not a vacuous check)..."
+TAMPER_SCRATCH="$(mktemp -d)"
+trap 'rm -rf "$TAMPER_SCRATCH"' EXIT
+cp -R "$DMG_DIR/ForskScope.app" "$TAMPER_SCRATCH/ForskScope.app"
+printf '\0' >> "$TAMPER_SCRATCH/ForskScope.app/Contents/Resources/LICENSE"
+if TAMPER_OUTPUT="$(codesign --verify --deep --strict --verbose=2 "$TAMPER_SCRATCH/ForskScope.app" 2>&1)"; then
+    echo "::error::codesign --verify accepted a tampered bundle - the verify step above is not a real check"
+    echo "$TAMPER_OUTPUT"
+    exit 1
+fi
+echo "Tampered copy correctly rejected: $TAMPER_OUTPUT"
+rm -rf "$TAMPER_SCRATCH"
+trap - EXIT
+
 rm -f "$OUT"
 create-dmg \
     --volname "ForskScope $VER" \

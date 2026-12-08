@@ -14,6 +14,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Explorer layout, Context lines) and the diff algorithm in the new-profile
   form were announced only as "combo box". The diff algorithm there also
   shows its label now (F261).
+- **macOS no longer calls ForskScope "damaged".** The app bundle is signed
+  ad hoc now (not with an Apple Developer ID, and not notarized - that stays
+  undecided). Opening a downloaded copy for the first time now shows Apple's
+  ordinary unverified-developer warning instead of a message that told users
+  to throw the app away (F262).
 
 ### Maintenance
 

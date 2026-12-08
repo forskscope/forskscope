@@ -371,31 +371,38 @@ def find_pane_more_buttons(win):
     return [b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "More"]
 
 
-def measure_pane_rows(win, side):
+def measure_pane_rows(win):
     """Round 5 (handoff 146 item 2, F257/review 304): settles the exact
     question this module's own header left open - what UI Automation
     control type a bare, table-less `role="row"` div (`dir_pane.rs`'s
     `.tree-row`) actually maps to here, and whether a listed directory
     produces rows with no name (F257: "a row's UI Automation name is
-    empty on Windows", reply 226e) or produces no rows at all. Finds
-    every descendant of the named pane's own `role="group"` whose DOM
-    `class` starts with `"tree-row"` - the one identifying detail this
-    harness can check without guessing a control type, the same
+    empty on Windows", reply 226e) or produces no rows at all.
+
+    Round 6 (review 306): the first version scoped this to
+    `find_pane_group`'s result - confirmed against `dir_pane.rs:304` to
+    be the pane's `.path-bar` wrapper only, not a container rows are ever
+    inside, so a 0-row count there was certain regardless of what
+    Explorer actually showed. This walks the *whole* window instead, and
+    counts `.path-bar` elements in the same walk as a positive control
+    (exactly 2 expected, one per pane): if that count is wrong, the
+    instrument itself is broken and the `.tree-row` count below doesn't
+    mean anything - said plainly, not reported as a finding.
+
+    DOM `class` is the one identifying detail this harness can check
+    without guessing a control type for either element, the same
     `class_name` filter `find_diff_wrap` already uses for `.diff-wrap` -
     prints each row's own control type and accessible name, then every
     one of *its* descendants' control type and name (the caret button,
     "Expand folder"/"Collapse folder"; the status badge, "Different"/
     "Equal"/etc - `dir_pane.rs`'s own children of a `.tree-row`)."""
-    group = find_pane_group(win, side)
-    if group is None:
-        print(f"could not find the {side!r} pane group to measure rows in", file=sys.stderr)
-        return
     try:
-        candidates = group.descendants()
+        candidates = win.descendants()
     except Exception as e:  # noqa: BLE001
-        print(f"could not walk the {side!r} pane's descendants: {e!r}", file=sys.stderr)
+        print(f"could not walk the window's descendants: {e!r}", file=sys.stderr)
         return
     rows = []
+    path_bars = 0
     for d in candidates:
         try:
             class_name = d.element_info.class_name or ""
@@ -403,7 +410,16 @@ def measure_pane_rows(win, side):
             continue
         if class_name.startswith("tree-row"):
             rows.append(d)
-    print(f"{side} pane - {len(rows)} '.tree-row' element(s) found", file=sys.stderr)
+        elif class_name.startswith("path-bar"):
+            path_bars += 1
+    print(f"positive control: {path_bars} '.path-bar' element(s) found (expected 2)", file=sys.stderr)
+    if path_bars != 2:
+        print(
+            "the instrument itself is broken (expected exactly 2 '.path-bar' elements, "
+            "one per pane) - the row count below does not mean anything",
+            file=sys.stderr,
+        )
+    print(f"{len(rows)} '.tree-row' element(s) found over the whole window", file=sys.stderr)
     for i, row in enumerate(rows):
         try:
             row_ct = row.element_info.control_type
@@ -3711,8 +3727,7 @@ def p07(binary, break_mode=False):
                         # all". Printed on every future failure here, not
                         # just this one.
                         print("row measurement, after the PathBar re-navigation:", file=sys.stderr)
-                        measure_pane_rows(win, "Left")
-                        measure_pane_rows(win, "Right")
+                        measure_pane_rows(win)
 
                         # One more, cheap diagnostic before giving up:
                         # click Home folder on the left pane (via its
@@ -3755,7 +3770,7 @@ def p07(binary, break_mode=False):
                                 f"over up to 150s); sample: {home_texts[:40]!r}"
                             )
                             print("row measurement, after Home (a real, pre-existing directory):", file=sys.stderr)
-                            measure_pane_rows(win, "Left")
+                            measure_pane_rows(win)
                         print(
                             f"FAIL: Explorer never listed the seeded browse dir, even after a real "
                             f"PathBar re-navigation to the identical path: missing {missing}",

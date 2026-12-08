@@ -52,6 +52,13 @@ jobs:
       - name: Lint workflow files (actionlint)
         run: actionlint
 
+      # actionlint's shellcheck pass above only covers inline `run:`
+      # blocks - packaging/macos/build-dmg.sh is its own file, referenced
+      # from release.yml/macos-dmg.yml via `bash packaging/macos/build-dmg.sh`,
+      # so it was never linted at all (F262, handoff 148 round 2 item 1).
+      - name: Shellcheck build-dmg.sh (F262)
+        run: shellcheck packaging/macos/build-dmg.sh
+
       - name: Install system dependencies (WebKitGTK, GTK3)
         run: |
           sudo apt-get update -qq

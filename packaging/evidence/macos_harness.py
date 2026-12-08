@@ -3486,21 +3486,126 @@ def recon_p03_scroll(binary, break_mode=False):
 
 # ── F46 — Gatekeeper, verified as documented (RFC-078 B4 stage B) ──────────
 
+# RFC-078's corrected F46 row / handoff 148 item 4: the message Gatekeeper
+# shows depends on whether the release is ad hoc signed (F262) - below
+# `0.206.0` it's "damaged"; from `0.206.0` it's "Not Opened" instead
+# (`installation.md`'s macOS section quotes whichever one applies). Two
+# constants, chosen by the binary's own reported version - so rehearsing
+# against `0.205.0` and the real run against `0.206.0` each test the
+# truth for that exact build, not a value someone forgot to flip.
+EXPECTED_GATEKEEPER_MESSAGE_UNSIGNED = (
+    '"ForskScope" is damaged and can\'t be opened. You should move it to the Trash.'
+)
+EXPECTED_GATEKEEPER_MESSAGE_SIGNED = (
+    '"ForskScope" Not Opened. Apple could not verify "ForskScope" is free of '
+    "malware that may harm your Mac or compromise your privacy."
+)
+
+
+def _normalize_gatekeeper_text(s):
+    """Apple's dialog renders typographic quotes - a right single quote
+    for an apostrophe, curly double quotes around "ForskScope" (round 6,
+    review 306: the raw log of run `48021966070` has `“ForskScope”`, not
+    straight quotes) - normalize both sides before comparing so that
+    difference alone never fails the check."""
+    return s.replace("’", "'").replace("“", '"').replace("”", '"')
+
+
+def _version_tuple(v):
+    """Best-effort `(major, minor, patch)` from a version string such as
+    `"0.205.0"` - truncates at the first non-digit in each dot-separated
+    part (so `"0.206.0-rc1"` reads as `(0, 206, 0)`), padding with zeros
+    if there are fewer than three parts."""
+    parts = []
+    for p in v.split(".")[:3]:
+        digits = ""
+        for ch in p:
+            if not ch.isdigit():
+                break
+            digits += ch
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+
+
+def _expected_gatekeeper_message(binary):
+    """Reads the binary's own `--version` (via `run_diagnostics`, the
+    same source `p01` already trusts for this) rather than taking a tag
+    as a separate argument - the build under test is the single source
+    of truth for which message it should produce."""
+    code, out, _err = run_diagnostics(binary)
+    version_str = ""
+    if code == 0 and out:
+        first_line = out.splitlines()[0]
+        version_str = first_line.removeprefix("ForskScope ").strip()
+    signed_release = _version_tuple(version_str) >= (0, 206, 0)
+    return (
+        EXPECTED_GATEKEEPER_MESSAGE_SIGNED if signed_release else EXPECTED_GATEKEEPER_MESSAGE_UNSIGNED,
+        version_str,
+    )
+
+
+def _click_core_services_ui_agent_button(button_name, timeout=20):
+    """Click `button_name` on whatever `CoreServicesUIAgent` window/sheet
+    is open (the Gatekeeper dialog's own process - see
+    `_dump_core_services_ui_agent_dialog_texts`), via System Events.
+    Deliberately not `pkill -x CoreServicesUIAgent`: round 6 (review 305)
+    found that doesn't actually close the dialog - the same dialog was
+    still there, stacked behind a later one, in that round's own
+    screenshot."""
+    script = (
+        'tell application "System Events"\n'
+        '  if not (exists process "CoreServicesUIAgent") then return "NO_PROCESS"\n'
+        '  tell process "CoreServicesUIAgent"\n'
+        "    repeat with w in windows\n"
+        "      try\n"
+        f'        click button "{button_name}" of w\n'
+        '        return "OK"\n'
+        "      end try\n"
+        "    end repeat\n"
+        "  end tell\n"
+        '  return "BUTTON_NOT_FOUND"\n'
+        "end tell\n"
+    )
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=timeout)
+    if r.returncode != 0:
+        return f"<osascript failed: {r.stderr.strip()}>"
+    return r.stdout.strip()
+
 
 def f46_gatekeeper(binary, break_mode=False):
     """`gh release download`/`actions/checkout` never apply the quarantine
     extended attribute a real browser or `curl`-to-Finder download would,
-    so `matrix-plan.md` §1/F46 (R2) has this case apply it by hand: confirm
-    Gatekeeper refuses the quarantined, unsigned/unnotarized app (`spctl`),
-    then apply the guide's own `xattr -d com.apple.quarantine` workaround
-    and confirm the app actually launches afterward (`--diagnostics`, via
-    `run_diagnostics`, not just a changed `spctl` verdict). This verifies
-    the documented workaround behaves as written - not that the app is
-    signed, which stays the owner's own open decision (R4).
+    so `matrix-plan.md` §1/F46 (R2) has this case apply it by hand, then
+    verifies what a user actually sees - the dialog itself, read via
+    `CoreServicesUIAgent`'s accessible text (round 4/5's `recon_gatekeeper`
+    found `spctl --assess` refuses identically whether quarantined or not,
+    because of F262's then-unrelated signing gap, so it is not a signal
+    this case can gate on any more):
 
-    `--break`: skips applying the quarantine attribute, so there is
-    nothing for Gatekeeper to refuse - proving the refusal assertion below
-    is real, not vacuous.
+    1. quarantine the app, `open` it, and confirm the dialog's text
+       matches the message expected for *this binary's own version*
+       (`_expected_gatekeeper_message`, not just that some dialog
+       exists);
+    2. dismiss it with **Cancel** via System Events (not
+       `pkill -x CoreServicesUIAgent` - see
+       `_click_core_services_ui_agent_button`'s docstring), and confirm no
+       ForskScope dialog is left;
+    3. run the guide's `xattr -d com.apple.quarantine` line exactly,
+       `open` again, and confirm the app's own window exists (System
+       Events, a window of the `forskscope` process - not `pgrep`: round 6
+       found a process can exist while Gatekeeper still blocks it, in
+       states B and C of `recon_gatekeeper`, so a process existing is not
+       proof the app actually opened).
+
+    `--break`: skips the `xattr -d` step and nothing else - the same
+    assertions above run unconditionally either way. No separate
+    break-mode branch decides pass/fail (round 6, review 306's third
+    strike on this exact inversion): with quarantine left in place, the
+    final window check times out and this case returns 1, like any other
+    real failure - that returned 1 is the falsifiability proof, read
+    externally, not printed as a success by this function.
     """
     app_path = str(Path(binary).resolve().parents[2])
     if not app_path.endswith(".app"):
@@ -3510,56 +3615,95 @@ def f46_gatekeeper(binary, break_mode=False):
         )
         return 1
 
-    if not break_mode:
-        quarantine_value = f"0083;{int(time.time()):x};Safari;"
-        subprocess.run(
-            ["xattr", "-w", "com.apple.quarantine", quarantine_value, app_path], check=True
-        )
+    def open_app(label):
+        # A quarantined app can make `open` itself hang past any
+        # reasonable timeout - round 4/5's `recon_gatekeeper` found this
+        # exact behavior (state B/C: "open hangs but process runs
+        # anyway"), likely a Gatekeeper prompt nobody answers. Caught and
+        # reported as its own observed state, not left to crash this case
+        # the way an uncaught `TimeoutExpired` did a prior probe's run.
+        try:
+            r = subprocess.run(["open", "-n", app_path], capture_output=True, text=True, timeout=20)
+            print(f"open ({label}): exit {r.returncode}: {r.stdout}{r.stderr}")
+        except subprocess.TimeoutExpired:
+            print(f"open ({label}): did not return within 20s (treated as its own observed state)")
 
-    spctl1 = subprocess.run(
-        ["spctl", "--assess", "--type", "execute", "-v", app_path],
-        capture_output=True,
-        text=True,
+    expected_message, version_str = _expected_gatekeeper_message(binary)
+    print(f"binary reports version {version_str!r}; expecting: {expected_message!r}")
+
+    quarantine_value = f"0083;{int(time.time()):x};Safari;"
+    subprocess.run(
+        ["xattr", "-w", "com.apple.quarantine", quarantine_value, app_path], check=True
     )
-    print(f"spctl (quarantined={not break_mode}): exit {spctl1.returncode}: {spctl1.stdout}{spctl1.stderr}")
 
-    if break_mode:
-        if spctl1.returncode != 0:
-            print(
-                "FAIL(--break): spctl still refused with no quarantine attribute applied - "
-                "the refusal assertion is not falsifiable as written",
-                file=sys.stderr,
-            )
-            return 1
-        print("OK(break): without quarantine, spctl does not refuse - the refusal assertion is real.")
-        return 0
+    subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+    open_app("quarantined")
 
-    if spctl1.returncode == 0:
+    deadline = time.monotonic() + 20
+    dialog_text = "NO_PROCESS"
+    while time.monotonic() < deadline:
+        dialog_text = _dump_core_services_ui_agent_dialog_texts()
+        if dialog_text not in ("NO_PROCESS", ""):
+            break
+        time.sleep(0.5)
+
+    normalized_expected = _normalize_gatekeeper_text(expected_message)
+    normalized_dialog_text = _normalize_gatekeeper_text(dialog_text)
+    if normalized_expected not in normalized_dialog_text:
         print(
-            "FAIL: spctl accepted the quarantined, unsigned app - expected Gatekeeper to refuse it",
+            f"FAIL: Gatekeeper's dialog did not show the guide's message.\n"
+            f"  expected (normalized): {normalized_expected!r}\n"
+            f"  dialog text: {dialog_text!r}",
             file=sys.stderr,
         )
         return 1
+    print(f"OK: dialog text matches the guide: {dialog_text!r}")
 
-    subprocess.run(["xattr", "-d", "com.apple.quarantine", app_path], check=True)
+    click_r = _click_core_services_ui_agent_button("Cancel")
+    print(f"click Cancel: {click_r!r}")
+    if click_r != "OK":
+        print(f"FAIL: could not click Cancel on the Gatekeeper dialog: {click_r}", file=sys.stderr)
+        return 1
 
-    spctl2 = subprocess.run(
-        ["spctl", "--assess", "--type", "execute", "-v", app_path],
-        capture_output=True,
-        text=True,
+    time.sleep(1)
+    remaining = _dump_core_services_ui_agent_dialog_texts()
+    if "ForskScope" in remaining:
+        print(
+            f"FAIL: a ForskScope dialog is still open after clicking Cancel: {remaining!r}",
+            file=sys.stderr,
+        )
+        return 1
+    print("OK: no ForskScope dialog left after Cancel.")
+
+    if not break_mode:
+        subprocess.run(["xattr", "-d", "com.apple.quarantine", app_path], check=True)
+
+    subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+    open_app(f"after xattr -d={not break_mode}")
+
+    try:
+        width, height = wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
+    except (PermissionWall, TimeoutError) as exc:
+        # No break-mode branch here, deliberately (round 6, review 306):
+        # with `--break` skipping `xattr -d` above, this is exactly where
+        # the window never appears and this case is meant to return 1 -
+        # the same path a genuine regression would take, not a separate
+        # "OK(break)" the harness declares for itself. `--break` changed
+        # one input (the quarantine attribute stays); it does not change
+        # what counts as pass or fail here.
+        print(f"FAIL: {exc}", file=sys.stderr)
+        # Best-effort: if `open` above raised its own dialog (likely,
+        # since quarantine is still present under `--break`), nothing
+        # else here dismisses it.
+        _click_core_services_ui_agent_button("Cancel")
+        subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+        return 1
+
+    subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+    print(
+        f"OK: Gatekeeper's dialog matched the guide; the app opened a real "
+        f"{width}x{height} window (xattr -d applied: {not break_mode})."
     )
-    print(f"spctl (after xattr -d): exit {spctl2.returncode}: {spctl2.stdout}{spctl2.stderr}")
-    if spctl2.returncode != 0:
-        print("FAIL: spctl still refuses after the guide's xattr -d workaround", file=sys.stderr)
-        return 1
-
-    code, out, err = run_diagnostics(binary)
-    print(f"cold launch after xattr -d: exit {code}\n{out}{err}")
-    if code != 0:
-        print("FAIL: the binary did not launch after the documented workaround", file=sys.stderr)
-        return 1
-
-    print("OK: Gatekeeper refuses the quarantined app; the guide's xattr -d workaround lets it launch.")
     return 0
 
 
