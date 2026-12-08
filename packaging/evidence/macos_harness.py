@@ -3664,10 +3664,10 @@ def recon_gatekeeper(binary, break_mode=False):
         # binary path, so `-f` would match (and kill) the harness itself.
         # No `-W`: it waits for the app to quit, so a launch that works
         # would time out (review 301). A quarantined, unsigned app can
-        # still make `open` itself hang past any reasonable timeout - this
-        # IS the real decision surface (an interactive Gatekeeper prompt
-        # with nothing in a headless CI session able to answer it), not
-        # a flake to retry past - so a timeout here is caught and reported
+        # still make `open` itself hang past any reasonable timeout -
+        # likely a Gatekeeper prompt nobody answers, which the screenshot
+        # and dialog texts below are here to confirm (review 304) - so a
+        # timeout here is caught and reported
         # as its own observed state, not left to crash the whole probe
         # the way a prior run's own `TimeoutExpired` did (round 3, F46).
         open_r = run("open", "-n", app_path_for_state, timeout=20)
