@@ -423,3 +423,143 @@ corrected F70's row in the register: it was never the CI host.
 3. **B4 is next after B3.** The owner's `cargo-sources.json` is in the Flathub draft now, so
    B4 doesn't wait on it. **Read it; never edit or regenerate it.** If it doesn't match the
    manifest's tag, say so and stop. **Reply:** `235e-b4-stage-b4.md`.
+
+## B3 round 2 (2026-12-09, after reply 235d and review 309)
+
+**Pushed:** macOS `p07`'s lookups by name (`cd338aa8`, cherry-picked from your `7c52b352`).
+The labels match the catalog. **Dispatch it once normal and once `--break`;** that's my
+go-ahead.
+
+**Handoff 149 (F263) comes first.** It ships in `0.206.0`, and B3 doesn't. Then this round.
+
+**Not pushed:** P13, P14 and the record. Rework them as below; don't push.
+
+### 0. First: your local runs
+
+The owner's real `~/.config/forskscope/session.json` changed at 08:31 today, inside the time
+you were verifying P13 locally. `show_to_person` opens a normal window, which saves a session
+when it exits.
+
+Also, these lines match by name, so a local run can reach the owner's own ForskScope:
+- `_p14_stop_sandboxed`: `pkill -x forskscope`;
+- `_p14_launch_sandboxed`: `pgrep -x forskscope`, taking the first PID;
+- P13's `pkill -f <binary>`.
+
+**Before any more local real-UI runs, state for each local run of P13 and P14:**
+- its `HOME` and XDG folders;
+- its D-Bus session and accessibility bus;
+- its display;
+- whether any of those lines ran where the owner's ForskScope could match;
+- whether one of your runs wrote that file.
+
+**From now on, a harness stops only processes it started:** its own child PIDs and their
+descendants. Never by name, on CI too.
+
+### 1. `--break`, for the fifth time
+
+P13 and P14 on all three platforms, and macOS `p06` (older), flip their expected values
+under `--break`. `required = not … if break_mode` is the same inversion reviews 300, 301 and
+306 rejected. **The rule:** `--break` changes one input, and the same assertions run and
+fail. **The code that checks never reads `break_mode`;** only the code that prepares inputs
+does.
+
+**Sweep all three harnesses.** List every case where `break_mode` touches an expected value
+or a condition, and convert each one. In the reply, give one line per case: the input its
+`--break` changes.
+
+### 2. Each step gets a `--break` (as written in B3)
+
+**A case runs every step and prints each step's own OK or FAIL line,** then returns 1 if any
+failed. That's the same in both modes. Under `--break`, each step changes its own one input,
+and the evidence is every step's FAIL line. **A step that prints OK under `--break` is a
+vacuous step.** For P13:
+- **step 1:** the "identical" call gets the differing pair;
+- **step 2:** one required field is removed from the sample before validation. That is also
+  the only proof `jsonschema` really runs;
+- **step 3:** pipe the undecorated run; drop `-Wait`; drop the pipe. One per check;
+- **step 4:** the same container with the documented libraries installed;
+- **step 5:**
+  - the second call is sent after the first one answers;
+  - `show_to_person` is called on a server started without `--allow-show`;
+  - `compare` is called with `format: "text"`, so there's no structured content.
+
+### 3. P13
+
+- **One shared module.** Put the parts that don't depend on the platform (the CLI checks,
+  the MCP client, the fixtures) in one module that the three harnesses import, as
+  `render_check` already is. A fix then lands once, not three times.
+- **Step 4 runs in a real container.** GitHub's Ubuntu image isn't library-less: it carries
+  desktop libraries for its browsers. So "fails" can only prove WebKitGTK is missing, not
+  what the guide says.
+  - `docker run` a minimal image pinned by digest, with the binary mounted read-only;
+  - also launch the window in the same container. The two errors must have the same shape;
+  - revert the step reorder in `m5-evidence-linux.yml`; the container makes it unnecessary.
+- **Step 3 runs in a real console.** A PowerShell whose output Python captures isn't "run
+  directly in PowerShell", and the guide's claim depends on exactly that.
+  - Start it in its own console (`CREATE_NEW_CONSOLE`), with the markers written to a file;
+  - **check the documented values exactly:** undecorated, `$LASTEXITCODE` is empty, not just
+    "not 1"; `-Wait -PassThru` gives 1; the pipe gives 1.
+- **Step 5, "refused immediately, not queued":** the refusal of the second call must arrive
+  **before** the first call's result. Check the order. If the first call ends before the
+  second is sent, the fixture was too fast: say so as an instrument failure, not a pass.
+- **`show_to_person` on Linux:** find the new process by a before-and-after PID snapshot of
+  that binary's path, as Windows and macOS already do, and stop only that PID.
+- **`jsonschema`:** pin the version, and install it only when the case is `p13`.
+
+### 4. P14: name the method first
+
+B3 said: "Name the method per platform before you build it." It was built first, and the
+design doesn't yet test what the guide says. **Stop building P14. Reply with the method per
+platform; I approve it; then build.** The method must cover these points:
+
+- **Capture scope:** the home folder, as the guide says ("keep ForskScope from writing
+  anything to your home folder"). Linux's overlay is right. On Windows, all of
+  `%USERPROFILE%`, not only `AppData`; say how other processes' writes are told apart.
+- **Quit, don't kill.** Close the window the way a person does, through the accessibility
+  API, so exit-time writes happen and `--private`'s temporary folder is removed. Then
+  check. A kill is only a fallback after a timeout, and it counts as a failure.
+- **Make something to write.** Change one setting in each state, through the accessibility
+  API. An idle launch never tests where settings go.
+- **States**, from `installation.md`'s "Running portably":
+  - normal: settings at the documented place;
+  - a `forskscope-data` folder beside the program: missing today;
+  - `--data-dir` to a folder that doesn't exist yet: the guide says it's created;
+  - `--data-dir` to a folder that isn't writable: it starts, and home gets nothing;
+  - `--private` with a seeded settings file whose effect you can read (for example
+    `language: ja`): it starts in English, so the file wasn't read;
+  - `--private`'s temporary folder exists while the app runs, and is gone after it quits.
+- **Network, on every platform.** The claim names none.
+  - Count attempts from the whole process tree, not one PID's sockets at one moment. WebKit's
+    network process and WebView2's helpers are separate processes. On Linux, `strace -f` on
+    `connect` is one way. Propose Windows and macOS.
+  - **Positive control:** click *Check for updates*. Exactly that one request appears.
+- **macOS:** the refusal (one stderr line, exit 2) and the network capture.
+- **A `--break` per state,** each changing one input.
+
+### 5. macOS `p06`: rebuild it, don't loosen it
+
+F63 already found the cause class. On macOS, the bulk accessibility query returns fast and
+incomplete: 0 rows, then 82 after 24 s; one sentinel took 95.8 s. F63 also recorded that
+`p06`'s two-launch shape was built on the misdiagnosis.
+
+**Rebuild macOS `p06` to Linux `p06`'s two sub-tests, in one process:**
+1. a second comparison opened while the first is loading, then the first closed;
+2. two reloads, where the last one wins.
+
+Wait on a targeted query, not repeated bulk lists. **Each sub-test's `--break` changes one
+input,** for example no second reload. Linux `p06`'s own `--break` ("requires a marker that
+was never written") is in the sweep too.
+
+**Runs:** two normal and one `--break`. That's my go-ahead.
+
+### 6. The record
+
+- **Every row needs its run IDs.** "Re-run ID not separately quoted" appears in about ten
+  rows. Find the IDs: each run's log names its case (`gh run view <id> --log`).
+- **If a case was never re-run after its fix,** say so. Then run it once normal and once
+  `--break`; that's my go-ahead.
+- Cite `cd338aa8` for macOS `p07`, and replace the p06 "decision needed" with section 5.
+- Commit it after the runs, alone, checked with `git show --stat`.
+
+**Reply:** `235l-b4-stage-b3-round-2.md`: sections 0 to 3, 5 and 6 done, and section 4 as a
+proposal. B4 stays `235e`.

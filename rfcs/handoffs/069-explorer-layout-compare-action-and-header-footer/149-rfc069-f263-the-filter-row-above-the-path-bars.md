@@ -3,8 +3,8 @@
 **RFC:** 069 (§"Header/footer composition", restated by its 0.188.0 amendment: the filter
 row, then the two path bars, then the trees).
 **Added 2026-12-09.** **Raised by:** the owner, 2026-12-09. **Finding:** F263 (`ROADMAP.md`).
-**Release:** the owner's call; not scheduled yet. **Start after B3's reply (`235d`)** in
-handoff 146, unless I say otherwise.
+**Release:** `0.206.0` (the owner, 2026-12-09). **Start now,** before handoff 146's next
+round: it ships in `0.206.0`, and B3 doesn't.
 
 ## Why
 
@@ -83,7 +83,7 @@ These show the row in its old place:
 
 **Nothing is committed until the owner approves the images.** The metainfo's pinned URL moves
 at the cut; that's mine. The Store's `02-explorer-view.png` (en and ja) belong to the owner's
-listing. Retake them in the same pass only if the owner says so.
+listing. **The owner, 2026-12-09: not retaken.**
 
 ## Rules
 
