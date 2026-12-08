@@ -96,6 +96,11 @@
 --   get_value <proc> <role> <n>    -> "VALUE: <v>", "NOT_FOUND" - the AXValue
 --                                      of the n-th (1-based) element with the
 --                                      given AXRole, in tree-walk order
+--   get_value_by_name <proc> <role> <name>
+--                                   -> "VALUE: <v>", "NOT_FOUND" - same as
+--                                      get_value, but finds the element by
+--                                      its own accessible name (AXTitle or
+--                                      AXDescription) instead of a position.
 --   set_value <proc> <role> <n> <v> -> "SET: <before> -> <after>",
 --                                      "NOT_FOUND", or "ERROR: <msg>" - sets
 --                                      AXValue directly (the same kind of
@@ -123,6 +128,15 @@
 --                                      AXPopUpButton (opens its menu, a real
 --                                      click) then clicks the named item in
 --                                      that menu - real menu-item selection.
+--   select_popup_item_by_name <proc> <name> <label>
+--                                   -> "SELECTED: <label>", "NOT_FOUND", or
+--                                      "ERROR: <msg>" - same technique as
+--                                      select_popup_item, but finds the
+--                                      target AXPopUpButton by its own
+--                                      accessible name (AXTitle or
+--                                      AXDescription) instead of a position,
+--                                      now that F261 gives each one a real
+--                                      name.
 --   type_into <proc> <role> <n> <text>
 --                                   -> "TYPED: <value-read-back>",
 --                                      "NOT_FOUND", or "ERROR: <msg>" - same
@@ -861,6 +875,40 @@ on runOnce(argv)
                 end repeat
                 return "NOT_FOUND"
 
+            else if cmdName is "get_value_by_name" then
+                -- Round 5 (handoff 146 item 5, F261 on `main`): `get_value`
+                -- counterpart to `select_popup_item_by_name` - finds the
+                -- element by its own accessible name (AXTitle or
+                -- AXDescription) instead of a position.
+                set roleWanted to item 3 of argv
+                set fieldName to item 4 of argv
+                set allEl to my safeContents(w)
+                repeat with e in allEl
+                    set isMatch to false
+                    try
+                        if role of e is roleWanted then set isMatch to true
+                    end try
+                    if isMatch then
+                        set nameMatch to false
+                        try
+                            if title of e is fieldName then set nameMatch to true
+                        end try
+                        if not nameMatch then
+                            try
+                                if description of e is fieldName then set nameMatch to true
+                            end try
+                        end if
+                        if nameMatch then
+                            try
+                                return "VALUE: " & (value of e)
+                            on error errMsg
+                                return "ERROR: " & errMsg
+                            end try
+                        end if
+                    end if
+                end repeat
+                return "NOT_FOUND"
+
             else if cmdName is "set_value" then
                 set roleWanted to item 3 of argv
                 set n to (item 4 of argv) as integer
@@ -1110,6 +1158,91 @@ on runOnce(argv)
                 -- click_button's own success has only ever been observed
                 -- via `click`, never compared against explicit AXPress for
                 -- a menu-item-shaped role.
+                try
+                    perform action "AXPress" of itemEl
+                on error errMsg
+                    try
+                        key code 53
+                    end try
+                    return "ERROR: AXPress AXMenuItem " & optionLabel & ": " & errMsg
+                end try
+                return "SELECTED: " & optionLabel
+
+            else if cmdName is "select_popup_item_by_name" then
+                -- Round 5 (handoff 146 item 5, F261 on `main`): the
+                -- positional `select_popup_item` above was the only option
+                -- while none of these `<select>`s had a real accessible
+                -- name - F261 (handoff 147) gave every one of them a
+                -- `label for`/`id` pair or an `aria_label`, so the target
+                -- is found by that name now, not by counting AXPopUpButtons
+                -- in DOM order. WebKit exposes an ARIA-named control's
+                -- computed name as AXTitle for some, AXDescription for
+                -- others (the same uncertainty this file's own header
+                -- comment already notes for buttons) - both are checked,
+                -- same as the AXMenuItem lookup just below reuses.
+                set fieldName to (item 3 of argv)
+                set optionLabel to item 4 of argv
+                set allEl to my safeContents(w)
+                set target to missing value
+                repeat with e in allEl
+                    set isMatch to false
+                    try
+                        if role of e is "AXPopUpButton" then set isMatch to true
+                    end try
+                    if isMatch then
+                        set nameMatch to false
+                        try
+                            if title of e is fieldName then set nameMatch to true
+                        end try
+                        if not nameMatch then
+                            try
+                                if description of e is fieldName then set nameMatch to true
+                            end try
+                        end if
+                        if nameMatch then
+                            set target to e
+                            exit repeat
+                        end if
+                    end if
+                end repeat
+                if target is missing value then return "NOT_FOUND"
+                try
+                    click target
+                on error errMsg
+                    return "ERROR: click popup: " & errMsg
+                end try
+                delay 0.3
+                set itemEl to missing value
+                try
+                    set allEl2 to my safeContents(w)
+                    repeat with e2 in allEl2
+                        set rl2 to ""
+                        try
+                            set rl2 to role of e2
+                        end try
+                        if rl2 is "AXMenuItem" then
+                            set lbl to ""
+                            try
+                                set lbl to title of e2
+                            end try
+                            if lbl is "" then
+                                try
+                                    set lbl to description of e2
+                                end try
+                            end if
+                            if lbl is optionLabel then
+                                set itemEl to e2
+                                exit repeat
+                            end if
+                        end if
+                    end repeat
+                end try
+                if itemEl is missing value then
+                    try
+                        key code 53 -- Escape, don't leave the dropdown open
+                    end try
+                    return "ERROR: no AXMenuItem titled " & optionLabel & " found after opening the popup"
+                end if
                 try
                     perform action "AXPress" of itemEl
                 on error errMsg

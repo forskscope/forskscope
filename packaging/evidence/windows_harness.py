@@ -371,6 +371,65 @@ def find_pane_more_buttons(win):
     return [b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "More"]
 
 
+def measure_pane_rows(win, side):
+    """Round 5 (handoff 146 item 2, F257/review 304): settles the exact
+    question this module's own header left open - what UI Automation
+    control type a bare, table-less `role="row"` div (`dir_pane.rs`'s
+    `.tree-row`) actually maps to here, and whether a listed directory
+    produces rows with no name (F257: "a row's UI Automation name is
+    empty on Windows", reply 226e) or produces no rows at all. Finds
+    every descendant of the named pane's own `role="group"` whose DOM
+    `class` starts with `"tree-row"` - the one identifying detail this
+    harness can check without guessing a control type, the same
+    `class_name` filter `find_diff_wrap` already uses for `.diff-wrap` -
+    prints each row's own control type and accessible name, then every
+    one of *its* descendants' control type and name (the caret button,
+    "Expand folder"/"Collapse folder"; the status badge, "Different"/
+    "Equal"/etc - `dir_pane.rs`'s own children of a `.tree-row`)."""
+    group = find_pane_group(win, side)
+    if group is None:
+        print(f"could not find the {side!r} pane group to measure rows in", file=sys.stderr)
+        return
+    try:
+        candidates = group.descendants()
+    except Exception as e:  # noqa: BLE001
+        print(f"could not walk the {side!r} pane's descendants: {e!r}", file=sys.stderr)
+        return
+    rows = []
+    for d in candidates:
+        try:
+            class_name = d.element_info.class_name or ""
+        except Exception:  # noqa: BLE001
+            continue
+        if class_name.startswith("tree-row"):
+            rows.append(d)
+    print(f"{side} pane - {len(rows)} '.tree-row' element(s) found", file=sys.stderr)
+    for i, row in enumerate(rows):
+        try:
+            row_ct = row.element_info.control_type
+        except Exception:  # noqa: BLE001
+            row_ct = "<error>"
+        try:
+            row_name = row.window_text()
+        except Exception:  # noqa: BLE001
+            row_name = "<error>"
+        print(f"  row[{i}] control_type={row_ct!r} name={row_name!r}", file=sys.stderr)
+        try:
+            children = row.descendants()
+        except Exception:  # noqa: BLE001
+            children = []
+        for child in children:
+            try:
+                child_ct = child.element_info.control_type
+            except Exception:  # noqa: BLE001
+                child_ct = "<error>"
+            try:
+                child_name = child.window_text()
+            except Exception:  # noqa: BLE001
+                child_name = "<error>"
+            print(f"    child control_type={child_ct!r} name={child_name!r}", file=sys.stderr)
+
+
 def open_pane_menu_and_click(win, more_btn, item_text_contains, timeout_s=LAUNCH_TIMEOUT_S):
     """Invokes a pane's "More" button, then polls for and invokes the
     menu item whose text contains `item_text_contains` (the menu item's
@@ -3134,14 +3193,14 @@ def p12(binary, break_mode=False):
     confirms tab restore happens only on a no-args relaunch, not one with
     explicit CLI paths.
 
-    Settings dialog controls are located ordinally - Text size (RFC-097
-    stage 1), Theme, Contrast (RFC-097 stage 2), Colour vision, Language,
-    in that order, so Theme is index 1 and Language is index 4 - not by
-    accessible name: none of these `<select>`s carries an
-    `aria-label`/`<label for>` in
-    `settings/modal.rs`, so there is nothing for UIA to expose beyond the
-    generic ComboBox role - a real, reported harness limitation (see the
-    module docstring), not an assumption. The font-size number input is set via
+    Settings dialog controls are located by accessible name now (F261,
+    handoff 147: every one of these `<select>`s renders its own `label
+    for`/`id` pair or an `aria_label` in `settings/modal.rs`, so UIA
+    exposes a real name beyond the generic ComboBox role) - "Theme"/
+    "Language" on the first launch (still English), "テーマ"/"言語" after
+    the restart (the persisted language is now Japanese, so the labels
+    read back in Japanese too - the same strings `select_dropdown`
+    already set them to). The font-size number input is set via
     `set_edit_text()` (UIA's ValuePattern.SetValue), the same
     pattern-based-not-synthesized approach as every other interaction in
     this harness.
@@ -3200,7 +3259,16 @@ def p12(binary, break_mode=False):
                 print(f"FAIL: expected at least 5 ComboBox controls (Text size, Theme, Contrast, Colour vision, Language) in the Settings dialog, found {len(combos)}", file=sys.stderr)
                 debug_dump(collect_texts(win))
                 return 1
-            theme_combo, lang_combo = combos[1], combos[4]
+            theme_combo = find_exact(win, "Theme", control_type="ComboBox")
+            lang_combo = find_exact(win, "Language", control_type="ComboBox")
+            if theme_combo is None or lang_combo is None:
+                print(
+                    f"FAIL: could not find the Theme/Language ComboBox by name "
+                    f"(theme_combo={theme_combo!r}, lang_combo={lang_combo!r})",
+                    file=sys.stderr,
+                )
+                debug_dump(collect_texts(win))
+                return 1
             theme_path = select_dropdown(theme_combo, "Light")
             lang_path = select_dropdown(lang_combo, "日本語")
 
@@ -3262,16 +3330,29 @@ def p12(binary, break_mode=False):
             if not combos or len(combos) < 5:
                 print(f"FAIL: expected at least 5 ComboBox controls after restart, found {len(combos or [])}", file=sys.stderr)
                 return 1
+            # The persisted language is Japanese now, so these two
+            # ComboBoxes' own accessible names read back in Japanese too
+            # (F261: the name is the same label text a sighted user
+            # reads - "テーマ"/"言語" - not a fixed English string).
+            theme_combo = find_exact(win, "テーマ", control_type="ComboBox")
+            lang_combo = find_exact(win, "言語", control_type="ComboBox")
+            if theme_combo is None or lang_combo is None:
+                print(
+                    f"FAIL: could not find the restored Theme/Language ComboBox by name "
+                    f"(theme_combo={theme_combo!r}, lang_combo={lang_combo!r})",
+                    file=sys.stderr,
+                )
+                return 1
             # window_text() alone was empirically found (M5-B) not to
             # reliably reflect a <select>'s current value for this UIA
             # ComboBox mapping - _combo_shows checks every readback
             # source select_dropdown() itself accepts as evidence of a
             # real change, for the same reason.
-            if not _combo_shows(combos[1], "Light"):
-                print(f"FAIL: restored Theme combobox does not show Light: {_combo_readback(combos[1])!r}", file=sys.stderr)
+            if not _combo_shows(theme_combo, "Light"):
+                print(f"FAIL: restored Theme combobox does not show Light: {_combo_readback(theme_combo)!r}", file=sys.stderr)
                 return 1
-            if not _combo_shows(combos[4], "日本語"):
-                print(f"FAIL: restored Language combobox does not show 日本語: {_combo_readback(combos[4])!r}", file=sys.stderr)
+            if not _combo_shows(lang_combo, "日本語"):
+                print(f"FAIL: restored Language combobox does not show 日本語: {_combo_readback(lang_combo)!r}", file=sys.stderr)
                 return 1
             edits = find_number_inputs(win)
             if not edits or not _combo_shows(edits[0], "18"):
@@ -3621,6 +3702,18 @@ def p07(binary, break_mode=False):
                             return 1
                     ok, texts, missing = wait_for_tokens(win, ["left_root", "right_root"], timeout_s=READY_TIMEOUT_S)
                     if not ok:
+                        # Round 5 (handoff 146 item 2, F257/review 304):
+                        # before concluding "no rows", measure which -
+                        # F257 (reply 226e) already says a row's own UI
+                        # Automation name is empty on Windows, so a plain
+                        # text-node-count/token search can't tell "rows
+                        # exist but are nameless" apart from "no rows at
+                        # all". Printed on every future failure here, not
+                        # just this one.
+                        print("row measurement, after the PathBar re-navigation:", file=sys.stderr)
+                        measure_pane_rows(win, "Left")
+                        measure_pane_rows(win, "Right")
+
                         # One more, cheap diagnostic before giving up:
                         # click Home folder on the left pane (via its
                         # "More" menu - F185 moved it off its own
@@ -3661,6 +3754,8 @@ def p07(binary, break_mode=False):
                                 f"{len(home_texts)} accessible text nodes after Home (max seen: {max_count} "
                                 f"over up to 150s); sample: {home_texts[:40]!r}"
                             )
+                            print("row measurement, after Home (a real, pre-existing directory):", file=sys.stderr)
+                            measure_pane_rows(win, "Left")
                         print(
                             f"FAIL: Explorer never listed the seeded browse dir, even after a real "
                             f"PathBar re-navigation to the identical path: missing {missing}",

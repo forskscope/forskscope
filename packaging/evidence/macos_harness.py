@@ -1500,11 +1500,14 @@ def p12(binary, break_mode=False):
     """Three launches sharing one isolated `$HOME`:
 
     A. CLI-opens F34's fixture pair (a real tab to restore later). Changes
-       Theme and Language via the Settings dialog's `AXPopUpButton`s
-       (`select_popup_item` - `get_value`/`set_value`/`perform_action
-       "AXIncrement"`/keystroke-after-focus/keystroke-after-a-real-
-       coordinate-click were all confirmed no-ops for these controls
-       during this slice's recon; `select_popup_item`'s AXPress-on-the-
+       Theme and Language via the Settings dialog's `AXPopUpButton`s, found
+       by accessible name now (`select_popup_item_by_name`/
+       `get_value_by_name` - F261, handoff 147, gave each one a real
+       `label for`/`aria_label`; round 4's `select_popup_item` found them
+       positionally instead, the only option before that - `get_value`/
+       `set_value`/`perform_action "AXIncrement"`/keystroke-after-focus/
+       keystroke-after-a-real-coordinate-click were all confirmed no-ops
+       for these controls during this slice's recon; AXPress-on-the-
        opened-dropdown's-AXMenuItem is the one that actually works - see
        macos_ui.applescript's history). Closes via the window's own close
        button (`close_window`), not a signal, so the app has a real chance
@@ -1620,15 +1623,15 @@ def p12(binary, break_mode=False):
                 return 1
             time.sleep(0.3)
 
-            r = ui("select_popup_item", "2", "Night", timeout=20)
+            r = ui("select_popup_item_by_name", "Theme", "Night", timeout=20)
             if not r.startswith("SELECTED"):
                 print(f"FAIL: could not select Theme=Night: {r}", file=sys.stderr)
                 return 1
             time.sleep(0.5)
             r = poll_ui(
-                "get_value",
+                "get_value_by_name",
                 "AXPopUpButton",
-                "2",
+                "Theme",
                 predicate=lambda r: r == "VALUE: Night",
                 timeout=10,
             )
@@ -1643,20 +1646,15 @@ def p12(binary, break_mode=False):
                 flush=True,
             )
 
-            # RFC-097 stage 1 inserted a Text size popup (#1) in front of
-            # Theme, and stage 2 inserted a Contrast popup between Theme
-            # (#2) and Colour vision (#4), so Language is now popup #5, not
-            # #4 - the same ordinal-by-position reasoning this harness
-            # already uses for Theme, updated for both new fields.
-            r = ui("select_popup_item", "5", "日本語", timeout=20)
+            r = ui("select_popup_item_by_name", "Language", "日本語", timeout=20)
             if not r.startswith("SELECTED"):
                 print(f"FAIL: could not select Language=日本語: {r}", file=sys.stderr)
                 return 1
             time.sleep(0.5)
             r = poll_ui(
-                "get_value",
+                "get_value_by_name",
                 "AXPopUpButton",
-                "5",
+                "Language",
                 predicate=lambda r: r == "VALUE: 日本語",
                 timeout=10,
             )
@@ -1722,11 +1720,15 @@ def p12(binary, break_mode=False):
                 return 1
             time.sleep(0.3)
 
+            # The persisted language is Japanese now, so these two popup
+            # buttons' own accessible names read back in Japanese too
+            # (F261: the name is the same label text a sighted user reads
+            # - "テーマ"/"言語" - not a fixed English string).
             expected_theme = "Light" if break_mode else "Night"
             r = poll_ui(
-                "get_value",
+                "get_value_by_name",
                 "AXPopUpButton",
-                "2",
+                "テーマ",
                 predicate=lambda r: r == f"VALUE: {expected_theme}",
                 timeout=10,
             )
@@ -1737,9 +1739,9 @@ def p12(binary, break_mode=False):
                 )
                 return 1
             r = poll_ui(
-                "get_value",
+                "get_value_by_name",
                 "AXPopUpButton",
-                "5",
+                "言語",
                 predicate=lambda r: r == "VALUE: 日本語",
                 timeout=10,
             )
