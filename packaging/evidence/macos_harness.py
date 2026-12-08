@@ -2288,9 +2288,16 @@ def p07(binary, break_mode=False):
             # left pane's do - kept here as `click_button_nth`'s own
             # header comment documents, since it rules out this entire
             # technique for any future work on the right-hand pane.
-            r = click_wait("↑", exact=True, timeout=10)
+            # B2 closed (handoff 146, review 308): this searched for the
+            # bare glyph "↑" and failed identically in both modes against
+            # 0.205.0 (round 1) - `dir_pane.rs:309` gives the button a
+            # real `aria_label`/`title` now ("Go up one directory"),
+            # which AX exposes in place of the glyph, same as Linux/
+            # Windows p07's `0a02f660` fix. The click mechanism itself
+            # (plain `AXPress`) is unchanged; only the search string is.
+            r = click_wait("Go up one directory", exact=True, timeout=10)
             if not r.startswith("CLICKED"):
-                print(f"FAIL: could not click 'Go up one directory' on the left ('↑'): {r}", file=sys.stderr)
+                print(f"FAIL: could not click 'Go up one directory' on the left: {r}", file=sys.stderr)
                 return 1
             r = find_wait("left-only.txt", timeout=10, want_found=False)
             if r.startswith("FOUND"):
@@ -2310,9 +2317,11 @@ def p07(binary, break_mode=False):
                 print(f"FAIL: could not pick root-b on the right: {r}", file=sys.stderr)
                 return 1
 
-            r = click_wait("←", exact=True, timeout=10)
+            # Same fix as "Go up one directory" above: real aria_label
+            # now ("Back"), not the bare glyph "←".
+            r = click_wait("Back", exact=True, timeout=10)
             if not r.startswith("CLICKED"):
-                print(f"FAIL: could not click Back on the left ('←'): {r}", file=sys.stderr)
+                print(f"FAIL: could not click Back on the left: {r}", file=sys.stderr)
                 return 1
             r = find_wait("left-only.txt", timeout=10)
             if not r.startswith("FOUND"):
@@ -2332,8 +2341,9 @@ def p07(binary, break_mode=False):
             # `navigate_to_from_history` instead. Shared `dir_pane.rs`/
             # `explorer.rs` code, not macOS-specific - Linux/Windows confirm
             # the same fix independently.
+            # Same fix: real aria_label now ("Forward"), not "→".
             r = poll_ui(
-                "click_button", "→",
+                "click_button", "Forward",
                 predicate=lambda r: r.startswith("CLICKED") or r.startswith("DISABLED"),
                 timeout=10,
             )
