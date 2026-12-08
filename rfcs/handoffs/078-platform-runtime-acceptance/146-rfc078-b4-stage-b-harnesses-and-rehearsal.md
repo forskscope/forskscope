@@ -337,3 +337,31 @@ bundle ad hoc is the owner's decision, and it's asked.
    on its own can also push, so give it no git write access next time.
 
 **Reply:** `235i-b4-stage-b2-round-6.md`. B3 stays `235d`, and B4 stays `235e`.
+
+## B2 round 7 (2026-12-08, after reply 235i and review 306)
+
+**Linux `p06` is done:** two normal passes and a failing `--break`.
+
+1. **Windows `p07`'s "0 rows" measured the wrong place, and the instruction was mine.** Round
+   5 said to count rows "inside each pane's group". That group (`dir_pane.rs:304`) is the
+   path bar only, and rows render in the tree outside it, so 0 was certain whatever the
+   Explorer showed. It also contradicts handoff 138, where a folder row was announced on
+   Windows CI 3 of 3. **F70 is still open.**
+   - Count `.tree-row` elements over the whole window (`win.descendants()`, `class_name`).
+   - **Add a positive control in the same walk:** `.path-bar` must count 2. If it doesn't,
+     the instrument is broken and the row count means nothing; say so.
+   - Then the same decision as round 5: rows with no name, or no rows. Report, and stop.
+2. **`f46_gatekeeper`'s `--break` is inverted again.** It returns 0 with "OK(break)" when
+   the window doesn't appear, and a `PermissionWall` counts as a pass too. This is the third
+   time (reviews 300 and 301). **One rule, no exceptions: `--break` changes one input, and
+   the same assertions run and fail.** Delete both break-only branches. With `xattr -d`
+   skipped, the window assertion times out and the case returns 1.
+3. **It would also fail a correct normal run.** The dialog's text is `“ForskScope” is
+   damaged…` (curly double quotes, run `48021966070`'s raw log). The comparison straightens
+   only `’`. Normalize `“` and `”` as well, on both sides.
+4. **The expected message is chosen by the tag** (handoff 148, item 4): "damaged" below
+   `0.206.0`, "Not Opened" from it. One function, two constants.
+5. **Run it** against `0.205.0`, normal and `--break`, once it's pushed with handoff 148's
+   commit A. Quote both results.
+
+**Reply:** `235j-b4-stage-b2-round-7.md`.

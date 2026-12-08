@@ -75,3 +75,31 @@ suggest it does.
 - Windows signing.
 
 **Reply:** `.git-exclude/review-request/237-f262-sign-the-macos-app-ad-hoc.md`.
+
+## Round 2 (2026-12-08, after reply 237 and review 306)
+
+**Not pushed yet** (`5021af19`). The signing script is right: sign, verify, run the signed
+binary, and prove that verify catches a tampered copy. Three changes, and then a split.
+
+1. **Run the script before the tag. You have my go-ahead for one new workflow,**
+   `.github/workflows/macos-dmg.yml`:
+   - triggers: `push` to `main` with `paths:` `packaging/macos/**` and the workflow file
+     itself, plus `workflow_dispatch`;
+   - `runs-on: macos-latest`, `permissions: contents: read`, no secrets, no upload;
+   - it builds the release binary and runs `build-dmg.sh` exactly as `release.yml` does, so
+     every change to the script is tested before a release;
+   - run `shellcheck packaging/macos/build-dmg.sh` in `ci.yml`'s Linux job too, if it isn't
+     already covered.
+   Quote the first run's signing, verify, `--version` and tampered-copy lines.
+2. **"The app isn't malware."** We can't prove that, so the guide can't say it. Say what the
+   warning means instead, for example: "This means Apple hasn't checked the app. It doesn't
+   mean a problem was found." Keep the checksum link.
+3. **The text goes live when the release does.** The site publishes from `main`, so the
+   guide would lead with a message nobody can see until `0.206.0` exists. Today's users
+   would read past it to the sentence about "earlier versions".
+   - **Split the commit.** Commit A, pushed now: the script, `release.yml`, the changelog,
+     the new workflow, `f46_gatekeeper` (handoff 146), and `claims-inventory.md`.
+   - Commit B, held: `installation.md`, `troubleshooting.md`, `known-limitations.md` and the
+     site. **I push it with the `0.206.0` tag** (it's in the register's `0.206.0` row).
+
+**Reply:** `237b-f262-sign-the-macos-app-ad-hoc.md`.
