@@ -294,5 +294,10 @@ of mine corrected (it called the hang a Gatekeeper prompt before anyone had seen
    time. Then two normal passes and one failing `--break`.
 4. **One small cleanup:** in state C, `xattr -w … check=True` can raise and end the probe.
    Print and continue, like every other step there.
+5. **`p12` finds the Settings drop-downs by name now.** F261 is on `main` (handoff 147): each
+   has the name its label shows. Replace the positions in the Windows and macOS `p12`, and
+   remove the comment that says they have no names. This also tests F261 on those two
+   platforms; `p12` won't run against a tag until `0.206.0`, so for now run it against a
+   build from `main` if the workflow allows that, or say it waits for the tag.
 
 **Reply:** `235h-b4-stage-b2-round-5.md`. B3 stays `235d`, and B4 stays `235e`.

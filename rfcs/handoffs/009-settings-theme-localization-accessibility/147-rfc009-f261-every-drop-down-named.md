@@ -107,5 +107,5 @@ fixed it there.
 Accepted and pushed. `SelectField` renders its own label, so no variant can be nameless, and
 the compiler refuses a drop-down with no name. All ten Settings and profile-form drop-downs
 are named live in English and Japanese, and the five compact ones have an `aria_label`. The
-layout is unchanged (`layout-check`, 0 failures). On Windows and macOS, B4's `p12` now finds
-the Settings drop-downs by name (handoff 146).
+layout is unchanged (`layout-check`, 0 failures). Windows and macOS: B4's `p12` switches to
+finding the Settings drop-downs by name (handoff 146, round 5), and that is their evidence.

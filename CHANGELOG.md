@@ -7,8 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.205.1] — Unreleased
 
-**Maintenance only — no user-visible change.** The Microsoft Store package is
-now built and checked with every release.
+### Fixed
+
+- **Every drop-down has a name a screen reader can read.** Eight in Settings
+  (Text size, Theme, Contrast, Color vision, Language, Diff font family,
+  Explorer layout, Context lines) and the diff algorithm in the new-profile
+  form were announced only as "combo box". The diff algorithm there also
+  shows its label now (F261).
+
+### Maintenance
+
+- The Microsoft Store package is now built and checked with every release.
 
 ## [0.205.0] — 2026-12-06
 
