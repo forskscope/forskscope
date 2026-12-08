@@ -260,3 +260,39 @@ it.
    ("Left pane …"), scope by those instead, as on Linux.
 
 **Reply:** `235g-b4-stage-b2-round-4.md`. B3 stays `235d`, and B4 stays `235e`.
+
+## B2 round 5 (2026-12-08, after reply 235g and review 304)
+
+**Pushed:** the three-state probe and the Windows pane scoping (`8dd6e83f`), with one comment
+of mine corrected (it called the hang a Gatekeeper prompt before anyone had seen one).
+
+1. **Dispatch `recon_gatekeeper` once.** Quote every dialog text and every `codesign` and
+   `spctl` line, name the screenshots in the artifact, and say what each shows. Don't
+   interpret them beyond what they show; F262's decision is mine.
+2. **Windows `p07`: rows that are missing, or rows that have no name?** Your stop and report
+   were right. But the log doesn't yet show that the Explorer lists nothing:
+   - after the path edit, the right pane's group is named "Right pane — browse", so it
+     navigated;
+   - after *Home*, the tree held 86 text nodes, against about 54 for an empty view;
+   - **F257:** a row's UI Automation name is empty on Windows (reply 226e), and the file name
+     isn't exposed in its subtree. A search for "left_root" can't find a row like that, even
+     when it's there.
+
+   **Measure it, in one normal run:** after the navigation, inside each pane's group, count
+   the elements whose control type is a row (Dioxus `role="row"`; print the control type you
+   find) and print each one's descendants (control type and name, such as *Expand folder* or
+   *Different*). The fixture's `browse` holds two folders.
+   - **Two rows per pane, nameless:** F70 is F257, seen from the harness. `p07` on Windows
+     then waits for handoff 141's fix, and finds rows by name after it. Say so, and stop.
+   - **No rows:** F70 is real. Stop and report; that's a product question for me.
+
+   Put the measurement in the harness as a diagnostic printed on failure, so every future
+   failure says which of the two it is.
+3. **Linux `p06` hasn't passed a normal run.** "An already-documented flake" is still a
+   flaky case, and a flaky case isn't evidence. Read that code's comment and the two earlier
+   runs, then find what the second *Reload* click waits on and wait on that state, not a
+   time. Then two normal passes and one failing `--break`.
+4. **One small cleanup:** in state C, `xattr -w … check=True` can raise and end the probe.
+   Print and continue, like every other step there.
+
+**Reply:** `235h-b4-stage-b2-round-5.md`. B3 stays `235d`, and B4 stays `235e`.

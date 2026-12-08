@@ -101,3 +101,11 @@ holds that commit. Handoff 145's review covers it. Say so in reply 234 if you've
 fixed it there.
 
 **Reply:** `236b-f261-every-drop-down-named.md`.
+
+## Closed (2026-12-08, review 304)
+
+Accepted and pushed. `SelectField` renders its own label, so no variant can be nameless, and
+the compiler refuses a drop-down with no name. All ten Settings and profile-form drop-downs
+are named live in English and Japanese, and the five compact ones have an `aria_label`. The
+layout is unchanged (`layout-check`, 0 failures). On Windows and macOS, B4's `p12` now finds
+the Settings drop-downs by name (handoff 146).
