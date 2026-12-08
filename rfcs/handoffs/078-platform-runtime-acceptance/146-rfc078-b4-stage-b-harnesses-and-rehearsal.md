@@ -222,3 +222,41 @@ positions in `p12` until it lands. Then `p12` finds them by name, in the round a
 4. **The rehearsal record** follows these results.
 
 **Reply:** `235f-b4-stage-b2-round-3.md`. B3 stays `235d`, and B4 stays `235e`.
+
+## B2 round 4 (2026-12-08, after reply 235f and review 302)
+
+**Pushed:** the round-3 harness fixes, plus one of mine. Linux `p06` now sends `Delete` only
+once pair A's tab reports FOCUSED; if it never does, the case fails and sends nothing. A key
+always goes to a control we have checked, never to whatever holds focus.
+
+**F70 is still unanswered.** Windows `p07` stopped at the Edit path step, before the row check.
+
+**F262 is registered** from your probe. `spctl` says the 0.205.0 bundle's signature is
+incomplete ("code has no resources but signature indicates they must be present"), whether or
+not it's quarantined. `build-dmg.sh` signs nothing, so only the linker's signature of the
+binary exists. And Apple removed the right-click → Open override in macOS 15, which our guide
+still offers first. **What a user actually sees is the open question.** This round measures
+it.
+
+1. **`recon_gatekeeper`, extended, one run.** For each state, record `spctl --assess`,
+   `codesign --verify --deep --strict -v`, the `open` result and `pgrep -x`. Then wait 5 s
+   and capture **what is on screen**: `screencapture -x` to a file, and every static text of
+   every window of `CoreServicesUIAgent` (System Events). Close that dialog
+   (`pkill -x CoreServicesUIAgent`) before the next state.
+   - **State A:** the app as shipped, no quarantine.
+   - **State B:** as shipped, quarantined.
+   - **State C:** a copy re-signed ad hoc as a whole bundle (`codesign --force --deep
+     --sign -`), quarantined.
+   - Also print `sw_vers`.
+   - Upload the screenshots as a workflow artifact, and quote every dialog text in the reply.
+   - It's a probe, so it returns 0, and a step that fails is printed, never fatal.
+2. **Don't rebuild `f46_gatekeeper` yet.** What it asserts depends on what macOS shows, and
+   possibly on a packaging change (F262). That's my decision after this run.
+3. **Re-dispatch:** Linux `p06` (normal and `--break`); Linux `p07` (two normal, one
+   `--break`); Windows `p07` (normal and `--break`); macOS `p05 --break` (capacity). **F70's
+   stop rule stands.**
+4. **Windows `p07`'s *More* buttons are found in document order.** That's acceptable, because
+   it isn't screen position. If the UI Automation tree exposes the pane groups' names
+   ("Left pane …"), scope by those instead, as on Linux.
+
+**Reply:** `235g-b4-stage-b2-round-4.md`. B3 stays `235d`, and B4 stays `235e`.

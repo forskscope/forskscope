@@ -69,3 +69,35 @@ is which.**
 - The guide. Its promise is already right; this makes it true.
 
 **Reply:** `.git-exclude/review-request/236-f261-every-drop-down-named.md`.
+
+## Round 2 (2026-12-08, after reply 236 and review 303)
+
+**Not pushed yet.** Most of it is right: the eight Settings names, live, in English and
+Japanese; the five `title`-only drop-downs given an `aria_label`; a layout that is
+byte-for-byte unchanged. Three things are left.
+
+1. **The guard still lets an unnamed drop-down build.** `LabelledBy(id)` sets an `id` and
+   nothing else, so a call site with a `span` and no `label for` compiles, which is exactly
+   F261's defect. Close it: **`SelectField` renders its own visible label.**
+   - Replace `LabelledBy(id)` with a variant that carries the label's text and the `id`,
+     for example `Visible { id, text }`. `SelectField` renders `label { r#for: id }` and then
+     the `select`, as siblings, so `.modal .field > label:first-child` still applies.
+   - The call sites drop their own `label`.
+   - `AriaLabel(text)` stays, for compact places with no visible words (the toolbar, the
+     export dialogs).
+   - Then no variant can produce a nameless drop-down. Show the compile failure again.
+2. **The profile form's diff algorithm gets a visible label.** A sighted user sees "Myers" in
+   that row with nothing saying what it chooses, so it confuses them too, not only a screen
+   reader. Use `Visible`, and let the row wrap where it must. `cargo xtask layout-check`
+   stays at 0 failures. Add a screenshot pair of that form (before, after) in both languages.
+3. **The doc comments moved.** `SelectField`'s own doc comment (the part ending "…is not
+   enough).") now sits above `SelectFieldName`, so rustdoc attaches it to the enum, and
+   `SelectField` has none. Put the enum above it, with its own comment.
+
+**Also, from your gates:** `cargo xtask ui-logic-docs` isn't failing on `main`. The two
+missing modules, `explore/batch_announcement` and `explore/failed_row`, come from handoff
+145's commit, which isn't reviewed yet. Your `git stash` check ran on local `main`, which
+holds that commit. Handoff 145's review covers it. Say so in reply 234 if you've already
+fixed it there.
+
+**Reply:** `236b-f261-every-drop-down-named.md`.
