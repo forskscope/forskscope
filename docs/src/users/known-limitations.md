@@ -182,16 +182,18 @@ platform.
 
 ---
 
-### macOS: unsigned binary warning
+### macOS: unverified-developer warning
 
-The app isn't signed with an Apple Developer ID or notarized. The first time
-you open a copy downloaded with a web browser, macOS says it "is damaged and
-can't be opened". It isn't damaged. Choose **Cancel**, then run this once in
-Terminal:
+The app is signed ad hoc (from `0.206.0`) but not with an Apple Developer ID,
+and not notarized. The first time you open a copy downloaded with a web
+browser, macOS says it "Not Opened. Apple could not verify..." (before
+`0.206.0`, it said "is damaged and can't be opened" instead). This means
+Apple hasn't checked the app - it doesn't mean a problem was found. Choose
+**Done** (or **Cancel**, before `0.206.0`), then run this once in Terminal:
 ```sh
 xattr -d com.apple.quarantine /Applications/ForskScope.app
 ```
-See [Troubleshooting](troubleshooting.md#macos-forskscope-is-damaged-and-cant-be-opened).
+See [Troubleshooting](troubleshooting.md#macos-forskscope-not-opened-or-is-damaged-before-02060).
 
 ---
 

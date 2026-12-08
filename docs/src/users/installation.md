@@ -153,22 +153,28 @@ ForskScope to Applications. Requires **macOS 13.0 or later** (matches
 The license, notice, and third-party license credits are inside the app
 bundle, at `ForskScope.app/Contents/Resources/`.
 
-> **The build is not signed with an Apple Developer ID and is not notarized,**
-> so macOS refuses to open a copy downloaded with a web browser. The message
-> reads like this:
+> **The build is signed ad hoc (from `0.206.0`), not with an Apple Developer
+> ID, and not notarized,** so macOS still refuses to open a copy downloaded
+> with a web browser. The message reads like this:
 >
-> *"ForskScope" is damaged and can't be opened. You should move it to the Trash.*
+> *"ForskScope" Not Opened. Apple could not verify "ForskScope" is free of
+> malware that may harm your Mac or compromise your privacy.*
 >
-> **The app isn't damaged.** macOS says this about a downloaded app whose
-> signature it can't check. To be sure your copy is the one we published, see
-> [Verifying your download](#verifying-your-download).
+> **This means Apple hasn't checked the app. It doesn't mean a problem was
+> found.** macOS says this about any downloaded app with no verified
+> developer identity, signed or not. To be sure your copy is the one we
+> published, see [Verifying your download](#verifying-your-download).
 >
-> Choose **Cancel**, not **Move to Trash**. Then run this once in Terminal, and
+> Choose **Done**, not **Move to Trash**. Then run this once in Terminal, and
 > open ForskScope as usual:
 >
 > ```sh
 > xattr -d com.apple.quarantine /Applications/ForskScope.app
 > ```
+>
+> **Before `0.206.0`,** the bundle wasn't signed at all, and macOS showed a
+> different message instead — *"ForskScope" is damaged and can't be opened.*
+> — with **Cancel** in place of **Done**; the same `xattr` command fixes it.
 
 ---
 
