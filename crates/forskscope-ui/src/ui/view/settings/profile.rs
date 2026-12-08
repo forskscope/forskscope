@@ -82,7 +82,7 @@ pub fn AddProfileInline(on_done: EventHandler<()>) -> Element {
                 };
                 rsx! {
                     SelectField {
-                        name: SelectFieldName::AriaLabel(t(lang, "diff-algorithm")),
+                        name: SelectFieldName::Visible { id: "profile-diff-algorithm".to_string(), text: t(lang, "diff-algorithm") },
                         value: algo_value.to_string(),
                         options: diff_algorithm_options(),
                         onchange: move |v: String| {
@@ -103,7 +103,6 @@ pub fn AddProfileInline(on_done: EventHandler<()>) -> Element {
             }
             if *more_options.read() {
                 div { class: "add-profile-more-options",
-                    label { r#for: "profile-inline-mode", {t(lang, "character-level-highlighting")} }
                     {
                         let inline_value = match *inline_mode.read() {
                             InlineMode::EagerForSmallHunks => "eager",
@@ -112,7 +111,7 @@ pub fn AddProfileInline(on_done: EventHandler<()>) -> Element {
                         };
                         rsx! {
                             SelectField {
-                                name: SelectFieldName::LabelledBy("profile-inline-mode".to_string()),
+                                name: SelectFieldName::Visible { id: "profile-inline-mode".to_string(), text: t(lang, "character-level-highlighting") },
                                 value: inline_value.to_string(),
                                 options: inline_mode_options(lang),
                                 onchange: move |v: String| {

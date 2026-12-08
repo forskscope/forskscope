@@ -65,28 +65,33 @@ fn truncated_label(label: &str) -> String {
     truncated
 }
 
-/// A `<select>` that always shows `value`, by marking the matching option
-/// `selected` directly rather than relying on the select's own `value`
-/// property (see this module's doc comment for why that alone is not
-/// enough).
 /// F261 (RFC-009 §8, handoff 147): a `SelectField` with neither a visible
 /// label nor an `aria-label` reads to a screen reader as a bare "combo
 /// box" - nine of them did. `name` is required (not `#[props(default)]`),
-/// so a call site that names neither one does not build: the missing-name
-/// mistake moves from "report a finding" to "the compiler already
-/// refused it," the same way this module's own doc comment describes for
-/// a raw `select {` element.
+/// so a call site that names neither one does not build - but round 1's
+/// first cut of this enum (`LabelledBy(id)`) only ever set the `id`; it
+/// left the call site to render its own `label { r#for }` alongside it,
+/// which a call site could still skip while still compiling - exactly
+/// F261's own defect, just moved one step back (review 303). `Visible`
+/// now carries the label's own text, and [`SelectField`] renders the
+/// `label` itself, as `select`'s own sibling - no variant can produce a
+/// nameless control any more, the same way this module's own doc comment
+/// (on [`SelectField`] below) describes for a raw `select {` element.
 #[derive(Clone, PartialEq)]
 pub enum SelectFieldName {
-    /// Paired with a visible `label { r#for: "<id>" }` placed elsewhere in
-    /// the tree - this becomes the `<select>`'s own `id`, nothing more;
-    /// the label itself is what a screen reader reads.
-    LabelledBy(String),
-    /// No visible label exists (or should); this becomes the `<select>`'s
+    /// Renders a real `label { r#for: "<id>" }` right before the
+    /// `<select>` (same `id` on both), holding `text` - the visible words
+    /// a sighted user reads are the same words a screen reader reads.
+    Visible { id: String, text: String },
+    /// No visible label exists (or should) - becomes the `<select>`'s own
     /// `aria-label` directly.
     AriaLabel(String),
 }
 
+/// A `<select>` that always shows `value`, by marking the matching option
+/// `selected` directly rather than relying on the select's own `value`
+/// property (see this module's doc comment for why that alone is not
+/// enough).
 #[component]
 pub fn SelectField(
     value: String,
@@ -96,11 +101,16 @@ pub fn SelectField(
     #[props(default)] title: Option<String>,
     #[props(default)] aria_describedby: Option<String>,
 ) -> Element {
-    let (id, aria_label) = match name {
-        SelectFieldName::LabelledBy(id) => (Some(id), None),
-        SelectFieldName::AriaLabel(label) => (None, Some(label)),
+    let (label_el, id, aria_label) = match name {
+        SelectFieldName::Visible { id, text } => (
+            Some(rsx! { label { r#for: "{id}", "{text}" } }),
+            Some(id),
+            None,
+        ),
+        SelectFieldName::AriaLabel(label) => (None, None, Some(label)),
     };
     rsx! {
+        if let Some(label_el) = label_el { {label_el} }
         select {
             title,
             id,
