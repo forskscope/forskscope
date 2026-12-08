@@ -3561,34 +3561,104 @@ def f46_gatekeeper(binary, break_mode=False):
     return 0
 
 
+def _dump_core_services_ui_agent_dialog_texts():
+    """Every static-text value of every `CoreServicesUIAgent` window
+    (System Events, `entire contents` to reach text nested inside a
+    sheet's own group), one per line - `CoreServicesUIAgent` is the
+    process that owns the "...can't be opened because..." Gatekeeper
+    dialog, not `forskscope` itself, so this does not go through
+    `macos_ui.applescript`'s `ui()` (scoped to `PROC_NAME`/`pid_target`),
+    a one-off AppleScript inline instead, the same way this function's
+    other system-level checks (`spctl`, `xattr`) are plain `subprocess`
+    calls rather than routed through that app-scoped companion script."""
+    script = (
+        'tell application "System Events"\n'
+        '  if not (exists process "CoreServicesUIAgent") then return "NO_PROCESS"\n'
+        '  tell process "CoreServicesUIAgent"\n'
+        "    set out to {}\n"
+        "    repeat with w in windows\n"
+        "      try\n"
+        "        set everyElement to entire contents of w\n"
+        "        repeat with elem in everyElement\n"
+        "          try\n"
+        "            if class of elem is static text then\n"
+        "              set v to value of elem\n"
+        "              if v is not missing value then set end of out to (v as string)\n"
+        "            end if\n"
+        "          end try\n"
+        "        end repeat\n"
+        "      end try\n"
+        "    end repeat\n"
+        "  end tell\n"
+        "end tell\n"
+        "set AppleScript's text item delimiters to linefeed\n"
+        "return out as string"
+    )
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        return f"<osascript failed: {r.stderr.strip()}>"
+    return r.stdout.strip()
+
+
 def recon_gatekeeper(binary, break_mode=False):
-    """Not a scored case. RFC-078 B4 stage B2 round 2 (review 300 item 3):
-    `f46_gatekeeper`'s only real assertion is `spctl --assess`'s exit
-    code, but `spctl --assess` judges the code *signature* (and any
-    notarization ticket), not the quarantine extended attribute by
-    itself - an unsigned/unnotarized app may refuse identically with or
-    without quarantine, which would make that case's `--break` (removes
-    only the quarantine attribute) never falsifiable on a real runner.
-    Gathers the actual facts, within budget, before redesigning it:
-    `spctl --status` (is Gatekeeper even enabled on this runner), `spctl
-    --assess` with and without the quarantine attribute, and whether
-    `open` (the real LaunchServices path a double-click takes, not the
-    CLI assessment) actually launches the process in each state -
-    `pgrep` confirms or refutes a launch `open`'s own exit code alone
-    would not. Always returns 0; this informs a later redesign; it does
-    not gate anything itself."""
+    """Not a scored case. RFC-078 B4 stage B2 round 4 (review 302, F262):
+    `spctl --assess` refuses the 0.205.0 bundle identically whether
+    quarantined or not, because of an unrelated code-signing gap
+    (`build-dmg.sh` signs nothing but the linker's own signature of the
+    binary) - so the CLI assessment alone can't tell us what a real user
+    sees. This measures that directly, for three states, each one
+    recording `spctl --assess`, `codesign --verify --deep --strict -v`,
+    the `open` result, `pgrep -x`, then (after a 5s wait, giving
+    LaunchServices time to actually show a dialog) a screenshot
+    (`screencapture -x`) and every static text of every
+    `CoreServicesUIAgent` window (the process that owns the "can't be
+    opened" sheet), closing that dialog before the next state.
+      State A: the app as shipped (this checkout's own bundle), no
+        quarantine attribute.
+      State B: as shipped, quarantined (the same by-hand `xattr -w` this
+        probe's round-2/3 version already used, simulating the browser
+        download `gh release download`/`actions/checkout` never does -
+        matrix-plan.md §1/F46 R2).
+      State C: a *copy* of the bundle (via `ditto`, which preserves
+        extended attributes/resource forks correctly, unlike a plain
+        `cp -R`), re-signed ad hoc as a whole bundle
+        (`codesign --force --deep --sign -`), quarantined - never
+        mutates the original checkout, so states A and B stay
+        reproducible if this probe runs more than once.
+    Always returns 0 - a step that fails is printed, never fatal (this
+    informs a later `f46_gatekeeper`/packaging decision; it does not gate
+    anything itself)."""
     app_path = str(Path(binary).resolve().parents[2])
     if not app_path.endswith(".app"):
         print(f"PROBE: could not derive the .app bundle path from {binary!r} (got {app_path!r})", flush=True)
         return 0
 
-    def run(*args):
-        r = subprocess.run(args, capture_output=True, text=True, timeout=30)
-        print(f"PROBE $ {' '.join(args)}\n  exit={r.returncode} stdout={r.stdout.strip()!r} stderr={r.stderr.strip()!r}", flush=True)
-        return r
+    artifacts_dir = REPO_ROOT / ".git-exclude" / "gatekeeper-screenshots"
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-    def try_open_and_check(label):
+    def run(*args, timeout=30):
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+            print(
+                f"PROBE $ {' '.join(args)}\n  exit={r.returncode} stdout={r.stdout.strip()!r} stderr={r.stderr.strip()!r}",
+                flush=True,
+            )
+            return r
+        except subprocess.TimeoutExpired:
+            print(f"PROBE $ {' '.join(args)}\n  did not return within {timeout}s", flush=True)
+            return None
+
+    def close_gatekeeper_dialog():
+        subprocess.run(["pkill", "-x", "CoreServicesUIAgent"], capture_output=True)
+        time.sleep(1)
+
+    def probe_state(label, app_path_for_state):
+        print(f"PROBE === State {label}: {app_path_for_state} ===", flush=True)
+        run("spctl", "--assess", "--type", "execute", "-v", app_path_for_state)
+        run("codesign", "--verify", "--deep", "--strict", "-v", app_path_for_state)
+
         subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+        close_gatekeeper_dialog()
         time.sleep(1)
         # `-x`, not `-f`: this harness's own command line holds the
         # binary path, so `-f` would match (and kill) the harness itself.
@@ -3600,45 +3670,66 @@ def recon_gatekeeper(binary, break_mode=False):
         # a flake to retry past - so a timeout here is caught and reported
         # as its own observed state, not left to crash the whole probe
         # the way a prior run's own `TimeoutExpired` did (round 3, F46).
-        try:
-            r = subprocess.run(["open", "-n", app_path], capture_output=True, text=True, timeout=20)
-            open_result = f"exit={r.returncode} stdout={r.stdout.strip()!r} stderr={r.stderr.strip()!r}"
-        except subprocess.TimeoutExpired:
-            open_result = "did not return within 20s (treated as its own observed state, not an error)"
-        time.sleep(2)
+        open_r = run("open", "-n", app_path_for_state, timeout=20)
+        open_result = (
+            "did not return within 20s (treated as its own observed state, not an error)"
+            if open_r is None
+            else f"exit={open_r.returncode}"
+        )
+
+        time.sleep(5)
         pg = subprocess.run(["pgrep", "-x", PROC_NAME], capture_output=True, text=True)
         launched = bool(pg.stdout.strip())
+
+        screenshot_path = artifacts_dir / f"gatekeeper-state-{label}.png"
+        shot = subprocess.run(
+            ["screencapture", "-x", str(screenshot_path)], capture_output=True, text=True, timeout=20
+        )
+        if shot.returncode != 0:
+            print(f"PROBE screencapture (state {label}) failed: {shot.stderr.strip()}", flush=True)
+        else:
+            print(f"PROBE screenshot (state {label}): {screenshot_path}", flush=True)
+
+        dialog_texts = _dump_core_services_ui_agent_dialog_texts()
         print(
-            f"PROBE open ({label}): {open_result} -> process running after open+pgrep: {launched}",
+            f"PROBE open (state {label}): {open_result} -> process running: {launched}\n"
+            f"  CoreServicesUIAgent dialog texts: {dialog_texts!r}",
             flush=True,
         )
+
+        close_gatekeeper_dialog()
         subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
         time.sleep(1)
 
+    run("sw_vers")
     run("spctl", "--status")
 
-    # State 1: no quarantine attribute (already-checked-out binary).
+    # State A: the app as shipped (this checkout's own bundle), no
+    # quarantine attribute.
     subprocess.run(["xattr", "-d", "com.apple.quarantine", app_path], capture_output=True)
-    run("spctl", "--assess", "--type", "execute", "-v", app_path)
-    try_open_and_check("no quarantine")
+    probe_state("A-shipped-no-quarantine", app_path)
 
-    # State 2: quarantine attribute applied by hand (this harness's own
-    # simulation of a browser download, since `gh release download`/
-    # `actions/checkout` never apply it - matrix-plan.md §1/F46 (R2)).
+    # State B: as shipped, quarantined.
     quarantine_value = f"0083;{int(time.time()):x};Safari;"
     subprocess.run(["xattr", "-w", "com.apple.quarantine", quarantine_value, app_path], check=True)
-    run("spctl", "--assess", "--type", "execute", "-v", app_path)
-    try_open_and_check("quarantined")
-
-    # Best-effort: recent syspolicyd decisions, if the runner's log access
-    # allows it (may print nothing or an error - informational only).
-    run(
-        "log", "show", "--last", "2m", "--predicate",
-        'subsystem == "com.apple.syspolicy" OR process == "syspolicyd"',
-    )
-
+    probe_state("B-shipped-quarantined", app_path)
     subprocess.run(["xattr", "-d", "com.apple.quarantine", app_path], capture_output=True)
-    print("PROBE: done - see the four spctl/open+pgrep lines above for the real decision surface.", flush=True)
+
+    # State C: a copy, ad-hoc-signed as a whole bundle, quarantined -
+    # never touches the original bundle used by states A/B.
+    with tempfile.TemporaryDirectory() as scratch:
+        signed_app_path = str(Path(scratch) / Path(app_path).name)
+        ditto = run("ditto", app_path, signed_app_path)
+        if ditto is not None and ditto.returncode == 0:
+            run("codesign", "--force", "--deep", "--sign", "-", signed_app_path)
+            subprocess.run(
+                ["xattr", "-w", "com.apple.quarantine", quarantine_value, signed_app_path], check=True
+            )
+            probe_state("C-adhoc-signed-quarantined", signed_app_path)
+        else:
+            print("PROBE: ditto copy for State C failed - skipping that state", flush=True)
+
+    print("PROBE: done - see the per-state blocks above for the real decision surface.", flush=True)
     return 0
 
 

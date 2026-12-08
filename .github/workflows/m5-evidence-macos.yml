@@ -131,3 +131,15 @@ jobs:
           fi
           python3 packaging/evidence/macos_harness.py \
             "${{ inputs.case }}" "$binary" $BREAK_FLAG
+
+      # recon_gatekeeper (round 4, handoff 146): the only case that
+      # writes screenshots - every other case leaves this directory
+      # absent, so `if-no-files-found: ignore` keeps this step quiet
+      # rather than failing the run for them.
+      - name: Upload Gatekeeper screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gatekeeper-screenshots
+          path: .git-exclude/gatekeeper-screenshots/
+          if-no-files-found: ignore

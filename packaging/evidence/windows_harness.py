@@ -317,16 +317,57 @@ def find_exact(win, text, control_type=None):
     return None
 
 
+def find_pane_group(win, side):
+    """The pane's own `role="group"` `PathBar` wrapper (`dir_pane.rs`),
+    found by its accessible name - always `"{side} pane — {folder}"`
+    (`group_label`, `dir_pane.rs`'s own `format!`, never a bare
+    `"{side} pane"`), so a prefix match is required, not an exact one."""
+    try:
+        candidates = win.descendants(control_type="Group")
+    except Exception:  # noqa: BLE001
+        candidates = []
+    prefix = f"{side} pane"
+    for d in candidates:
+        try:
+            name = d.window_text() or ""
+        except Exception:  # noqa: BLE001
+            continue
+        if name == prefix or name.startswith(f"{prefix} "):
+            return d
+    return None
+
+
 def find_pane_more_buttons(win):
-    """Both panes' "More" (⋯) buttons, in DOM order (left pane first) -
-    the Windows analogue of `linux_harness.py`'s `navigate_pane_to` pane-
-    group scoping, which has no equivalent group-by-aria-label lookup
-    here; relying on DOM order instead is the same convention this
-    function's own pre-F185 "✎"/"⌂" lookups already used (`edit_buttons[:2]`,
-    `home_buttons[0]`). F185 moved Home folder/Open folder/Edit path out
-    of their own standalone buttons into this "More" menu
-    (`dir_pane.rs`), on both platforms - the same shared Dioxus markup,
-    just rendered through UI Automation here instead of AT-SPI."""
+    """Both panes' "More" (⋯) buttons, scoped by each pane's own
+    `role="group"` aria-label ("Left pane …"/"Right pane …") when the UI
+    Automation tree exposes it - the Windows analogue of
+    `linux_harness.py`'s `navigate_pane_to` pane-group scoping (review
+    302/handoff 146 round 4 item 4: document order "isn't screen
+    position", but a real group scope, where available, is stronger
+    still). Falls back to plain DOM order (left pane first) - this
+    function's own pre-F185 "✎"/"⌂" lookups' convention
+    (`edit_buttons[:2]`, `home_buttons[0]`) - if either pane's own group
+    can't be found, so callers already relying on that ordering keep
+    working. F185 moved Home folder/Open folder/Edit path out of their
+    own standalone buttons into this "More" menu (`dir_pane.rs`), on both
+    platforms - the same shared Dioxus markup, just rendered through UI
+    Automation here instead of AT-SPI."""
+    left_group = find_pane_group(win, "Left")
+    right_group = find_pane_group(win, "Right")
+    if left_group is not None and right_group is not None:
+
+        def more_in(group):
+            try:
+                return [
+                    b for b in group.descendants(control_type="Button") if (b.window_text() or "") == "More"
+                ]
+            except Exception:  # noqa: BLE001
+                return []
+
+        left_more = more_in(left_group)
+        right_more = more_in(right_group)
+        if left_more and right_more:
+            return [left_more[0], right_more[0]]
     return [b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "More"]
 
 
