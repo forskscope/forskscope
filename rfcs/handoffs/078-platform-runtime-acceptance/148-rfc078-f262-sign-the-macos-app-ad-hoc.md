@@ -103,3 +103,19 @@ binary, and prove that verify catches a tampered copy. Three changes, and then a
      site. **I push it with the `0.206.0` tag** (it's in the register's `0.206.0` row).
 
 **Reply:** `237b-f262-sign-the-macos-app-ad-hoc.md`.
+
+## Accepted (2026-12-09, review 307)
+
+**Commit A is on `main`** (`321caa9e`). I took the guide pages out of it before pushing: the
+dev team's commit A still carried the whole first guide rewrite, including "The app isn't
+malware", and commit B only patched it. **Commit B** (the guide, the wording fixed) is held
+on local `main`, and the architect pushes it with the `0.206.0` tag.
+
+**Proven on a real Mac before any tag** (run `48086031352`, the new `macos-dmg.yml`):
+- "valid on disk", "satisfies its Designated Requirement";
+- the signed binary ran (`--version`);
+- the tampered copy was rejected: "a sealed resource is missing or invalid";
+- the DMG was created.
+
+What's left is evidence at the tag: `f46_gatekeeper` against `0.206.0` shows "Not Opened"
+(handoff 146).

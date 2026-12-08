@@ -365,3 +365,23 @@ bundle ad hoc is the owner's decision, and it's asked.
    commit A. Quote both results.
 
 **Reply:** `235j-b4-stage-b2-round-7.md`.
+
+## B2 round 8 (2026-12-09, after reply 235j and review 307)
+
+**Pushed:** `f46_gatekeeper`'s rebuild and the whole-window row measurement (`321caa9e`).
+The rebuild is right: `--break` skips `xattr -d` and nothing else, and the window assertion
+fails; curly quotes are normalized; the message is chosen by the binary's version, read
+before the quarantine is set.
+
+1. **Dispatch `f46_gatekeeper` against `0.205.0`,** normal and `--break`. Expected: the
+   normal run passes (the "damaged" message, then a window after `xattr -d`); `--break`
+   fails at the window assertion. Quote both results.
+2. **Dispatch Windows `p07` once** for the row measurement. Quote the `.path-bar` control
+   count and the `.tree-row` count. If the control isn't 2, say the instrument is broken
+   and stop. Otherwise it's the same decision: rows with no name (F257), or no rows (F70,
+   a product question for me). Report, and stop.
+3. **Commit splits: check the result, not the intent.** Handoff 148's "commit A" still held
+   the whole first guide rewrite (review 307). Before calling a split done, run
+   `git show --stat` on each commit and compare it to the list you were given.
+
+**Reply:** `235k-b4-stage-b2-round-8.md`.
