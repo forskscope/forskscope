@@ -166,6 +166,7 @@ Handoffs inherit the lifecycle state of their matching RFC and do not override
 RFC design decisions. This list is every file under `handoffs/`.
 
 - [RFC-060 keyboard ownership tests (handoff 020)](./handoffs/060-global-keyboard-scope-and-modal-input-safety/020-rfc060-keyboard-ownership-tests.md)
+- [RFC-069 promise, F263: the filter row above the path bars (handoff 149)](./handoffs/069-explorer-layout-compare-action-and-header-footer/149-rfc069-f263-the-filter-row-above-the-path-bars.md)
 - [RFC-074 F23 workflow linting handoff](./handoffs/074-v1-release-stabilization-program/f23-workflow-linting-handoff.md)
 - [RFC-074 F32 compare view alignment handoff](./handoffs/074-v1-release-stabilization-program/f32-compare-view-alignment-handoff.md)
 - [RFC-074 F57 render check readiness and recut handoff](./handoffs/074-v1-release-stabilization-program/f57-render-check-readiness-and-recut-handoff.md)

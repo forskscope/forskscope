@@ -1,0 +1,94 @@
+# Handoff 149: F263, the filter row above the path bars, *Move together* first
+
+**RFC:** 069 (§"Header/footer composition", restated by its 0.188.0 amendment: the filter
+row, then the two path bars, then the trees).
+**Added 2026-12-09.** **Raised by:** the owner, 2026-12-09. **Finding:** F263 (`ROADMAP.md`).
+**Release:** the owner's call; not scheduled yet. **Start after B3's reply (`235d`)** in
+handoff 146, unless I say otherwise.
+
+## Why
+
+The owner found three problems in the Explorer:
+
+1. **Opening *Filter* moves *Move together*.** The row is *Filter*, then *Move together*.
+   Opening *Filter* inserts its input (`.filter-input { flex: 1 }`) between them, so *Move
+   together* jumps to the far end of the row. F187 made the dot always render "so *Move
+   together* never shifts", but that covers the dot, not the open bar.
+2. **The filter row sits between the path bars and the tree.** RFC-069's stack puts it above
+   the path bars: controls for the whole view first, then each pane's location, then the
+   tree. The code has never followed it (`explorer.rs`, since `e76dc2d4`). As built, the row
+   separates each path bar from the column it names.
+3. **The guide calls the feature "Sync panes",** while the button says *Move together*, so
+   the owner couldn't find it. It also places *Filter* "between the path bars and the tree".
+
+## What to change
+
+1. **The row goes first** in `explorer-browse`, before `explorer-path-bars`.
+   - **The DOM order is the visual order.** No CSS `order` and no reversed flex, so Tab and a
+     screen reader meet the controls in the order they're seen.
+2. **In the row, *Move together* comes first, then *Filter*,** then *Filter*'s own controls
+   directly after it. The reason found in handoff 074 still holds: nothing comes between
+   *Filter* and what it discloses.
+3. **Nothing else changes:**
+   - both buttons' labels, names, tooltips, `aria-pressed` and `aria-expanded`;
+   - *Filter*'s dot and *Move together*'s on state;
+   - **whatever has focus when the Explorer opens.** Say what that is, before and after;
+   - the narrow layout, where the path bars stack (`90-responsive.css`).
+4. **Borders: check the cascade, don't assume it.** The row's `border-bottom` now sits above
+   the path bars. Say which rule draws each line between the row and the path bars, and
+   between the path bars and the tree. There must be no doubled or missing line.
+5. **Comments that would turn false:** `filter.rs`'s note on the order, and the F187 comment
+   in `10-view-explorer.css`. Make them say what's true now.
+
+## Tests and evidence
+
+**Cheapest level first.**
+- **Unit (SSR):**
+  - the row is rendered before `explorer-path-bars`;
+  - in the row, *Move together* comes before *Filter*;
+  - with the filter open, the input comes after *Filter*.
+
+  **Show each assertion fails** when you put back the old order, then restore it.
+- **Real UI, once** (an isolated session, AT-SPI only, no keystrokes): read both buttons'
+  x positions in four states:
+  - at rest;
+  - with *Filter* open;
+  - with a filter in effect and the bar closed;
+  - with *Move together* on.
+
+  The positions must not change. Each button has a fixed label and a fixed border width, so
+  they shouldn't, but this is a measurement, not a claim.
+- **The gates:** `cargo xtask css`, `i18n`, `keyboard-docs` and `ui-logic-docs`, and Windows
+  GNU clippy.
+
+## The guide
+
+`docs/src/users/explorer.md`:
+- the section heading **"Sync panes" becomes "Move together"**, the button's name. Keep
+  "sync" once in the first sentence, so a search for it still lands there;
+- **where the buttons are:** above the path bars, *Move together* first. Fix the *Filter* and
+  *Move together* sentences that say otherwise;
+- check `features.md`'s *Filter bar* line, and fix it only if it places the button.
+
+## Pictures (after the code is reviewed, not before)
+
+These show the row in its old place:
+- the README's and the site's `docs/src/assets/screenshot-explorer.png`;
+- the Linux listing's `packaging/linux/screenshots/explorer.png`.
+
+**Retake them by handoff 120's rules:**
+- privacy first: invented demo files, a sandboxed home, the isolated session;
+- the same scenes;
+- check each image in full, and zoomed on the path bars and title.
+
+**Nothing is committed until the owner approves the images.** The metainfo's pinned URL moves
+at the cut; that's mine. The Store's `02-explorer-view.png` (en and ja) belong to the owner's
+listing. Retake them in the same pass only if the owner says so.
+
+## Rules
+
+- **Commits:** the code and its tests in one, the guide in one. Check each with
+  `git show --stat` against this list. The pictures come later, after approval.
+- **Don't touch F263's status** in the register. It's mine.
+
+**Reply:** `.git-exclude/review-request/238-f263-the-filter-row-above-the-path-bars.md`.
