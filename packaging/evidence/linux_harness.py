@@ -1584,26 +1584,46 @@ def p06(binary, break_mode=False):
 
             b_right.write_text("RELOAD-V1-MARKER\n")
             click(reload_btn)
-            time.sleep(0.15)
             b_right.write_text("RELOAD-V2-MARKER\n")
 
-            # A GLib.GError here ("The application no longer exists") is not
-            # necessarily the whole process dying - WebKitGTK runs the actual
-            # web content in a separate process from the one `proc` refers
-            # to, and that content process can transiently drop off the
-            # accessibility bus under load (reloading a non-trivial file
-            # twice in quick succession, on CI's software-rendered, no-GPU
-            # Xvfb) without the parent process exiting. Confirmed on CI (runs
-            # 31894748081, 31911964811): `process_died(proc)` - which polls
-            # for up to 2s - consistently found the parent still running.
-            # So: retry through the GError for a while, and only call it a
-            # possible product defect if the parent process itself is
-            # confirmed gone.
+            # Round 5 (review 304): the fixed `time.sleep(0.15)` that used
+            # to sit here, and the retry loop below re-clicking the *same*
+            # `reload_btn` object, were both guesses - not a wait on
+            # anything real. The actual state the second click needs:
+            # clicking Reload re-renders the diff view, and WebKitGTK's
+            # accessibility bridge gives that re-rendered button a *new*
+            # AT-SPI object - the one captured above, before the first
+            # click, goes stale the moment the first click's re-render
+            # starts, which is also exactly when its own content process
+            # can transiently drop off the bus (the GLib.GError below).
+            # Retrying with that same stale object can never succeed no
+            # matter how long it waits, which is what "could not deliver
+            # the second Reload click" after the full retry budget was
+            # actually reporting. Re-finding the button fresh on every
+            # attempt - the same lesson `windows_harness.py`'s own
+            # `wait_for_exact` already applies for its own re-render case -
+            # waits on a fresh, live object existing again, not on a
+            # duration, and keeps this a real "quick succession" race
+            # against the first reload's still-in-flight diff computation
+            # (the one RFC-078 P06 requires, per this case's own docstring)
+            # rather than waiting for that computation to finish first.
             retry_deadline = time.monotonic() + LAUNCH_TIMEOUT_S
             reload_dispatched = False
             while time.monotonic() < retry_deadline:
+                fresh_reload_btn = find_by_name_containing(app, "Reload files from disk")
+                if fresh_reload_btn is None:
+                    if process_died(proc):
+                        print(
+                            "FAIL (possible product defect, not fixed here per the handoff's "
+                            "constraints): the process exited after two Reload clicks in quick "
+                            "succession (Reload button no longer found, and the process is gone)",
+                            file=sys.stderr,
+                        )
+                        return 1
+                    time.sleep(0.1)
+                    continue
                 try:
-                    click(reload_btn)
+                    click(fresh_reload_btn)
                     reload_dispatched = True
                     break
                 except GLib.GError as e:
@@ -1615,11 +1635,11 @@ def p06(binary, break_mode=False):
                             file=sys.stderr,
                         )
                         return 1
-                    time.sleep(1)
+                    time.sleep(0.1)
             if not reload_dispatched:
                 print(
-                    "FAIL: could not deliver the second Reload click - the accessibility bus "
-                    "kept reporting the app as gone without the process itself exiting",
+                    "FAIL: could not deliver the second Reload click - a fresh Reload button "
+                    "never became clickable, and the process itself did not exit either",
                     file=sys.stderr,
                 )
                 return 1

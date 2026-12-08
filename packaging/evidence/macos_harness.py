@@ -3722,9 +3722,18 @@ def recon_gatekeeper(binary, break_mode=False):
         ditto = run("ditto", app_path, signed_app_path)
         if ditto is not None and ditto.returncode == 0:
             run("codesign", "--force", "--deep", "--sign", "-", signed_app_path)
-            subprocess.run(
-                ["xattr", "-w", "com.apple.quarantine", quarantine_value, signed_app_path], check=True
-            )
+            try:
+                subprocess.run(
+                    ["xattr", "-w", "com.apple.quarantine", quarantine_value, signed_app_path],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            except subprocess.CalledProcessError as e:
+                print(
+                    f"PROBE: applying quarantine to State C's copy failed: {e.stderr.strip() if e.stderr else e}",
+                    flush=True,
+                )
             probe_state("C-adhoc-signed-quarantined", signed_app_path)
         else:
             print("PROBE: ditto copy for State C failed - skipping that state", flush=True)
