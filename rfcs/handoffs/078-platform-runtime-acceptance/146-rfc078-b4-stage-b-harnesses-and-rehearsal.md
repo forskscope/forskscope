@@ -385,3 +385,41 @@ before the quarantine is set.
    `git show --stat` on each commit and compare it to the list you were given.
 
 **Reply:** `235k-b4-stage-b2-round-8.md`.
+
+## B2 closed (2026-12-09, after reply 235k and review 308)
+
+**Both `f46_gatekeeper` runs went as predicted,** and I checked them against the raw logs:
+- normal, run `48177558328`: the "damaged" message matched once normalized, Cancel left no
+  dialog, and after `xattr -d` the app opened a `1024x677` window;
+- `--break`, run `48180408112`: the same up to Cancel, then no window, and the case returned 1.
+
+**F70 is F257.** The positive control counted both `.path-bar` elements, and `.tree-row`
+counted 4, then 15 after *Home* (run `48177585048`). Every row's name is empty, and the file
+name isn't anywhere in its subtree. Round 5 set the rule for this result, so it isn't a
+product question: Windows `p07` waits for handoff 141's fix and then finds rows by name. I've
+corrected F70's row in the register: it was never the CI host.
+
+**The commit splits match their lists.**
+
+**B2 is done.** Three items move to the `0.206.0` run, because they can't pass before it:
+- Windows `p07` (F257, handoff 141);
+- Windows and macOS `p12` by name (F261);
+- `f46_gatekeeper` with the "Not Opened" message (F262).
+
+1. **Bring the rehearsal record up to date:**
+   `docs/src/maintainers/release-evidence/rehearsal-0.205.0/README.md`. It still says F70 is
+   undetermined and the harness fixes aren't pushed. Rewrite it as B2's final record:
+   - keep the banner that it's a rehearsal, not a Gate D input;
+   - every case's outcome, with the run IDs: pass, `--break` fails at its own assertion, or
+     moved to `0.206.0` (the three above, each with its reason);
+   - each stale-harness fix, and the commit that pushed it;
+   - F70: what the measurement found, and that it was F257;
+   - F46: verified as documented for `0.205.0`, with both runs.
+
+   **Facts and run IDs only.** No retelling of the rounds. Commit it alone, and check it with
+   `git show --stat` before you call it done.
+2. **Then go on to B3** (P13–P15), as written above. **Reply:** `235d-b4-stage-b3.md`, which
+   also covers item 1.
+3. **B4 is next after B3.** The owner's `cargo-sources.json` is in the Flathub draft now, so
+   B4 doesn't wait on it. **Read it; never edit or regenerate it.** If it doesn't match the
+   manifest's tag, say so and stop. **Reply:** `235e-b4-stage-b4.md`.
