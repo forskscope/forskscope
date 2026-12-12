@@ -563,3 +563,45 @@ was never written") is in the sweep too.
 
 **Reply:** `235l-b4-stage-b3-round-2.md`: sections 0 to 3, 5 and 6 done, and section 4 as a
 proposal. B4 stays `235e`.
+
+## Local-run safety (2026-12-12, after reply 235l and review 310)
+
+**What happened on 2026-12-09.**
+- P13's local check ran the MCP server in the owner's own environment: the real `HOME`,
+  session bus and display. `show_to_person` then opened a normal window, which saved
+  **the owner's real session file** (`~/.config/forskscope/session.json`, 08:31:37) over the
+  one they had.
+- P14's local runs sent `pkill -x forskscope` on this machine, which reaches any ForskScope the
+  owner had open.
+- These rules were already broken: "isolated XDG directories … never real files" and
+  "afterwards, list the home config folders". The listing would have shown the change the
+  same morning.
+
+**These rules apply to every local run in every handoff, from now on:**
+
+1. **Every launch is isolated, including a child it starts.** The child might be
+   `show_to_person`'s window or a GUI launch inside a check. Its isolation:
+   - `HOME` and every `XDG_*` folder in a scratch folder (or the overlay);
+   - its own D-Bus session bus and accessibility bus;
+   - a nested display.
+
+   A child inherits its parent's environment, so isolate the parent.
+2. **Check the process, not the intent.** After each launch, read the launched process's own
+   `/proc/<pid>/environ`: `HOME`, `XDG_*`, `DBUS_SESSION_BUS_ADDRESS`, `WAYLAND_DISPLAY` and
+   `DISPLAY`. For a child, read the child's. If any of them points outside the scratch
+   session, stop the run there and report.
+3. **Stop only your own processes,** by the PIDs you started and their descendants. Never
+   `pkill`, `pgrep` or `killall` by name, nor `-f` by path. That holds locally and on CI.
+4. **The home listing is part of the run.** List `~/.config`, `~/.cache`, `~/.local/share`
+   and `~/.local/state` (names and times only), before and after, in the run's own log. If
+   anything changed during the run, stop and report.
+5. **The owner's files are theirs.** Never open, copy, compare or restore them. Recovery is
+   the owner's call.
+
+**Before you resume, put in the reply an account from your own session log,** facts only:
+every command you ran on 2026-12-09 that launched ForskScope (directly or through MCP), or
+ran `pkill`, `pgrep` or `killall`. For each, give its time and environment (`HOME`, buses,
+display). Also say what wrote `settings.json` at 07:41:35, if it was one of yours.
+
+**Then resume in this order:** handoff 149 (F263, under these rules), then B3 round 2 as
+written. **Reply:** `235m-b4-stage-b3-round-2.md`. B4 stays `235e`.

@@ -87,6 +87,9 @@ listing. **The owner, 2026-12-09: not retaken.**
 
 ## Rules
 
+- **Local runs follow handoff 146's "Local-run safety" rules (2026-12-12):** isolated
+  environment, checked on the process itself; stop only your own PIDs; home listing before and
+  after.
 - **Commits:** the code and its tests in one, the guide in one. Check each with
   `git show --stat` against this list. The pictures come later, after approval.
 - **Don't touch F263's status** in the register. It's mine.
