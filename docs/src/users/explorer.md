@@ -167,8 +167,8 @@ immediately and shows a spinner while loading.
 
 ## Filter bar
 
-Click the **Filter** button (between the path bars and the tree) to reveal
-the filter bar.
+Click the **Filter** button (above the path bars, after **Move together**)
+to reveal the filter bar.
 
 | Control | Effect |
 |---|---|
@@ -190,10 +190,11 @@ Filter state is not persisted — it resets when you restart the app.
 
 ---
 
-## Sync panes
+## Move together
 
-Click the **Move together** button (at the end of the toolbar, always
-visible) to make both panes follow each other. It carries an accent border
+Click the **Move together** button (above the path bars, before
+**Filter**, always visible) to sync both panes so they follow each other.
+It carries an accent border
 and tint while on, so sync mode is never silently in effect — every
 navigation in one pane moves the other while it is. Turning it on anchors each pane to its
 directory at that moment. While sync is on, navigating one pane —
