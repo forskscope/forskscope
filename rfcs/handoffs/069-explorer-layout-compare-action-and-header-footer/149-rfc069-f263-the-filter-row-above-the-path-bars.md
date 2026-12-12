@@ -115,3 +115,25 @@ and the four measured positions are right.
      to one line, naming the driver that measures the order.
 
 **Reply:** `.git-exclude/review-request/238b-f263-pictures.md`.
+
+## Round 3 (2026-12-13, after reply 238b and review 312)
+
+**The pictures are right.** They show only the invented paths, the new row, and the same
+scenes as before. They go to the owner now. **Commit them only after the owner approves,**
+then tell me, and the metainfo URL moves at the cut.
+
+**The comment is still wrong, and in the wrong file.** Round 2 named the F187 comment in
+`10-view-explorer.css`; that one is unchanged. The new one in `filter.rs` says the dot keeps
+"this button's own disclosed controls (the filter dot itself)" from shifting. Use these
+words exactly:
+- **`10-view-explorer.css`,** above `.filter-dot`:
+  `/* F187: always rendered, so Filter keeps one width whether a filter is in effect or not,
+  and the controls after it never move; only its color changes. */`
+- **`filter.rs`,** above the `span`: `// Always rendered (F187): see .filter-dot in
+  10-view-explorer.css.`
+
+Amend `07a63d22` with both, plus `cargo xtask css`. The pictures follow in their own commit,
+after approval.
+
+**Reply:** `.git-exclude/review-request/238c-f263-approved-pictures.md`, once the owner has
+answered.

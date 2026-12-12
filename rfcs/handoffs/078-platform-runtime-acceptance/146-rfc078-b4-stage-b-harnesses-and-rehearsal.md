@@ -700,3 +700,58 @@ Once I've pushed P13 and macOS `p06`:
 
 **Reply:** `235n-b4-stage-b3-round-3.md`: sections 2 and 3 committed (not pushed), and P14
 built. The dispatches come after my push, in the reply after that. B4 stays `235e`.
+
+## B3 round 4 (2026-12-13, after reply 235n and review 312)
+
+**Accepted from round 3:**
+- the real timeout;
+- Windows step 3's `--break` (an identical pair, so the exit code really is 0);
+- the `libxdo3` cleanup;
+- macOS `p06`'s `--break`;
+- **closing the tab with Delete after a focus check.** My instruction to use a close button
+  was wrong: the × is deliberately hidden from the accessibility tree (RFC-087), and Linux
+  `p06` uses the keyboard too.
+
+### 1. Build P14 now
+
+Round 3 approved the method ("approved, with these changes … Build it"); I should have said
+"go" more plainly. Your four changes are right. For the normal state's `--break` (the checkbox
+is never changed), assert the checkbox's **saved value** in `settings.json`, not just that the
+file exists. A file written on exit would otherwise still pass.
+
+### 2. P13: two fixes
+
+- **Too fast or queued?** In normal mode, a slow-call result that arrives first is reported
+  as "instrument failure". But that is also exactly what a server that **queues** the second
+  call does, and queuing is what the guide says doesn't happen. Tell them apart before sending
+  the second call: make a non-blocking check for a waiting reply.
+  - **If the slow call has already answered,** the fixture was too fast: instrument failure.
+  - **If it hasn't,** send the second call. Its reply must be a Busy refusal, arriving
+    before the slow call's result. Anything else is a product failure, stated as one.
+- **Isolation for local runs is still partial.** `McpClient` moves `XDG_CONFIG_HOME` only.
+  `show_to_person`'s window still writes `~/.cache` and `~/.local/share`, and opens on
+  whatever display and bus are ambient. Don't patch the variables one by one. Instead,
+  **guard the Linux harness itself:** at start, unless it is on CI (`GITHUB_ACTIONS=true`),
+  refuse to run (exit 2, one line saying why) unless it is inside `session.sh`'s isolation:
+  - a marker `session.sh` sets;
+  - `HOME` isn't the account's real home folder (from `pwd.getpwuid`);
+  - `DBUS_SESSION_BUS_ADDRESS` isn't the login session's bus.
+
+  Then every case, P13's child processes included, inherits a safe environment. Keep the
+  `/proc/<pid>/environ` check from the local-run rules.
+
+### 3. Rewrite the unpushed B3 commits into a series I can push piece by piece
+
+The old P14 (`eb6453bc`, with its by-name `pkill`) must never reach `main`. Rebuild the
+unpushed B3 work on top of the commits below it as:
+1. P13 (the shared module, the three harnesses, the workflow's `p13` parts);
+2. the two `p06`s;
+3. the workflow's prerequisite assertion and the `libxdo3` cleanup;
+4. P14, new;
+5. the record.
+
+Don't touch the held F262 commit or handoffs 142, 143 and 145. Check each new commit with
+`git show --stat`.
+
+**Reply:** `235o-b4-stage-b3-round-4.md`. Then I push 1 to 3, and you dispatch as round 3
+section 5 says. P14's runs follow after my review of 4.
