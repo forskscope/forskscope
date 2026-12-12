@@ -605,3 +605,98 @@ display). Also say what wrote `settings.json` at 07:41:35, if it was one of your
 
 **Then resume in this order:** handoff 149 (F263, under these rules), then B3 round 2 as
 written. **Reply:** `235m-b4-stage-b3-round-2.md`. B4 stays `235e`.
+
+## B3 round 3 (2026-12-12, after reply 235m and review 311)
+
+**The account is complete and clear. Thank you for correcting your own earlier account.**
+Nothing from this round is pushed yet.
+
+### 1. The `--break` sweep: my scope was too wide
+
+In round 2 I asked you to convert every case where `break_mode` touches an expected value.
+In P01–P12 that's about 60 places ("an impossible needle"). B2 accepted that form for those
+cases, and RFC-078 asks only that every case is falsified. Rewriting them all before Gate D
+would cost far more than it proves. **So:**
+- **P01–P12 keep their accepted form.** Don't convert them.
+- **New and rebuilt cases use one changed input:** P13, P14, P15, `f46_gatekeeper`, and
+  both `p06`s.
+- **No case has a branch that passes only under `--break`.** That rule holds for all of them.
+
+**But the reply said "every case … now fixed".** It wasn't, and the reply didn't say what was
+left. Say what you didn't do.
+
+### 2. P13: fix before I push
+
+- **`McpClient.recv()`'s timeout doesn't work.** `readline()` blocks until a line arrives, so
+  a silent server hangs the job until the workflow's own limit. Read in a thread into a queue,
+  and wait on the queue with the timeout. That works on all three platforms.
+- **The concurrency check's order.** Under `--break` it now fails with "instrument failure",
+  which is the wrong reason. Check the refusal first: is the reply to the second call a Busy
+  refusal? Then check the order: did it arrive before the first call's result? "Instrument
+  failure" is only for a first call that finished before the second was sent. You can tell
+  by checking for a waiting reply just before sending.
+- **Windows step 3:** `read_expr = "$LASTEXITCODE" if break_mode else …` changes what's
+  read, not an input. Use the input change from round 2 instead: drop `-Wait`.
+- **The MCP server's environment.**
+  - **Linux:** `McpClient` passes `HOME` and every `XDG_*` folder in the case's scratch
+    folder, and the check reads `/proc/<pid>/environ` of the server and of
+    `show_to_person`'s window. This harness can run on a personal machine.
+  - **Windows and macOS:** state in their docstrings that they run on CI only.
+- **`libxdo3` isn't needed, and the workflow says it is.** F179 removed it in `0.186.0`, and
+  `release.yml` refuses a binary that links it. Run `48053855070`'s own evidence step prints
+  "UNEXPECTED: launch succeeded against documented-only prerequisites" on every run. So:
+  - **the step 4 `--break`** installs only the two documented libraries;
+  - **"Attempt launch against documented prerequisites only"** becomes an assertion that
+    the launch succeeds, failing the job if not. That's `installation.md`'s claim;
+  - **the next step** installs the driving tools only, with its "undocumented libxdo3"
+    name and comments gone (`xdotool` pulls `libxdo3` in itself).
+
+### 3. macOS `p06`: two fixes before its runs
+
+- **Its `--break` still swaps the expected sentinel** (`expected_final = sentinel_b_v1 if
+  break_mode …`). It's a rebuilt case, so give each sub-test one changed input, as Linux
+  `p06` now does.
+- **Close the tab with its close button,** as Linux `p06` does, not with a Delete keystroke.
+  Keys are only for testing the keyboard, and this one had no focus check.
+
+Then two normal runs and one `--break`, as given in round 2.
+
+### 4. P14: the method is approved, with these changes
+
+- **Every `--break` changes one input, and the same assertion fails.** Three of the proposed
+  ones don't:
+  - **normal:** editing the allowed list is the expected value. Launch with `--private`
+    instead; then settings don't appear at the documented place;
+  - **`--data-dir` to a missing folder:** pre-creating it still passes. Omit `--data-dir`;
+    the folder is then never created;
+  - **`--data-dir` not writable:** making it writable still passes. Omit `--data-dir`; home
+    then gets writes.
+- **Network: see every attempt, not samples.** Polling `psutil` misses a short connection,
+  as `ss` did.
+  - **Linux:** `strace -f -e trace=connect` over the whole tree, as proposed.
+  - **Windows:** the firewall's connection audit (`auditpol`, "Filtering Platform
+    Connection"; Security log events 5156 and 5157). It records each connection with its
+    process ID and program path.
+  - **macOS:** `tcpdump` on `pktap` with `-k`, which records the process for each packet.
+
+  Confirm each works on the runner, with the positive control, before relying on it. **The
+  control:** *Check for updates* gives exactly one request to `api.github.com`, plus its
+  name lookup, and nothing else.
+- **The setting to change:** a named checkbox, not Theme or Language. The drop-downs have
+  names only from `0.206.0` (F261), and the rehearsal runs on `0.205.0`.
+- **Linux:** add `--unshare-pid` to the sandbox, so nothing outside it can match. Stop only
+  your own PIDs anyway.
+
+Build it under the local-run safety rules. Then one normal and one `--break` per platform.
+
+### 5. Dispatches and the record
+
+Once I've pushed P13 and macOS `p06`:
+- **P13:** one normal and one `--break` run per platform;
+- **macOS `p06`:** two normal runs and one `--break`;
+- **macOS `p07`:** one normal and one `--break`;
+- **then the record:** the run IDs for the about ten rows that lack them, and a normal and a
+  `--break` run for any case never re-run after its fix. That's my go-ahead for all of these.
+
+**Reply:** `235n-b4-stage-b3-round-3.md`: sections 2 and 3 committed (not pushed), and P14
+built. The dispatches come after my push, in the reply after that. B4 stays `235e`.

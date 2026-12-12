@@ -95,3 +95,23 @@ listing. **The owner, 2026-12-09: not retaken.**
 - **Don't touch F263's status** in the register. It's mine.
 
 **Reply:** `.git-exclude/review-request/238-f263-the-filter-row-above-the-path-bars.md`.
+
+## Round 2 (2026-12-12, after reply 238 and review 311)
+
+**Pushed:** the code and the guide (`26207210`, `b6077ad7`, cherry-picked onto `origin/main`;
+the filter tests and `cargo xtask css --check` pass there). The borders, the focus on opening
+and the four measured positions are right.
+
+1. **The pictures are due now.** "Not retaken" was about the Store's two pictures only. The
+   README's and site's `screenshot-explorer.png` and the Linux listing's `explorer.png` show
+   the old row. Retake them by handoff 120's rules and the local-run safety rules. Send them
+   in the reply, with what you checked in each, and commit nothing; the owner approves first.
+2. **Two comments, in one small commit:**
+   - **`10-view-explorer.css`, the F187 comment:** it now says the dot's reason "no longer
+     applies". It still does. The dot keeps *Filter*'s width fixed, so *Filter*'s own
+     controls don't shift when a filter turns on or off. Say that, with no history, and spell
+     it "color".
+   - **`explorer.rs`'s tests module:** cut the 12-line note about a test that doesn't exist
+     to one line, naming the driver that measures the order.
+
+**Reply:** `.git-exclude/review-request/238b-f263-pictures.md`.
