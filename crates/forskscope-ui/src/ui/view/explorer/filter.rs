@@ -68,13 +68,7 @@ pub fn FilterBar(
                 aria_label: t(lang, if in_effect { "filter-on" } else { "Filter" }),
                 onclick: move |_| { let v = *filter_open.read(); filter_open.set(!v); },
                 {t(lang, "filter")}
-                // F187 (historical): the dot is always-rendered so this
-                // button's own width stays fixed whether a filter is on or
-                // off. Still applies after handoff 149 moved *Move
-                // together* ahead of *Filter* (review 311): this button's
-                // own disclosed controls (the filter dot itself) still
-                // mustn't shift width, same reasoning, just no longer
-                // protecting *Move together*'s position specifically.
+                // Always rendered (F187): see .filter-dot in 10-view-explorer.css.
                 span { class: if in_effect { "filter-dot on" } else { "filter-dot" }, aria_hidden: "true" }
             }
             if *filter_open.read() {
