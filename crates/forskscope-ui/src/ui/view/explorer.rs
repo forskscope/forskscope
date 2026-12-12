@@ -1309,18 +1309,6 @@ mod tests {
         dir
     }
 
-    // Handoff 149 (F263): whether the filter row renders before the path
-    // bars is checked by the real-UI AT-SPI pass (handoff's "Real UI,
-    // once" step), not a unit test here. A `VirtualDom::rebuild_to_vec()`
-    // probe across these three separate `#[component]` templates
-    // (`Explorer`, `FilterBar`, `PathBar`) was tried first and rejected:
-    // its `SetAttribute` mutations do not preserve document order once a
-    // component boundary is crossed — confirmed by running it against this
-    // exact reorder, where the path bars' and even the footer's markers
-    // came before the (now-first) filter row's. `filter.rs`'s own
-    // within-one-template order tests stay reliable; this cross-component
-    // one is not.
-
     // F74 review 072: drives `classify_entry` - the real call site - against
     // two real directories that share a name and genuinely differ.
     // Confirmed to fail with the original `9f355c6` defect restored (see
