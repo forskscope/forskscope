@@ -1226,6 +1226,14 @@ pub fn Explorer() -> Element {
         div { class: "explorer",
             div { class: "explorer-browse",
 
+                // ── Filter bar ────────────────────────────────────────────
+                // RFC-069 (0.188.0 amendment)/handoff 149: controls for the
+                // whole view come first, then each pane's location, then the
+                // tree — so this row renders before `explorer-path-bars`, not
+                // after it. DOM order is visual order here: no CSS `order`,
+                // no reversed flex.
+                FilterBar { lang, filter_open, filter_query, filter_hide_bin, filter_hide_eq, sync_locations }
+
                 // ── Path bars ─────────────────────────────────────────────
                 // F185: the path bar is now also the pane-focus indicator
                 // and its own focus target (RFC-061 amendment) — the
@@ -1258,9 +1266,6 @@ pub fn Explorer() -> Element {
                         pane_id: "right",
                     }
                 }
-
-                // ── Filter bar ────────────────────────────────────────────
-                FilterBar { lang, filter_open, filter_query, filter_hide_bin, filter_hide_eq, sync_locations }
 
                 // ── Tree ──────────────────────────────────────────────────
                 ExplorerTree {
@@ -1303,6 +1308,18 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         dir
     }
+
+    // Handoff 149 (F263): whether the filter row renders before the path
+    // bars is checked by the real-UI AT-SPI pass (handoff's "Real UI,
+    // once" step), not a unit test here. A `VirtualDom::rebuild_to_vec()`
+    // probe across these three separate `#[component]` templates
+    // (`Explorer`, `FilterBar`, `PathBar`) was tried first and rejected:
+    // its `SetAttribute` mutations do not preserve document order once a
+    // component boundary is crossed — confirmed by running it against this
+    // exact reorder, where the path bars' and even the footer's markers
+    // came before the (now-first) filter row's. `filter.rs`'s own
+    // within-one-template order tests stay reliable; this cross-component
+    // one is not.
 
     // F74 review 072: drives `classify_entry` - the real call site - against
     // two real directories that share a name and genuinely differ.

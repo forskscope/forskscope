@@ -33,12 +33,12 @@ pub fn FilterBar(
     filter_hide_bin: Signal<bool>,
     filter_hide_eq: Signal<bool>,
     /// F151 (issue #148): while on, the two panes show the same location.
-    /// Always shown, at the end of the row: it has nothing of its own to
-    /// disclose, and placed between Filter and Filter's expanded controls
-    /// it interrupted that disclosure (found by the dev team while verifying
-    /// handoff 074). Keyboard treatment matches the Filter button's (none
-    /// beyond the click itself) rather than giving sync a binding Filter
-    /// does not have (handoff 062 §2).
+    /// Handoff 149: comes first in the row, before *Filter*, since nothing
+    /// may come between *Filter* and what it discloses (handoff 074) and
+    /// *Move together* has nothing of its own to disclose. Keyboard
+    /// treatment matches the Filter button's (none beyond the click itself)
+    /// rather than giving sync a binding Filter does not have (handoff 062
+    /// §2).
     sync_locations: Signal<bool>,
 ) -> Element {
     let in_effect = filter_in_effect(
@@ -48,10 +48,19 @@ pub fn FilterBar(
     );
     rsx! {
         div { class: "filter-bar-row",
-            // Filter and its own expanded controls (the input, the two
-            // checkboxes, Clear) sit next to each other; *Move together*, an
-            // unrelated toggle, comes last so it never interrupts Filter's
-            // disclosure (found by the dev team while verifying handoff 074).
+            // *Move together*, an unrelated toggle, comes first (handoff
+            // 149); Filter and its own expanded controls (the input, the
+            // two checkboxes, Clear) follow directly after it, so nothing
+            // ever sits between Filter and what it discloses (found by the
+            // dev team while verifying handoff 074).
+            button {
+                class: "filter-toggle",
+                aria_pressed: if *sync_locations.read() { "true" } else { "false" },
+                title: t(lang, "when-one-pane-moves-to-a-folder-the-other-moves-to-the"),
+                aria_label: t(lang, "move-together"),
+                onclick: move |_| { let v = *sync_locations.read(); sync_locations.set(!v); },
+                {t(lang, "move-together")}
+            }
             button {
                 class: "filter-toggle",
                 aria_expanded: if *filter_open.read() { "true" } else { "false" },
@@ -59,9 +68,11 @@ pub fn FilterBar(
                 aria_label: t(lang, if in_effect { "filter-on" } else { "Filter" }),
                 onclick: move |_| { let v = *filter_open.read(); filter_open.set(!v); },
                 {t(lang, "filter")}
-                // F187: always rendered, so nothing else on the row shifts
-                // sideways when a filter turns on or off — only its own
-                // colour changes, never its presence.
+                // F187 (historical): the dot was made always-rendered so
+                // *Move together* wouldn't shift when a filter turned on or
+                // off. Handoff 149 moved *Move together* ahead of *Filter*,
+                // so that's moot now — but the dot stays anyway, as the
+                // simplest fixed-width, colour-only "in effect" marker.
                 span { class: if in_effect { "filter-dot on" } else { "filter-dot" }, aria_hidden: "true" }
             }
             if *filter_open.read() {
@@ -96,14 +107,6 @@ pub fn FilterBar(
                         "×"
                     }
                 }
-            }
-            button {
-                class: "filter-toggle",
-                aria_pressed: if *sync_locations.read() { "true" } else { "false" },
-                title: t(lang, "when-one-pane-moves-to-a-folder-the-other-moves-to-the"),
-                aria_label: t(lang, "move-together"),
-                onclick: move |_| { let v = *sync_locations.read(); sync_locations.set(!v); },
-                {t(lang, "move-together")}
             }
         }
     }
@@ -457,6 +460,64 @@ mod tests {
             "expected the plain \"Filter\" aria-label, among {aria_labels:?}"
         );
     }
+
+    // ── Handoff 149 (F263): Move together comes before Filter in the row ──
+
+    /// Falsify by moving the *Move together* button back after *Filter*
+    /// (and its disclosed controls): "Move together" would then come after
+    /// "Filter" and this fails.
+    #[test]
+    fn move_together_comes_before_filter_in_the_row() {
+        fn root() -> Element {
+            rsx! {
+                FilterBar {
+                    lang: Lang::En,
+                    filter_open: Signal::new_in_scope(false, ScopeId::ROOT),
+                    filter_query: Signal::new_in_scope(String::new(), ScopeId::ROOT),
+                    filter_hide_bin: Signal::new_in_scope(false, ScopeId::ROOT),
+                    filter_hide_eq: Signal::new_in_scope(false, ScopeId::ROOT),
+                    sync_locations: Signal::new_in_scope(false, ScopeId::ROOT),
+                }
+            }
+        }
+        let mut vdom = VirtualDom::new(root);
+        let mutations = vdom.rebuild_to_vec();
+        let aria_labels: Vec<String> = mutations
+            .edits
+            .iter()
+            .filter_map(|m| match m {
+                dioxus_core::Mutation::SetAttribute {
+                    name: "aria-label",
+                    value: dioxus_core::AttributeValue::Text(s),
+                    ..
+                } => Some(s.clone()),
+                _ => None,
+            })
+            .collect();
+        let move_together_idx = aria_labels.iter().position(|l| l == "Move together");
+        let filter_idx = aria_labels.iter().position(|l| l == "Filter");
+        assert!(
+            move_together_idx.is_some() && filter_idx.is_some(),
+            "expected both markers among {aria_labels:?}"
+        );
+        assert!(
+            move_together_idx < filter_idx,
+            "Move together must come before Filter in the row: {aria_labels:?}"
+        );
+    }
+
+    // Handoff 149: whether the open filter input comes after *Filter* is
+    // checked by the real-UI AT-SPI pass, not a unit test here. A
+    // `VirtualDom::rebuild_to_vec()` probe was tried first and rejected:
+    // moving the whole `if *filter_open.read() { .. }` block (the input's
+    // own branch) to before the *Filter* button's `button { .. }` in
+    // source did not change `SetAttribute` mutation order at all — this
+    // workspace's Dioxus flushes a template's plain dynamic attributes
+    // before it reconciles any dynamic child/conditional node, regardless
+    // of their source order, so the two are not comparable this way (the
+    // same category of gap `move_together_comes_before_filter_in_the_row`,
+    // above, does not have: both its markers are plain attributes on
+    // always-rendered siblings).
 
     // ── Review 156 §1: Move together's on state is keyed off aria-pressed ──
 
