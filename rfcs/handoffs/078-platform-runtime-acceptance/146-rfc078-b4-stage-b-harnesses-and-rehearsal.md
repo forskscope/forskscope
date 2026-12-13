@@ -755,3 +755,53 @@ Don't touch the held F262 commit or handoffs 142, 143 and 145. Check each new co
 
 **Reply:** `235o-b4-stage-b3-round-4.md`. Then I push 1 to 3, and you dispatch as round 3
 section 5 says. P14's runs follow after my review of 4.
+
+## B3 round 5 (2026-12-13, after reply 235o and review 313)
+
+**Accepted:**
+- P13's "too fast or queued" check;
+- the isolation guard, which looks for real isolation, not a flag;
+- the F263 comments;
+- P14's Linux sandbox fixes: the XDG variables unset, clicks scoped to buttons, and the stale
+  `forskscope-private-2` folder.
+
+**Don't rewrite the commit series.** P14 is built now, so the old one can't reach `main` if I
+push the final state of the files rather than your commits. I'll do that once this round
+passes, and then give you the exact steps to bring your local `main` back in line. Change no
+history yourself.
+
+### 1. P14: the `--break` branches pass
+
+States 2 to 6 on Linux, and the Windows and macOS P14s, each have an `if break_mode:` block
+that checks the opposite outcome and returns success. For example, `forskscope-data`
+under `--break` returns `None` when home *was* written. That is a branch that passes only
+under `--break`, which no case may have. It hasn't shown yet only because `p14()` stops at the
+first failure, and state 1 fails first. So a `--break` run exercises one state of six.
+
+**Make it impossible by construction, not by care:**
+- **Each state is three parts:** `prepare(break_mode)` builds the inputs, `run` observes,
+  and `check(observed)` returns an error or `None`. **`check` has no `break_mode`
+  parameter.** Only `prepare` may read it.
+- **Each state's `check` holds every assertion.** For example, `forskscope-data`:
+  "home got nothing, and the marker folder got something". Under `--break` (no marker folder)
+  the same `check` fails because home got writes. No second branch is needed.
+- **`p14()` runs all six states,** prints each one's own OK or FAIL line, and returns 1 if
+  any failed (round 2, section 2). Under `--break`, the evidence is six FAIL lines, each for
+  its own reason.
+
+The same applies to Windows and macOS P14.
+
+### 2. One small one: `f46_gatekeeper` and `recon_gatekeeper`
+
+These still use `pkill -x` on `forskscope` (macOS, CI only). The local-run rule 3 holds on CI
+too, so find the PID the launch produced and stop only that one. `CoreServicesUIAgent` is
+the system's own process. Leave it, as round 6 decided.
+
+### 3. Then
+
+Linux P14 runs under `session.sh` with a normal run and a `--break` run. Quote the six lines
+of each, and include the home listing before and after, which your reply didn't mention.
+
+**Reply:** `235p-b4-stage-b3-round-5.md`. After my review I push P13, both `p06`s, P14 and the
+workflows, and round 3 section 5's dispatches follow, plus P14's: one normal and one
+`--break` per platform.
