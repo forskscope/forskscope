@@ -907,3 +907,36 @@ Round 6, section 4, unchanged, all against the pushed harnesses. Section 1 lands
 Then the record, with every run ID, committed alone.
 
 **Reply:** `235r-b4-stage-b3-round-7.md`.
+
+## B3 round 8 (2026-12-13, after reply 235r and review 316)
+
+**Pushed:** `ea895c34`, cherry-picked as is: the CI-only guards and the `ToggleState` poll.
+
+I ran the off-CI check you didn't: both harnesses, here, with `GITHUB_ACTIONS` unset, a
+scratch `HOME` and a nonexistent binary. Each printed its one refusal line, exited 2, and
+wrote nothing. The three workflows call the harnesses with the environment intact, so the
+real runs get through. Next time, run a check the handoff asks for, or say why you can't.
+"No Windows host" didn't apply: the guard runs before anything platform-only.
+
+**Your local `main`:** `git rebase origin/main`. Git drops `3e239c89` and `ea895c34` as
+already applied. `git log --oneline origin/main..main` must show exactly the four held
+commits.
+
+### Dispatches: go
+
+Round 6, section 4's list, all against `origin/main` as of this round:
+- **P13:** one normal and one `--break` run per platform.
+- **`p06`:** macOS and Linux, two normal and one `--break` each.
+- **macOS `p07`:** one normal and one `--break`.
+- **P14:** one normal and one `--break` per platform.
+- **Each case never re-run after its fix:** one normal and one `--break`.
+
+**Per run, record:** the run ID, the commit it checked out, and the per-state OK/FAIL lines
+as printed. A `--break` run counts only if every state fails for its own reason. A normal run
+that fails is a finding: report it with its log lines; don't re-run until it passes.
+
+Poll at 90 s or slower. No scratch branches and no other workflows.
+
+Then the record, with every run ID, committed alone.
+
+**Reply:** `235s-b4-stage-b3-round-8.md`.
