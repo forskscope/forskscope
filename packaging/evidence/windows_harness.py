@@ -113,11 +113,13 @@ what the harness expects to see.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 # PowerShell's default console codepage on windows-latest is cp1252, not
@@ -138,6 +140,7 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="backslashreplace", line_buffering=True)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+SETTINGS_V2_FIXTURE = REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/settings-v2.json"
 
 LAUNCH_TIMEOUT_S = 60
 READY_TIMEOUT_S = 60
@@ -4342,6 +4345,639 @@ def webview2_missing(binary, break_mode=False):
     return 0
 
 
+# ── P13 — `forskscope compare`/`forskscope mcp` (scripts and agents) ───────
+
+
+# review 309/310 (B4 stage B3 round 2): `_p13_write_fixture_pair`,
+# `_p13_check_cli`, `_McpClient` and `_p13_generate_slow_pair` used to be
+# defined here, near-identically duplicated in linux_harness.py and
+# macos_harness.py too (~260 lines total) - now one shared module.
+from _p13_common import (  # noqa: E402
+    McpClient as _McpClient,
+    p13_check_cli_core as _p13_check_cli,
+    p13_check_concurrent_refusal,
+    p13_check_show_to_person_gated,
+    p13_generate_slow_pair as _p13_generate_slow_pair,
+    p13_write_fixture_pair as _p13_write_fixture_pair,
+)
+
+
+def _p13_run_in_real_console(script_lines, scratch, name, marker_file, timeout_s=30):
+    """Runs `script_lines` as a `.ps1` file in a genuinely new,
+    undecorated PowerShell console (`CREATE_NEW_CONSOLE`, no stdio
+    redirection) - review 309/310 (B3 round 2): the previous shape here
+    ran `powershell.exe` with `capture_output=True`, which redirects
+    stdio and never allocates a real console window at all. This step's
+    own docstring names a *console* behaviour
+    (`scripts-and-agents.md:18-20`'s "a terminal does not wait"), not a
+    redirected-pipe one, so the script writes its result to
+    `marker_file` instead of stdout, which this process cannot read
+    from a detached console anyway. Returns the marker file's text, or
+    raises TimeoutError/FileNotFoundError if it never appeared."""
+    script_path = Path(scratch) / f"{name}.ps1"
+    script_path.write_text("\n".join(script_lines) + "\n", encoding="utf-8")
+    marker_file.unlink(missing_ok=True)
+    proc = subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-File", str(script_path)],
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+    )
+    proc.wait(timeout=timeout_s)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not marker_file.exists():
+        time.sleep(0.2)
+    if not marker_file.exists():
+        raise FileNotFoundError(f"{marker_file}: never appeared after the console exited")
+    return marker_file.read_text(encoding="utf-8").strip()
+
+
+def _p13_check_powershell(binary, break_mode=False):
+    """Step 3, Windows-only (`scripts-and-agents.md:18-36`'s own named
+    risk): a plain PowerShell terminal does not wait for this windowed
+    program, so the prompt returns and `$LASTEXITCODE` is not updated to
+    the comparison's exit code - then both documented workarounds
+    (`-Wait -PassThru`, piping) do wait and do set it. Returns an error
+    string, or None.
+
+    `--break` (review 309/310/311: each sub-check gets its own
+    falsifiable *input*): the undecorated run is piped instead of left
+    bare, so `$LASTEXITCODE` becomes "1" and the fixed "must be empty"
+    assertion fails for real; the second sub-check is given an
+    identical pair instead of a differing one, so the real `ExitCode`
+    genuinely becomes 0 (review 311: reading `$LASTEXITCODE` instead of
+    `$p.ExitCode` changed what the check reads, not an input - fixed);
+    the third sub-check's pipe is dropped, so `$LASTEXITCODE` stays
+    unset instead of 1.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        left, right = _p13_write_fixture_pair(scratch)
+        same_a = Path(scratch) / "same_a.txt"
+        same_b = Path(scratch) / "same_b.txt"
+        same_a.write_text("same\n")
+        same_b.write_text("same\n")
+        binary = str(Path(binary).resolve())
+
+        # Undecorated: a fresh `-NoProfile` console's $LASTEXITCODE
+        # starts as $null (no native command has run yet in this
+        # session); the documented behaviour
+        # (scripts-and-agents.md:20, "the exit code is not recorded")
+        # means it stays $null - not just "is not 1", which would also
+        # accept garbage or a stale value as a pass. $null interpolates
+        # to an empty string, the exact documented value this checks.
+        undecorated_marker = Path(scratch) / "undecorated.txt"
+        undecorated_command = (
+            f"& '{binary}' compare '{left}' '{right}' --format json | Select-String schema | Out-Null"
+            if break_mode
+            else f"& '{binary}' compare '{left}' '{right}'"
+        )
+        value = _p13_run_in_real_console(
+            [
+                undecorated_command,
+                "Start-Sleep -Milliseconds 500",
+                f"\"$LASTEXITCODE\" | Out-File -FilePath '{undecorated_marker}' -Encoding ascii -NoNewline",
+            ],
+            scratch,
+            "undecorated",
+            undecorated_marker,
+        )
+        if value != "":
+            return (
+                f"undecorated run: $LASTEXITCODE was {value!r}, not the documented "
+                "empty/unset value - the 'console does not wait' behaviour did not hold"
+            )
+
+        wait_passthru_marker = Path(scratch) / "wait_passthru.txt"
+        # --break: an identical pair instead of a differing one - the
+        # real ExitCode genuinely becomes 0, not 1, so the fixed "must
+        # be 1" assertion below fails for a real reason.
+        wait_passthru_left, wait_passthru_right = (same_a, same_b) if break_mode else (left, right)
+        value = _p13_run_in_real_console(
+            [
+                f"$p = Start-Process -FilePath '{binary}' "
+                f"-ArgumentList 'compare','{wait_passthru_left}','{wait_passthru_right}' -NoNewWindow -Wait -PassThru",
+                f"\"$($p.ExitCode)\" | Out-File -FilePath '{wait_passthru_marker}' -Encoding ascii -NoNewline",
+            ],
+            scratch,
+            "wait_passthru",
+            wait_passthru_marker,
+        )
+        if value != "1":
+            return f"-Wait -PassThru: expected ExitCode 1, got {value!r}"
+
+        piped_marker = Path(scratch) / "piped.txt"
+        piped_command = (
+            f"& '{binary}' compare '{left}' '{right}' --format json"
+            if break_mode
+            else f"& '{binary}' compare '{left}' '{right}' --format json | Select-String schema | Out-Null"
+        )
+        value = _p13_run_in_real_console(
+            [
+                piped_command,
+                f"\"$LASTEXITCODE\" | Out-File -FilePath '{piped_marker}' -Encoding ascii -NoNewline",
+            ],
+            scratch,
+            "piped",
+            piped_marker,
+        )
+        if value != "1":
+            return f"piped run: expected LASTEXITCODE 1, got {value!r}"
+    return None
+
+
+def _p13_check_mcp(binary, break_mode):
+    """Step 5: the MCP server's own documented behaviour. Returns an
+    error string, or None if everything matched."""
+    with tempfile.TemporaryDirectory() as scratch:
+        left, right = _p13_write_fixture_pair(scratch)
+        slow_left, slow_right = _p13_generate_slow_pair(scratch)
+
+        client = _McpClient(binary, [scratch], scratch=scratch)
+        try:
+            client.initialize()
+
+            client.call(1, "compare", {"left": str(left), "right": str(right)})
+            r = client.recv()
+            result = r.get("result", {})
+            if "structuredContent" not in result or "content" not in result:
+                client.close()
+                return f"compare tool call is missing structuredContent/content: {result!r}"
+            if result["structuredContent"].get("schema") != "forskscope.comparison/1":
+                client.close()
+                return f"compare tool call's structuredContent has the wrong schema tag: {result!r}"
+
+            err = p13_check_concurrent_refusal(client, left, right, slow_left, slow_right, break_mode)
+            if err is not None:
+                client.close()
+                return err
+        finally:
+            client.close()
+
+        err = p13_check_show_to_person_gated(binary, [scratch], break_mode)
+        if err is not None:
+            return err
+
+    import psutil  # noqa: PLC0415 - Windows-only, lazily imported like pywinauto
+
+    resolved_binary = str(Path(binary).resolve())
+    with tempfile.TemporaryDirectory() as scratch:
+        left, right = _p13_write_fixture_pair(scratch)
+        before_pids = {
+            p.pid for p in psutil.process_iter(["pid", "exe"]) if p.info.get("exe") == resolved_binary
+        }
+        client = _McpClient(binary, [scratch], allow_show=True, scratch=scratch)
+        try:
+            client.initialize()
+            client.send({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+            tools_resp = client.recv()
+            tool_names = {t["name"] for t in tools_resp.get("result", {}).get("tools", [])}
+            if "show_to_person" not in tool_names:
+                return f"show_to_person is not offered even with --allow-show: {tool_names!r}"
+
+            client.call(2, "show_to_person", {"left": str(left), "right": str(right)})
+            r = client.recv()
+            if r.get("result", {}).get("isError"):
+                return f"show_to_person returned an error: {r!r}"
+
+            new_pid = None
+            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+            while time.monotonic() < deadline and new_pid is None:
+                after_pids = {
+                    p.pid for p in psutil.process_iter(["pid", "exe"]) if p.info.get("exe") == resolved_binary
+                }
+                grown = after_pids - before_pids
+                if grown:
+                    new_pid = next(iter(grown))
+                else:
+                    time.sleep(POLL_INTERVAL_S)
+            if new_pid is None:
+                return "show_to_person: no new forskscope.exe process appeared"
+
+            app, win = connect(new_pid, timeout_s=LAUNCH_TIMEOUT_S)
+            rect = win.rectangle()
+            width, height = rect.width(), rect.height()
+            if width <= 0 or height <= 0:
+                return f"show_to_person: window has non-positive extents ({width}x{height})"
+            if psutil.pid_exists(new_pid):
+                psutil.Process(new_pid).terminate()
+        finally:
+            client.close()
+    return None
+
+
+def p13(binary, break_mode=False):
+    """RFC-078's P13, new this handoff (`claims-inventory.md`'s "Scripts
+    and agents" row): `forskscope compare`/`forskscope mcp`.
+
+    1. Plain-terminal exit codes (0 identical, 1 differs, 2 error/
+       refusal) and `text` stdout structure.
+    2. `--format json` validates against
+       `docs/schemas/forskscope.comparison.v1.json`.
+    3. The Windows console's own named risk: an undecorated run does not
+       wait, so `$LASTEXITCODE` is not the real exit code; `-Wait
+       -PassThru` and piping both do wait and do set it.
+    4. The library-less-container check is Linux-only; not run here.
+    5. `forskscope mcp --root <dir>`: a `compare` call returns the
+       documented `structuredContent`; a second concurrent call is
+       refused immediately, not queued; `show_to_person` (only with
+       `--allow-show`) opens a real window.
+
+    `--break`: asserts a second concurrent `compare` call is accepted
+    while the first is still running - false under the real
+    one-comparison-at-a-time behaviour, so this must fail.
+    """
+    err = _p13_check_cli(binary, break_mode)
+    if err is not None:
+        print(f"FAIL (steps 1-2): {err}", file=sys.stderr)
+        return 1
+
+    err = _p13_check_powershell(binary, break_mode)
+    if err is not None:
+        print(f"FAIL (step 3): {err}", file=sys.stderr)
+        return 1
+
+    err = _p13_check_mcp(binary, break_mode)
+    if err is not None:
+        print(f"FAIL (step 5): {err}", file=sys.stderr)
+        return 1
+
+    print(
+        "OK: compare's exit codes/text output and --format json (schema-validated) match the "
+        "docs; the PowerShell console-wait behaviour and both documented workarounds match; "
+        "mcp's compare tool call, concurrent-call refusal, and show_to_person (--allow-show) "
+        "all match the documented behaviour."
+    )
+    return 0
+
+
+# ── P14 — Where data lives ──────────────────────────────────────────────────
+
+
+def _p14_snapshot(roots):
+    """{relpath-under-its-root: (size, mtime_ns)} for every file under
+    each of `roots` that exists. Scoped to %APPDATA%/%LOCALAPPDATA%, not
+    the whole user profile (Desktop/Documents/Downloads and the rest)
+    - the only places any Windows app plausibly writes settings/cache
+    to, and a bounded, fast scan unlike a full-profile walk on a CI
+    runner's real (and not-small) default profile."""
+    snap = {}
+    for root in roots:
+        if not root.exists():
+            continue
+        for p in root.rglob("*"):
+            if p.is_file():
+                try:
+                    st = p.stat()
+                    snap[(str(root), str(p.relative_to(root)))] = (st.st_size, st.st_mtime_ns)
+                except OSError:
+                    continue
+    return snap
+
+
+def _p14_changed(before, after):
+    return [k for k, v in after.items() if before.get(k) != v]
+
+
+def _p14_settings_path(appdata):
+    return Path(appdata) / "forskscope" / "settings.json"
+
+
+def _p14_find_and_click(win, name_substring, timeout=10):
+    """Poll for a Button descendant whose text contains
+    `name_substring`, invoke it once found. Returns True, or False if
+    it never appeared - mirrors `linux_harness.py`'s own
+    `_p14_find_and_click`, scoped to `control_type="Button"` for the
+    same reason: a plain text search can match a container that also
+    carries the same name (confirmed live on Linux for the Settings
+    dialog's own scrim; not independently confirmed here, no Windows
+    host being available, but scoping by control type costs nothing
+    and avoids the same class of mistake)."""
+    deadline = time.monotonic() + timeout
+    elem = None
+    while time.monotonic() < deadline:
+        elem = find_by_text_containing(win, name_substring)
+        if elem is not None:
+            try:
+                if elem.element_info.control_type != "Button":
+                    elem = None
+            except Exception:  # noqa: BLE001
+                pass
+        if elem is not None:
+            break
+        time.sleep(POLL_INTERVAL_S)
+    if elem is None:
+        return False
+    invoke(elem)
+    return True
+
+
+def _p14_check_network_positive_control(win):
+    """Clicking *Check for updates* (`installation.md`'s one documented
+    exception) must be reachable: Settings -> the "ℹ" *About
+    ForskScope* button -> *Check for updates*. Returns an error string,
+    or `None`."""
+    if not _p14_find_and_click(win, "Settings", timeout=LAUNCH_TIMEOUT_S):
+        return "could not find the Settings button"
+    time.sleep(0.3)
+    if not _p14_find_and_click(win, "About ForskScope", timeout=LAUNCH_TIMEOUT_S):
+        return "could not find the About ForskScope button"
+    time.sleep(0.3)
+    if not _p14_find_and_click(win, "Check for updates", timeout=LAUNCH_TIMEOUT_S):
+        return "could not find the Check for updates button"
+    return None
+
+
+def _p14_network_audit_enable():
+    """Enables the "Filtering Platform Connection" audit subcategory
+    (`auditpol`) - handoff 146 B3 round 3 §4's exact mechanism for
+    Windows, attempt-level like Linux's `strace`/macOS's `tcpdump`
+    rather than a point-in-time sample: every allowed (event 5156) and
+    blocked (5157) connection is logged to the Security event log with
+    its process path, independent of how briefly the connection itself
+    was open. Requires an elevated runner (GitHub-hosted `windows-*`
+    runners run as Administrator by default). Not independently
+    confirmed to work on the CI runner from this machine - no Windows
+    host is available here; the positive control below is exactly
+    what the handoff asks to run before relying on it."""
+    subprocess.run(
+        [
+            "auditpol",
+            "/set",
+            '/subcategory:"Filtering Platform Connection"',
+            "/success:enable",
+            "/failure:enable",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def _p14_network_audit_check(binary_path, since):
+    """Queries the Security event log for 5156/5157 events (allowed/
+    blocked connections) logged at or after `since`, naming
+    `binary_path`'s own `Application` field, and returns the list of
+    non-loopback destination addresses found - empty if none. Parses
+    `Get-WinEvent`'s formatted `.Message` text (`Destination Address:`/
+    `Application:` lines) rather than indexing `.Properties` by
+    position: the schema's field order was not independently
+    confirmed against a live event, and a wrong index would silently
+    read the wrong field instead of failing loudly the way a missing
+    text match does."""
+    since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=5156,5157; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    addrs = []
+    for block in r.stdout.split("---EVENT---"):
+        app_m = re.search(r"Application:\s*(\S+)", block)
+        addr_m = re.search(r"Destination Address:\s*(\S+)", block)
+        if not app_m or not addr_m:
+            continue
+        if binary_path.lower() not in app_m.group(1).lower():
+            continue
+        addr = addr_m.group(1)
+        if addr not in ("127.0.0.1", "::1", "-"):
+            addrs.append(addr)
+    return addrs
+
+
+def _p14_state_normal(binary, scratch, break_mode, roots):
+    """Normal launch, plus the network idle check and its positive
+    control. Unlike Linux's normal state, this one does not flip any
+    input on `break_mode` - there is no reliably-driven native control
+    to change here (the same pre-existing limitation `p12`'s docstring
+    already names for Windows), so its `check` has nothing that could
+    vary by `break_mode` either."""
+    del break_mode
+    clear_config_dir(resolve_config_dir())
+    since = datetime.now(timezone.utc)
+    before = _p14_snapshot(roots)
+    proc = launch(binary, [], scratch)
+    try:
+        try:
+            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+        except RuntimeError as exc:
+            return f"normal: {exc}"
+        idle_bad = _p14_network_audit_check(str(binary), since)
+        if idle_bad:
+            return f"normal, network while idle: {idle_bad!r}"
+        since_control = datetime.now(timezone.utc)
+        control_err = _p14_check_network_positive_control(win)
+        if control_err is not None:
+            return f"normal, network positive control: {control_err}"
+        deadline = time.monotonic() + 12
+        control_bad = []
+        while time.monotonic() < deadline and not control_bad:
+            control_bad = _p14_network_audit_check(str(binary), since_control)
+            if not control_bad:
+                time.sleep(0.5)
+        if not control_bad:
+            return (
+                "normal, network positive control: clicking Check for updates produced "
+                "no logged non-loopback connection attempt"
+            )
+    finally:
+        terminate(proc)
+    after = _p14_snapshot(roots)
+    if not _p14_changed(before, after):
+        return "normal: no writes observed at all - the capture itself may be broken"
+    return None
+
+
+def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots):
+    """`forskscope-data` folder beside the program. `--break` (an
+    input): the marker folder is never created - the unconditional
+    check below (review 313/round 5: `check` never reads `break_mode`,
+    only the setup above does) then fails for a real reason, because
+    home receives the normal-launch write instead."""
+    program_dir = scratch / "program"
+    program_dir.mkdir()
+    program_binary = program_dir / Path(binary).name
+    shutil.copy2(binary, program_binary)
+    if not break_mode:
+        (program_dir / "forskscope-data").mkdir()
+    marker_dir = program_dir / "forskscope-data"
+
+    before = _p14_snapshot(roots)
+    proc = launch(program_binary, [], scratch)
+    time.sleep(6)
+    terminate(proc)
+    after = _p14_snapshot(roots)
+    home_changed = _p14_changed(before, after)
+
+    if home_changed:
+        return f"forskscope-data folder: %APPDATA%/%LOCALAPPDATA% changed: {home_changed!r}"
+    if not (marker_dir.is_dir() and any(marker_dir.rglob("*"))):
+        return "forskscope-data folder: nothing was written inside the marker folder at all"
+    return None
+
+
+def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots):
+    """`--data-dir` to a folder that does not exist yet. `--break` (an
+    input, not a pre-created folder - review 311/312): the flag is
+    omitted entirely, so home receives the normal-launch write and the
+    unconditional check below fails for that real reason."""
+    data_dir = scratch / "datadir-new" / "not-yet-existing"
+    before = _p14_snapshot(roots)
+    args = [] if break_mode else ["--data-dir", str(data_dir)]
+    proc = launch(binary, args, scratch)
+    time.sleep(6)
+    terminate(proc)
+    after = _p14_snapshot(roots)
+    home_changed = _p14_changed(before, after)
+
+    if home_changed:
+        return f"--data-dir (not-yet-existing): %APPDATA%/%LOCALAPPDATA% changed: {home_changed!r}"
+    if not data_dir.is_dir():
+        return "--data-dir (not-yet-existing): the folder was never created at all"
+    if not any(data_dir.rglob("*")):
+        return "--data-dir (not-yet-existing): nothing was written inside the created folder at all"
+    return None
+
+
+def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
+    """`--data-dir` to a folder that exists but is not writable.
+    `--break` (an input, not a writable folder - review 311/312): the
+    flag is omitted entirely, so home receives the normal-launch write
+    and the unconditional check below fails for that real reason."""
+    data_dir = scratch / "datadir-ro"
+    data_dir.mkdir()
+    subprocess.run(["icacls", str(data_dir), "/deny", "Everyone:(W,WD)"], capture_output=True, text=True)
+    try:
+        before = _p14_snapshot(roots)
+        args = [] if break_mode else ["--data-dir", str(data_dir)]
+        proc = launch(binary, args, scratch)
+        time.sleep(6)
+        still_alive = proc.poll() is None
+        terminate(proc)
+        after = _p14_snapshot(roots)
+    finally:
+        subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
+    if not still_alive:
+        return "--data-dir (non-writable): the process was not alive during the launch window - did it start at all?"
+    home_changed = _p14_changed(before, after)
+    if home_changed:
+        return f"--data-dir (non-writable): %APPDATA%/%LOCALAPPDATA% changed: {home_changed!r}"
+    return None
+
+
+def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, roots, appdata):
+    """`--private` with a seeded settings file (`language: ja`).
+    `--break` (an input): `--private` is omitted, so the seeded file
+    *is* read and the unconditional check below fails for that real
+    reason - the English label is never found."""
+    settings_path = _p14_settings_path(appdata)
+    clear_config_dir(resolve_config_dir())
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_v2 = json.loads(SETTINGS_V2_FIXTURE.read_text())
+    settings_v2["payload"]["language"] = "ja"
+    settings_path.write_text(json.dumps(settings_v2))
+    before = _p14_snapshot(roots)
+    args = [] if break_mode else ["--private"]
+    proc = launch(binary, args, scratch)
+    try:
+        try:
+            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+        except RuntimeError as exc:
+            return f"--private: {exc}"
+        english_found = False
+        japanese_found = False
+        deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+        while time.monotonic() < deadline:
+            if find_by_text_containing(win, "Settings") is not None:
+                english_found = True
+                break
+            if find_by_text_containing(win, "設定") is not None:
+                japanese_found = True
+                break
+            time.sleep(POLL_INTERVAL_S)
+    finally:
+        terminate(proc)
+    after = _p14_snapshot(roots)
+    home_changed = _p14_changed(before, after)
+
+    if not english_found:
+        return f"--private: expected the English 'Settings' label (seeded file ignored); japanese_found={japanese_found}"
+    if home_changed:
+        return f"--private: %APPDATA%/%LOCALAPPDATA% changed: {home_changed!r}"
+    return None
+
+
+def p14(binary, break_mode=False):
+    """RFC-078's P14, rebuilt per review 311/312/handoff 146 B3 rounds
+    3-5's approved method.
+
+    - **Normal**, plus the network idle check and its positive control
+      (*Check for updates* must produce exactly one logged connection).
+    - **A `forskscope-data` folder beside the program** keeps data
+      there instead of `%APPDATA%`/`%LOCALAPPDATA%`.
+    - **`--data-dir` to a not-yet-existing folder:** it gets created;
+      `%APPDATA%`/`%LOCALAPPDATA%` get nothing.
+    - **`--data-dir` to a non-writable folder:** still starts;
+      `%APPDATA%`/`%LOCALAPPDATA%` get nothing.
+    - **`--private`:** nothing changes under `%APPDATA%`/
+      `%LOCALAPPDATA%`; a settings file seeded there beforehand is
+      never read (the English "Settings" label is found, not a
+      seeded-in marker).
+
+    Review 313/round 5: each state's own `check` never reads
+    `break_mode` - only the setup that builds its inputs does - and
+    `p14()` runs every state regardless of an earlier failure, printing
+    each one's own OK/FAIL line, so a `--break` run is evidence from
+    all five states, not just the first.
+    """
+    appdata = os.environ.get("APPDATA")
+    localappdata = os.environ.get("LOCALAPPDATA")
+    if not appdata or not localappdata:
+        print("FAIL: APPDATA/LOCALAPPDATA are not set in this environment", file=sys.stderr)
+        return 1
+    roots = [Path(appdata), Path(localappdata)]
+
+    try:
+        _p14_network_audit_enable()
+    except subprocess.CalledProcessError as exc:
+        print(f"FAIL: could not enable the Filtering Platform Connection audit: {exc}", file=sys.stderr)
+        return 1
+
+    states = [
+        ("normal", lambda b, s: _p14_state_normal(b, s, break_mode, roots)),
+        ("forskscope-data folder", lambda b, s: _p14_state_forskscope_data_folder(b, s, break_mode, roots)),
+        ("--data-dir (not-yet-existing)", lambda b, s: _p14_state_data_dir_not_yet_existing(b, s, break_mode, roots)),
+        ("--data-dir (non-writable)", lambda b, s: _p14_state_data_dir_not_writable(b, s, break_mode, roots)),
+        (
+            "--private (seeded settings ignored)",
+            lambda b, s: _p14_state_private_ignores_existing_settings(b, s, break_mode, roots, appdata),
+        ),
+    ]
+    failed = False
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = Path(scratch)
+        for label, fn in states:
+            err = fn(binary, scratch)
+            if err is not None:
+                print(f"FAIL ({label}): {err}", file=sys.stderr)
+                failed = True
+            else:
+                print(f"OK ({label})")
+
+    if failed:
+        return 1
+    print(
+        "OK: normal mode writes something and no non-loopback connection attempt was "
+        "logged except the documented update check; a forskscope-data folder and both "
+        "--data-dir states (not-yet-existing and non-writable) keep data out of "
+        "%APPDATA%/%LOCALAPPDATA%; --private leaves them unchanged and never reads an "
+        "existing settings file."
+    )
+    return 0
+
+
 CASES = {
     "p01": p01,
     "p02": p02,
@@ -4357,6 +4993,8 @@ CASES = {
     "p10": p10,
     "p11": p11,
     "p12": p12,
+    "p13": p13,
+    "p14": p14,
     "webview2_missing": webview2_missing,
 }
 

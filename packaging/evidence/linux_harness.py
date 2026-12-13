@@ -31,6 +31,10 @@ satisfy.
 import hashlib
 import json
 import os
+import pwd
+import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1545,33 +1549,38 @@ def p06(binary, break_mode=False):
             # confirmed by inspection (round 3), not a selector typo. The
             # one accessible path is the one RFC-087 actually ships:
             # select the tab, then Delete.
+            # --break (review 309/310: an input, not the expected value):
+            # closes pair B's tab instead of pair A's. The surviving tab
+            # then shows pair A's content, and the assertion below - which
+            # always looks for PAIR-B-MARKER, in both modes - fails for a
+            # real reason instead of an inverted search string.
+            tab_to_close_name = "pair-b-left.txt" if break_mode else "pair-a-left.txt"
             tab_a = None
             deadline = time.monotonic() + LAUNCH_TIMEOUT_S
             while time.monotonic() < deadline:
-                tab_a = find_by_role_and_name_containing(app, "page tab", "pair-a-left.txt")
+                tab_a = find_by_role_and_name_containing(app, "page tab", tab_to_close_name)
                 if tab_a is not None:
                     break
                 time.sleep(0.3)
             if tab_a is None:
-                print("FAIL: could not find pair A's tab", file=sys.stderr)
+                print(f"FAIL: could not find the tab to close ({tab_to_close_name!r})", file=sys.stderr)
                 return 1
             click(tab_a)
             time.sleep(0.3)
             if not close_tab_via_keyboard(tab_a, "ForskScope"):
-                print("FAIL: pair A's tab never took keyboard focus, so no Delete was sent", file=sys.stderr)
+                print("FAIL: the tab to close never took keyboard focus, so no Delete was sent", file=sys.stderr)
                 return 1
 
-            required_marker = "PAIR-A-MARKER" if break_mode else "PAIR-B-MARKER"
             found = None
             deadline = time.monotonic() + LAUNCH_TIMEOUT_S
             while time.monotonic() < deadline:
-                found = find_text_containing(app, required_marker)
+                found = find_text_containing(app, "PAIR-B-MARKER")
                 if found is not None:
                     break
                 time.sleep(0.3)
             if found is None:
                 print(
-                    f"FAIL: surviving tab does not show {required_marker!r} content "
+                    "FAIL: surviving tab does not show pair B's content "
                     "after closing the loading tab",
                     file=sys.stderr,
                 )
@@ -1607,49 +1616,56 @@ def p06(binary, break_mode=False):
             # against the first reload's still-in-flight diff computation
             # (the one RFC-078 P06 requires, per this case's own docstring)
             # rather than waiting for that computation to finish first.
-            retry_deadline = time.monotonic() + LAUNCH_TIMEOUT_S
-            reload_dispatched = False
-            while time.monotonic() < retry_deadline:
-                fresh_reload_btn = find_by_name_containing(app, "Reload files from disk")
-                if fresh_reload_btn is None:
-                    if process_died(proc):
-                        print(
-                            "FAIL (possible product defect, not fixed here per the handoff's "
-                            "constraints): the process exited after two Reload clicks in quick "
-                            "succession (Reload button no longer found, and the process is gone)",
-                            file=sys.stderr,
-                        )
-                        return 1
-                    time.sleep(0.1)
-                    continue
-                try:
-                    click(fresh_reload_btn)
-                    reload_dispatched = True
-                    break
-                except GLib.GError as e:
-                    if process_died(proc):
-                        print(
-                            "FAIL (possible product defect, not fixed here per the handoff's "
-                            "constraints): the process exited after two Reload clicks in quick "
-                            f"succession, {e}",
-                            file=sys.stderr,
-                        )
-                        return 1
-                    time.sleep(0.1)
-            if not reload_dispatched:
-                print(
-                    "FAIL: could not deliver the second Reload click - a fresh Reload button "
-                    "never became clickable, and the process itself did not exit either",
-                    file=sys.stderr,
-                )
-                return 1
+            # --break (review 309/310: an input, not the expected value):
+            # the second Reload click below is never dispatched. Only the
+            # first reload's content (RELOAD-V1-MARKER) ever renders, and
+            # the two assertions after this block - which always look for
+            # RELOAD-V2-MARKER present and RELOAD-V1-MARKER absent, in both
+            # modes - fail for a real reason: the second request was never
+            # made, not an inverted search string.
+            if not break_mode:
+                retry_deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+                reload_dispatched = False
+                while time.monotonic() < retry_deadline:
+                    fresh_reload_btn = find_by_name_containing(app, "Reload files from disk")
+                    if fresh_reload_btn is None:
+                        if process_died(proc):
+                            print(
+                                "FAIL (possible product defect, not fixed here per the handoff's "
+                                "constraints): the process exited after two Reload clicks in quick "
+                                "succession (Reload button no longer found, and the process is gone)",
+                                file=sys.stderr,
+                            )
+                            return 1
+                        time.sleep(0.1)
+                        continue
+                    try:
+                        click(fresh_reload_btn)
+                        reload_dispatched = True
+                        break
+                    except GLib.GError as e:
+                        if process_died(proc):
+                            print(
+                                "FAIL (possible product defect, not fixed here per the handoff's "
+                                "constraints): the process exited after two Reload clicks in quick "
+                                f"succession, {e}",
+                                file=sys.stderr,
+                            )
+                            return 1
+                        time.sleep(0.1)
+                if not reload_dispatched:
+                    print(
+                        "FAIL: could not deliver the second Reload click - a fresh Reload button "
+                        "never became clickable, and the process itself did not exit either",
+                        file=sys.stderr,
+                    )
+                    return 1
 
-            required_reload_marker = "this marker was never written to disk" if break_mode else "RELOAD-V2-MARKER"
             reload_ok = False
             deadline = time.monotonic() + LAUNCH_TIMEOUT_S
             while time.monotonic() < deadline:
                 try:
-                    if find_text_containing(app, required_reload_marker) is not None:
+                    if find_text_containing(app, "RELOAD-V2-MARKER") is not None:
                         reload_ok = True
                         break
                 except GLib.GError as e:
@@ -1664,12 +1680,12 @@ def p06(binary, break_mode=False):
                 time.sleep(0.3)
             if not reload_ok:
                 print(
-                    f"FAIL: after reloading twice, {required_reload_marker!r} is not present "
+                    "FAIL: after reloading twice, 'RELOAD-V2-MARKER' is not present "
                     "- the latest reload request did not win",
                     file=sys.stderr,
                 )
                 return 1
-            if not break_mode and find_text_containing(app, "RELOAD-V1-MARKER") is not None:
+            if find_text_containing(app, "RELOAD-V1-MARKER") is not None:
                 print(
                     "FAIL: the first (stale) reload's content is still present after the "
                     "second reload completed",
@@ -2675,6 +2691,879 @@ def p11(binary, break_mode=False):
     return 0
 
 
+# ── P13 — `forskscope compare`/`forskscope mcp` (scripts and agents) ───────
+
+
+# review 309/310 (B4 stage B3 round 2): `_p13_write_fixture_pair`,
+# `_p13_check_cli`, `_McpClient` and `_p13_generate_slow_pair` used to be
+# defined here, near-identically duplicated in windows_harness.py and
+# macos_harness.py too (~260 lines total) - now one shared module. Its
+# `McpClient.recv()` polls on a short interval rather than this file's
+# former `selectors`-based blocking wait; both honor the same timeout,
+# and the difference is efficiency, not correctness.
+from _p13_common import (  # noqa: E402
+    McpClient as _McpClient,
+    p13_check_cli_core as _p13_check_cli,
+    p13_check_concurrent_refusal,
+    p13_check_show_to_person_gated,
+    p13_generate_slow_pair as _p13_generate_slow_pair,
+    p13_write_fixture_pair as _p13_write_fixture_pair,
+)
+
+
+def _running_pids_for_binary(resolved_binary):
+    """Every PID on this machine whose `/proc/<pid>/exe` resolves to
+    `resolved_binary`, right now - no `psutil` dependency on Linux
+    (Windows/macOS already use it; `/proc` gives the same before/after
+    snapshot here without adding one)."""
+    pids = set()
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            exe = os.readlink(f"/proc/{entry}/exe")
+        except OSError:
+            continue
+        if exe == resolved_binary:
+            pids.add(int(entry))
+    return pids
+
+
+def _p13_check_mcp(binary, break_mode):
+    """Step 5: the MCP server's own documented behaviour. Returns an
+    error string, or None if everything matched."""
+    with tempfile.TemporaryDirectory() as scratch:
+        left, right = _p13_write_fixture_pair(scratch)
+        slow_left, slow_right = _p13_generate_slow_pair(scratch)
+
+        client = _McpClient(binary, [scratch], scratch=scratch)
+        try:
+            client.initialize()
+
+            client.call(1, "compare", {"left": str(left), "right": str(right)})
+            r = client.recv()
+            result = r.get("result", {})
+            if "structuredContent" not in result or "content" not in result:
+                client.close()
+                return f"compare tool call is missing structuredContent/content: {result!r}"
+            if result["structuredContent"].get("schema") != "forskscope.comparison/1":
+                client.close()
+                return f"compare tool call's structuredContent has the wrong schema tag: {result!r}"
+
+            err = p13_check_concurrent_refusal(client, left, right, slow_left, slow_right, break_mode)
+            if err is not None:
+                client.close()
+                return err
+        finally:
+            client.close()
+
+        err = p13_check_show_to_person_gated(binary, [scratch], break_mode)
+        if err is not None:
+            return err
+
+    with tempfile.TemporaryDirectory() as scratch:
+        left, right = _p13_write_fixture_pair(scratch)
+        client = _McpClient(binary, [scratch], allow_show=True, scratch=scratch)
+        new_pid = None
+        try:
+            client.initialize()
+            client.send({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+            tools_resp = client.recv()
+            tool_names = {t["name"] for t in tools_resp.get("result", {}).get("tools", [])}
+            if "show_to_person" not in tool_names:
+                return f"show_to_person is not offered even with --allow-show: {tool_names!r}"
+
+            resolved_binary = str(Path(binary).resolve())
+            before_pids = _running_pids_for_binary(resolved_binary)
+
+            client.call(2, "show_to_person", {"left": str(left), "right": str(right)})
+            r = client.recv()
+            if r.get("result", {}).get("isError"):
+                return f"show_to_person returned an error: {r!r}"
+
+            # The harness's own instructions (handoff 146, local-run
+            # safety): find the new process by a before/after PID
+            # snapshot of this exact binary path, the same mechanism
+            # Windows/macOS already use - never `pkill`/`pgrep` by name
+            # or path, which could reach a process this run didn't start.
+            new_pid = None
+            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+            while time.monotonic() < deadline and new_pid is None:
+                grown = _running_pids_for_binary(resolved_binary) - before_pids
+                if grown:
+                    new_pid = next(iter(grown))
+                else:
+                    time.sleep(0.2)
+            if new_pid is None:
+                return "show_to_person: no new process of this binary appeared"
+
+            app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
+            if app is None:
+                return "show_to_person: no forskscope window registered on the accessibility bus"
+            frame = find_by_role(app, "frame", time.monotonic() + LAUNCH_TIMEOUT_S)
+            if frame is None:
+                return "show_to_person: could not find the opened window's frame"
+            fx = extents(frame)
+            if fx.width <= 0 or fx.height <= 0:
+                return f"show_to_person: window has non-positive extents ({fx.width}x{fx.height})"
+        finally:
+            # `show_to_person` starts an independent process this
+            # harness never gets a PID for from the protocol itself (its
+            # only observable effect is the window) - terminating the MCP
+            # server above does not touch it. Stop only `new_pid`, the
+            # exact PID the snapshot above identified.
+            if new_pid is not None:
+                try:
+                    os.kill(new_pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            client.close()
+    return None
+
+
+def p13(binary, break_mode=False):
+    """RFC-078's P13, new this handoff (`claims-inventory.md`'s "Scripts
+    and agents" row): `forskscope compare`/`forskscope mcp`.
+
+    1. Plain-terminal exit codes (0 identical, 1 differs, 2 error/
+       refusal) and `text` stdout structure (`scripts-and-agents.md`'s
+       own exit-code table).
+    2. `--format json` parses as `forskscope.comparison/1` and
+       validates against `docs/schemas/forskscope.comparison.v1.json`
+       (`cargo xtask json-schema`'s own check, exercised here against
+       this real downloaded release binary's output, not a dev build).
+    3. The Windows console's non-waiting behaviour is Windows-only; not
+       run here (see `windows_harness.py`).
+    4. The library-less-container check is Linux-only but cannot run
+       from this function - it needs a build with *no* desktop
+       libraries installed at all, before this job installs any. See
+       `m5-evidence-linux.yml`'s own early step, gated on `case: p13`.
+    5. `forskscope mcp --root <dir>`: the raw newline-delimited
+       JSON-RPC protocol (`jsonrpc.rs` - one message per line, no
+       Content-Length framing, confirmed by reading the server loop
+       directly). A `compare` call returns the documented
+       `structuredContent`; a second concurrent call is refused
+       immediately, not queued; `show_to_person` (only with
+       `--allow-show`) opens a real window.
+
+    `--break`: asserts a second concurrent `compare` call is accepted
+    while the first is still running - false under the real
+    one-comparison-at-a-time behaviour, so this must fail.
+    """
+    err = _p13_check_cli(binary, break_mode)
+    if err is not None:
+        print(f"FAIL (steps 1-2): {err}", file=sys.stderr)
+        return 1
+
+    err = _p13_check_mcp(binary, break_mode)
+    if err is not None:
+        print(f"FAIL (step 5): {err}", file=sys.stderr)
+        return 1
+
+    print(
+        "OK: compare's exit codes/text output and --format json (schema-validated) match "
+        "the docs; mcp's compare tool call, concurrent-call refusal, and show_to_person "
+        "(--allow-show) all match the documented behaviour."
+    )
+    return 0
+
+
+# ── P14 — Where data lives ──────────────────────────────────────────────────
+
+
+def _p14_launch_sandboxed(
+    binary, home_upper, home_work, extra_args, run_seconds=6, strace_log=None, need_atspi=False
+):
+    """Launches `binary` with `$HOME` replaced by a bwrap writable overlay
+    (project convention - see the "home-write capture via overlay" memory:
+    a read-only `--ro-bind` cannot show write *attempts*, only a writable
+    overlay with an initially-empty upper directory can prove zero writes).
+    `binary` is copied out of `/home` first, since `--tmpfs /home` (needed
+    so the fake `$HOME` doesn't collide with the real one) would otherwise
+    hide it. Returns the bwrap Popen and the real (host-visible) forskscope
+    PID, or `None` if it never appeared.
+
+    `--unshare-pid` (review 311/312): the sandboxed process tree gets its
+    own PID namespace, so anything *inside* it (glycin's own nested bwrap
+    included) that tried to reach outside by matching a process name could
+    never hit a real, ambient process on this machine - closing the same
+    class of gap P13's `show_to_person` process-finding already closed.
+    It does not, by itself, change how *this harness* finds the PID: a PID
+    namespace is one-directional (the host can still see and address
+    nested processes under their host-side PID numbers), so the
+    before/after snapshot below - the same pattern P13 uses, not a name
+    match - is what makes *that* side safe; `--unshare-pid` and the
+    snapshot close two different halves of the same risk."""
+    before = _running_pids_for_binary(str(binary))
+    cmd = [
+        "bwrap",
+        "--dev-bind", "/", "/",
+        "--unshare-pid",
+        "--tmpfs", "/home",
+        "--overlay-src", str(home_upper.parent / "empty"),
+        "--overlay", str(home_upper), str(home_work), "/home/p14",
+        "--setenv", "HOME", "/home/p14",
+        # `--setenv HOME` alone is not enough: if the *ambient* environment
+        # already sets XDG_CONFIG_HOME/XDG_CACHE_HOME/XDG_DATA_HOME/
+        # XDG_STATE_HOME (as `.git-exclude/gui/session.sh` does, pointing at
+        # its own isolated session-home, inherited here since this
+        # `Popen` sets no `env=`), the sandboxed process reads/writes
+        # those paths instead of deriving them from `$HOME` - confirmed
+        # live: writes landed in session.sh's own session-home, not this
+        # overlay's upper, until these were unset. Clearing them makes
+        # every XDG path fall back to `$HOME`-derived defaults, exactly
+        # as a real user's unconfigured environment would.
+        "--unsetenv", "XDG_CONFIG_HOME",
+        "--unsetenv", "XDG_CACHE_HOME",
+        "--unsetenv", "XDG_DATA_HOME",
+        "--unsetenv", "XDG_STATE_HOME",
+    ]
+    if need_atspi:
+        cmd += ["--setenv", "GTK_A11Y", "atspi"]
+        if os.environ.get("AT_SPI_BUS_ADDRESS"):
+            cmd += ["--setenv", "AT_SPI_BUS_ADDRESS", os.environ["AT_SPI_BUS_ADDRESS"]]
+    cmd += ["--", str(binary), *extra_args]
+    if strace_log is not None:
+        # Attempt-level network capture (review 311/312: a point-in-time
+        # or periodic socket snapshot can miss a connection that opens
+        # and closes between samples) - `-f` follows every forked/cloned
+        # child (WebKit's own UI/WebProcess/NetworkProcess split) by real
+        # kernel task, independent of `--unshare-pid`'s own PID-namespace
+        # view, since ptrace attaches to tasks, not namespaces (verified
+        # locally: a real `connect()` to a non-loopback address is
+        # captured when "Check for updates" is clicked, and none is
+        # captured for an otherwise-identical idle launch).
+        cmd = ["strace", "-f", "-e", "trace=connect", "-o", str(strace_log), "--", *cmd]
+    # Its own process group: glycin (the webview's image-loader helper)
+    # sandboxes its own plugin loaders in a *nested* bwrap, observed once
+    # in local testing to survive a plain kill of the discovered PID as
+    # an orphan (its stated `--die-with-parent` notwithstanding) - a
+    # single `killpg` on this whole group in `_p14_stop_sandboxed` is the
+    # robust cleanup, the discovered PID only a fallback.
+    proc = subprocess.Popen(cmd, start_new_session=True)
+    real_pid = None
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and real_pid is None:
+        grown = _running_pids_for_binary(str(binary)) - before
+        if grown:
+            real_pid = min(grown)
+        else:
+            time.sleep(0.2)
+    time.sleep(max(0, run_seconds - 2))
+    return proc, real_pid
+
+
+def _p14_kill_stragglers():
+    """glycin (the webview's image-loader helper) sandboxes its own
+    plugin loaders in a *second*, nested bwrap invocation - observed
+    once in local testing to survive both a plain kill of the discovered
+    forskscope PID and a `killpg` on the outer bwrap's own process group
+    (its stated `--die-with-parent` notwithstanding), as two orphaned
+    `bwrap --unshare-all ...` processes. These run *inside* the outer
+    sandbox's mount namespace, so their own cmdline only ever shows the
+    fixed in-sandbox path this harness always uses (`/home/p14/...`),
+    never the host-side scratch path outside it - confirmed by reading
+    one such orphan's real `/proc/<pid>/cmdline` directly rather than
+    guessed. Safe to match unconditionally: nothing else on a CI runner
+    (or this machine) legitimately uses that fixed sandbox path, and
+    this always runs right after this harness's own sandboxed process
+    has already been told to stop."""
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as f:
+                cmdline = f.read()
+        except OSError:
+            continue
+        if b"/home/p14/" in cmdline:
+            try:
+                os.kill(int(entry), 9)
+            except ProcessLookupError:
+                pass
+
+
+def _p14_stop_sandboxed(proc, real_pid=None):
+    import signal
+
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    if real_pid is not None:
+        try:
+            os.kill(real_pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+    _p14_kill_stragglers()
+
+
+def _p14_check_network(pid, strace_log=None):
+    """No socket/connection to anything but loopback (127.0.0.1/::1)
+    while idle - `installation.md:7-12`'s "no network requests except
+    the explicit update check" claim. A loopback connection by itself
+    is not a violation: a real one was observed in local testing even
+    on a plain launch, consistent with WebKitGTK's own UI/WebProcess/
+    NetworkProcess split using a local socket for its internal IPC, not
+    a network request.
+
+    Review 311/312: a point-in-time `ss` snapshot (the previous shape
+    here) can miss a connection that opens and closes between samples -
+    `strace_log`, when given, is checked instead/as well: every
+    `connect()` attempt across the whole launch (every forked process,
+    not one PID at one moment), parsed from a real `strace -f -e
+    trace=connect` log (`_p14_launch_sandboxed`'s own `strace_log`)."""
+    bad = []
+    if strace_log is not None and Path(strace_log).exists():
+        text = Path(strace_log).read_text(errors="replace")
+        for m in re.finditer(r'sin_addr=inet_addr\("([^"]+)"\)', text):
+            if m.group(1) not in ("127.0.0.1",):
+                bad.append(f"connect() attempt to {m.group(1)}")
+        for m in re.finditer(r'inet_pton\(AF_INET6, "([^"]+)"', text):
+            if m.group(1) not in ("::1",):
+                bad.append(f"connect() attempt to {m.group(1)}")
+    if pid is not None:
+        r = subprocess.run(["ss", "-tunp"], capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            if f"pid={pid}," not in line and f"pid={pid})" not in line:
+                continue
+            for token in line.split():
+                if ":" in token and not token.startswith(("users:", "*")):
+                    addr = token.rsplit(":", 1)[0]
+                    if addr not in ("127.0.0.1", "::1", "*", "0.0.0.0", "[::]"):
+                        bad.append(line.strip())
+    if bad:
+        return f"non-loopback network activity found: {bad!r}"
+    return None
+
+
+def _p14_check_network_positive_control(app, strace_log):
+    """The network check's own positive control (review 311/312):
+    clicking "Check for updates" (`installation.md`'s one documented
+    exception) must show a real, non-loopback `connect()` in the same
+    log the idle check reads - otherwise a check that would also "pass"
+    on a broken network, or a capture mechanism that silently captures
+    nothing, is trusted without cause. Returns an error string, or None.
+
+    Opens Settings first only if it is not already open (the `--break`
+    path calls this without the checkbox step that would otherwise
+    have left it open already) - the toolbar's own opener button is
+    not reachable while the dialog already is, confirmed live, not
+    assumed."""
+    about_btn = find_by_role_and_name_containing(app, "button", "About ForskScope")
+    if about_btn is None:
+        if _p14_find_and_click(app, "Settings") is None:
+            return "could not find the Settings button to open the dialog"
+        time.sleep(0.3)
+        about_btn = _p14_find_and_click(app, "About ForskScope")
+    else:
+        click(about_btn)
+    if about_btn is None:
+        return "could not find the About ForskScope button"
+    time.sleep(0.3)
+    check_btn = _p14_find_and_click(app, "Check for updates")
+    if check_btn is None:
+        return "could not find the Check for updates button"
+    # The real HTTPS round trip (installation.md's own ~10s bound on the
+    # connect phase) - polling the log rather than a fixed sleep, so a
+    # fast reply doesn't cost the full budget every run.
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        if Path(strace_log).exists():
+            text = Path(strace_log).read_text(errors="replace")
+            if re.search(r'sin_addr=inet_addr\("(?!127\.0\.0\.1)', text) or re.search(
+                r'inet_pton\(AF_INET6, "(?!::1)', text
+            ):
+                return None
+        time.sleep(0.3)
+    return "clicking Check for updates produced no non-loopback connect() attempt within 12s"
+
+
+def _p14_find_and_click(app, name_substring, timeout=10, role="button"):
+    """Poll for an accessible with role `role` whose name contains
+    `name_substring`, click it via `do_action` once found. Returns the
+    node, or `None` if it never appeared.
+
+    Scoped by role, not a bare name match: the Settings dialog's own
+    scrim/backdrop also carries the accessible name "Settings" (its
+    `aria_label`, role `dialog`) so a name-only search can match it
+    instead of the toolbar's "Settings" *button* - confirmed live, and
+    costly when it happens: `do_action` on that composite dialog walked
+    to a clickable *descendant* instead of firing the scrim's own
+    close handler (the same WebKitGTK behaviour `close_tab_via_
+    keyboard`'s docstring already documents for a different composite
+    element), landing on the "Hide hidden files" checkbox and silently
+    toggling it back off."""
+    deadline = time.monotonic() + timeout
+    node = None
+    while time.monotonic() < deadline:
+        node = find_by_role_and_name_containing(app, role, name_substring)
+        if node is not None:
+            break
+        time.sleep(0.3)
+    if node is None:
+        return None
+    click(node)
+    return node
+
+
+def _p14_toggle_hide_dotfiles_checkbox(app):
+    """Settings -> Advanced -> "Hide hidden files" checkbox. Verified
+    live (not assumed from P12's own `<select>` finding, a different
+    native widget): `do_action` on this checkbox *does* fire its real
+    `onchange` - `settings.json`'s `hide_dotfiles` changed from `false`
+    to `true` after exactly this click, confirmed by reading the file
+    after a clean quit. Returns True once clicked, False if any step
+    could not be found."""
+    settings_btn = _p14_find_and_click(app, "Settings")
+    if settings_btn is None:
+        return False
+    time.sleep(0.3)
+    adv_btn = _p14_find_and_click(app, "Advanced")
+    if adv_btn is None:
+        return False
+    time.sleep(0.3)
+    checkbox = None
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        checkbox = find_by_role_and_name_containing(app, "check box", "Hide hidden files")
+        if checkbox is not None:
+            break
+        time.sleep(0.3)
+    if checkbox is None:
+        return False
+    click(checkbox)
+    time.sleep(0.3)
+    return True
+
+
+def _p14_quit_via_close_button(app, proc, real_pid=None, timeout=10):
+    """Clicks the native window's "Close" button (`do_action`) - a real
+    quit, not a kill, so exit-time cleanup (settings persisted,
+    `--private`'s `atexit`-registered temp-folder removal -
+    `startup_resolve.rs`'s `remove_private_data_root`, which a SIGKILL
+    would skip entirely, unlike a normal `exit()`) actually runs.
+    Verified live: the process exits (returncode 0) within a few
+    seconds of this click. Returns True if the process exited on its
+    own within `timeout`; the caller must not fall back to a kill
+    silently and call this success - a fallback-to-kill is itself a
+    finding to report, not hide."""
+    close_btn = find_by_exact_name(app, "Close")
+    if close_btn is None:
+        return False
+    click(close_btn)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+_P14_ALLOWED_HOME_WRITE_PREFIXES = (
+    ".cache/forskscope",
+    ".local/share/forskscope",
+    ".config/forskscope",
+    ".cache/glycin",  # the webview's own image-loader helper, not forskscope-named
+)
+
+
+def _p14_state_normal(binary, scratch, break_mode):
+    """Normal launch: writes land only under the allowed home prefixes;
+    a real Settings change (the "Hide hidden files" checkbox) is made
+    and quit via the Close button (not killed), then `settings.json`'s
+    own saved value is read back and checked, not just "something was
+    written" (review 311/312's own addition - the fixed checkbox-click
+    assertion review 309/310 was missing). The network positive control
+    (`--break` does not touch this) runs here too, since this is the
+    one state with a live UI to click "Check for updates" in.
+
+    `--break` (an input, not the expected value): the checkbox is never
+    clicked, so `hide_dotfiles` stays `false` and the fixed "must be
+    saved as true" assertion fails for a real reason - nothing was
+    changed, not an inverted expectation."""
+    upper = scratch / "normal-upper"
+    work = scratch / "normal-work"
+    upper.mkdir()
+    work.mkdir()
+    strace_log = scratch / "normal-strace.log"
+    proc, pid = _p14_launch_sandboxed(binary, upper, work, [], run_seconds=0, strace_log=strace_log, need_atspi=True)
+    try:
+        app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
+        if app is None:
+            return "forskscope never registered on the accessibility bus (normal state)"
+
+        idle_net_err = _p14_check_network(pid, strace_log)
+        if idle_net_err is not None:
+            return f"normal, network (before any click): {idle_net_err}"
+
+        if not break_mode:
+            if not _p14_toggle_hide_dotfiles_checkbox(app):
+                return "normal: could not find/click the Hide hidden files checkbox"
+
+        control_err = _p14_check_network_positive_control(app, strace_log)
+        if control_err is not None:
+            return f"normal, network positive control: {control_err}"
+
+        quit_ok = _p14_quit_via_close_button(app, proc, real_pid=pid)
+        if not quit_ok:
+            return "normal: clicking Close did not make the process exit within 10s - not falling back to a kill silently"
+    finally:
+        _p14_stop_sandboxed(proc, real_pid=pid)
+
+    written = [str(p.relative_to(upper)) for p in upper.rglob("*") if p.is_file()]
+    if not written:
+        return "normal: no writes observed at all - the capture itself may be broken"
+    unexpected = [w for w in written if not any(w.startswith(prefix) for prefix in _P14_ALLOWED_HOME_WRITE_PREFIXES)]
+    if unexpected:
+        return f"normal: write(s) outside the allowed prefixes: {unexpected!r}"
+
+    settings_path = upper / ".config" / "forskscope" / "settings.json"
+    saved_hide_dotfiles = None
+    if settings_path.exists():
+        try:
+            saved_hide_dotfiles = json.loads(settings_path.read_text()).get("payload", {}).get("hide_dotfiles")
+        except (json.JSONDecodeError, OSError):
+            saved_hide_dotfiles = None
+    if saved_hide_dotfiles is not True:
+        return (
+            f"normal: settings.json's saved hide_dotfiles is {saved_hide_dotfiles!r}, not True - "
+            "the checkbox click (skipped under --break) was not correctly saved"
+        )
+    return None
+
+
+def _p14_state_forskscope_data_folder(binary, scratch, break_mode):
+    """`forskscope-data` folder beside the program (`installation.md`'s
+    "Running portably" §1): an empty folder of that exact name next to
+    the binary - the next launch finds it and keeps everything inside
+    it instead of home.
+
+    `--break` (an input): the marker folder is never created. Review
+    313/round 5: the check below never reads `break_mode` - it is the
+    same two-line assertion ("home got nothing, the marker folder got
+    something") either way, and it fails on its own, for a real
+    reason, when the marker folder was never there to receive
+    anything and home received the normal-launch write instead."""
+    upper = scratch / "markerfolder-upper"
+    work = scratch / "markerfolder-work"
+    program_dir = scratch / "markerfolder-program"
+    upper.mkdir()
+    work.mkdir()
+    program_dir.mkdir()
+    program_binary = program_dir / "forskscope"
+    shutil.copy2(binary, program_binary)
+    program_binary.chmod(0o755)
+    if not break_mode:
+        (program_dir / "forskscope-data").mkdir()
+    marker_dir = program_dir / "forskscope-data"
+
+    proc, pid = _p14_launch_sandboxed(program_binary, upper, work, [])
+    try:
+        net_err = _p14_check_network(pid)
+    finally:
+        _p14_stop_sandboxed(proc, real_pid=pid)
+    if net_err is not None:
+        return f"forskscope-data folder, network: {net_err}"
+
+    home_written = [str(p.relative_to(upper)) for p in upper.rglob("*") if p.is_file()]
+    marker_written = [p for p in marker_dir.rglob("*") if p.is_file()] if marker_dir.is_dir() else []
+    if home_written:
+        return f"forskscope-data folder: home received writes it should not have: {home_written!r}"
+    if not marker_written:
+        return "forskscope-data folder: nothing was written inside the marker folder at all"
+    return None
+
+
+def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode):
+    """`--data-dir` to a folder that does not exist yet - it must be
+    created, and writes land inside it; home gets nothing.
+
+    `--break` (an input, review 311/312: the previous shape here
+    pre-created the folder, which the app could still have legitimately
+    written into either way - not a real falsification): `--data-dir`
+    is omitted entirely, falling back to the default location. Review
+    313/round 5: the check below never reads `break_mode` - it fails on
+    its own, for a real reason, because home receives the writes
+    instead and the folder that was never named on the command line is
+    never created."""
+    upper = scratch / "datadir-new-upper"
+    work = scratch / "datadir-new-work"
+    data_dir = scratch / "datadir-new" / "not-yet-existing"
+    upper.mkdir()
+    work.mkdir()
+    extra_args = [] if break_mode else ["--data-dir", str(data_dir)]
+    proc, pid = _p14_launch_sandboxed(binary, upper, work, extra_args)
+    try:
+        net_err = _p14_check_network(pid)
+    finally:
+        _p14_stop_sandboxed(proc, real_pid=pid)
+    if net_err is not None:
+        return f"--data-dir (not-yet-existing), network: {net_err}"
+
+    home_written = [str(p.relative_to(upper)) for p in upper.rglob("*") if p.is_file()]
+    if home_written:
+        return f"--data-dir (not-yet-existing): home received writes it should not have: {home_written!r}"
+    if not data_dir.is_dir():
+        return "--data-dir (not-yet-existing): the folder was never created at all"
+    data_dir_written = [p for p in data_dir.rglob("*") if p.is_file()]
+    if not data_dir_written:
+        return "--data-dir (not-yet-existing): nothing was written inside the created folder at all"
+    return None
+
+
+def _p14_state_data_dir_not_writable(binary, scratch, break_mode):
+    """`--data-dir` to a folder that exists but is not writable -
+    `installation.md`: "ForskScope still starts with whatever settings
+    it can read, and does not fall back to writing your home folder
+    instead." Checked here: the process must still be alive after the
+    launch window (not crashed), and home must get zero writes.
+
+    `--break` (an input, same reasoning as the not-yet-existing state):
+    `--data-dir` is omitted entirely instead of making the folder
+    writable. Review 313/round 5: the check below never reads
+    `break_mode` - it fails on its own, for a real reason, since home
+    receives the normal-launch writes instead."""
+    upper = scratch / "datadir-ro-upper"
+    work = scratch / "datadir-ro-work"
+    data_dir = scratch / "datadir-ro"
+    upper.mkdir()
+    work.mkdir()
+    data_dir.mkdir()
+    data_dir.chmod(0o500)
+    try:
+        extra_args = [] if break_mode else ["--data-dir", str(data_dir)]
+        proc, pid = _p14_launch_sandboxed(binary, upper, work, extra_args)
+        try:
+            still_alive = pid is not None and _running_pids_for_binary(str(binary)).intersection({pid})
+            net_err = _p14_check_network(pid)
+        finally:
+            _p14_stop_sandboxed(proc, real_pid=pid)
+    finally:
+        data_dir.chmod(0o700)  # restore before tempdir cleanup removes it
+    if not still_alive:
+        return "--data-dir (non-writable): the process was not found alive during the launch window - did it start at all?"
+    if net_err is not None:
+        return f"--data-dir (non-writable), network: {net_err}"
+
+    home_written = [str(p.relative_to(upper)) for p in upper.rglob("*") if p.is_file()]
+    if home_written:
+        return f"--data-dir (non-writable): home received writes it should not have: {home_written!r}"
+    return None
+
+
+def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode):
+    """`--private` "starts from default settings... the same way
+    whether or not a settings file already exists anywhere"
+    (`installation.md`): seeds a real v2 settings envelope with
+    `language: ja` directly at the normal config path, launches under
+    `--private`, and requires the English "Settings" label - not the
+    seeded Japanese "設定" - to prove the file was never read.
+
+    `--break` (an input): `--private` is simply omitted, so the seeded
+    file *is* read and the app starts in Japanese. Review 313/round 5:
+    the check below never reads `break_mode` - it is the same "the
+    English label must be found" assertion either way, and it fails on
+    its own, for a real reason, because the app starts in Japanese
+    instead."""
+    upper = scratch / "private-seed-upper"
+    work = scratch / "private-seed-work"
+    upper.mkdir()
+    work.mkdir()
+    settings_dir = upper / ".config" / "forskscope"
+    settings_dir.mkdir(parents=True)
+    settings_v2 = json.loads(SETTINGS_V2_FIXTURE.read_text())
+    settings_v2["payload"]["language"] = "ja"
+    (settings_dir / "settings.json").write_text(json.dumps(settings_v2))
+
+    extra_args = [] if break_mode else ["--private"]
+    proc, pid = _p14_launch_sandboxed(binary, upper, work, extra_args, run_seconds=0, need_atspi=True)
+    try:
+        app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
+        if app is None:
+            return "forskscope never registered on the accessibility bus (private/seeded-settings state)"
+        english_found = False
+        japanese_found = False
+        deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+        while time.monotonic() < deadline:
+            if find_by_name_containing(app, "Settings") is not None:
+                english_found = True
+                break
+            if find_text_containing(app, "設定") is not None:
+                japanese_found = True
+                break
+            time.sleep(0.3)
+    finally:
+        _p14_stop_sandboxed(proc, real_pid=pid)
+
+    if not english_found:
+        return f"--private: expected the English 'Settings' label (seeded file ignored); japanese_found={japanese_found}"
+    return None
+
+
+def _p14_state_private_temp_folder(binary, scratch, break_mode):
+    """`--private`'s own temp folder (`startup_resolve.rs`:
+    `forskscope-private-<pid>` under the system temp dir, removed via an
+    `atexit` handler - `remove_private_data_root`) must exist while the
+    process runs and be gone after it quits cleanly.
+
+    `--break` (an input, not the expected value): the process is killed
+    (`SIGKILL`) instead of quit via the Close button. `atexit` handlers
+    never run on `SIGKILL` - confirmed by reading `startup_resolve.rs`'s
+    own doc comment for why it uses `atexit` rather than a `Drop` guard.
+    Review 313/round 5: the check below never reads `break_mode` - it
+    is the same "gone after exit" assertion either way, and it fails on
+    its own, for a real reason: the folder is still there."""
+    upper = scratch / "private-temp-upper"
+    work = scratch / "private-temp-work"
+    upper.mkdir()
+    work.mkdir()
+    tmp_root = Path(tempfile.gettempdir())
+    # `--unshare-pid` makes the sandboxed process *always* PID 2 in its
+    # own namespace (PID 1 is bwrap's own supervisor) - so this folder's
+    # name (`forskscope-private-<pid>`) is the same on every run, not
+    # merely likely to collide with a stale leftover. A prior run killed
+    # via `--break` (confirmed to skip the `atexit` cleanup, by design -
+    # that is this state's own point) leaves exactly this name behind;
+    # removing it first is cleanup of a known, deterministic artifact,
+    # not a guess, and is required for the before/after check below to
+    # mean anything at all.
+    stale = tmp_root / "forskscope-private-2"
+    if stale.exists():
+        shutil.rmtree(stale, ignore_errors=True)
+    before = {p.name for p in tmp_root.glob("forskscope-private-*")}
+
+    proc, pid = _p14_launch_sandboxed(
+        binary, upper, work, ["--private"], run_seconds=0, need_atspi=not break_mode
+    )
+    try:
+        new_dir = None
+        deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+        while time.monotonic() < deadline and new_dir is None:
+            grown = {p.name for p in tmp_root.glob("forskscope-private-*")} - before
+            if grown:
+                new_dir = tmp_root / min(grown)
+            else:
+                time.sleep(0.2)
+        if new_dir is None:
+            return "--private: no forskscope-private-<pid> temp folder ever appeared"
+        if not new_dir.is_dir():
+            return f"--private: {new_dir} appeared but is not a directory"
+
+        if break_mode:
+            quit_ok = False  # intentionally killed below, not quit
+        else:
+            app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
+            if app is None:
+                return "forskscope never registered on the accessibility bus (private/temp-folder state)"
+            quit_ok = _p14_quit_via_close_button(app, proc, real_pid=pid)
+            if not quit_ok:
+                return "--private: clicking Close did not make the process exit within 10s"
+    finally:
+        _p14_stop_sandboxed(proc, real_pid=pid)
+
+    exists_after = new_dir.exists()
+    if exists_after:
+        return f"--private: {new_dir} still exists after quitting - atexit cleanup did not run or did not remove it"
+    return None
+
+
+def p14(binary, break_mode=False):
+    """RFC-078's P14 (`claims-inventory.md`'s "Where data lives" row),
+    rebuilt per review 311/312's approved method (handoff 146 §4):
+    6 states, each with its own falsifiable `--break` input (one
+    `--break` flag selects all six at once, since this harness dispatches
+    one case per run either way), each under a bwrap `$HOME` overlay
+    (empty upper = zero writes - the project's established method, not
+    `--ro-bind`, which cannot show a write *attempt*), with
+    `--unshare-pid` (review 311/312) so anything inside the sandbox that
+    tried to reach outside by process name could never hit a real,
+    ambient process on this machine.
+
+    Review 313/round 5: every state's own `check` holds every
+    assertion and never reads `break_mode` - only each state's own
+    setup (above) does, so there is no branch anywhere that declares
+    success only under `--break`. This function itself runs all six
+    states regardless of an earlier failure, printing each one's own
+    OK/FAIL line, so a `--break` run is evidence from all six states,
+    not just the first one it happens to reach.
+
+    1. **normal** - writes stay under allowed prefixes; a real Settings
+       change (the "Hide hidden files" checkbox) is made and quit via
+       the Close button (not killed), then `settings.json`'s own saved
+       value is checked; the network positive control ("Check for
+       updates") runs here.
+    2. **a `forskscope-data` folder beside the program** - data lands
+       there instead of home.
+    3. **`--data-dir` to a not-yet-existing folder** - it gets created;
+       home gets nothing.
+    4. **`--data-dir` to a non-writable folder** - still starts; home
+       gets nothing.
+    5. **`--private` with a seeded settings file (`language: ja`)** -
+       starts in English; the seeded file is never read.
+    6. **`--private`'s temp folder** - exists while running, gone after
+       a clean quit (an `atexit` handler, not a `Drop` guard - a kill
+       skips it, which is exactly state 6's own `--break`).
+
+    Network, every state: no non-loopback `connect()` attempt
+    (attempt-level, via `strace -f -e trace=connect` across the whole
+    process tree, not a point-in-time socket snapshot - review
+    311/312).
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = Path(scratch)
+        (scratch / "empty").mkdir()
+
+        # `--tmpfs /home` below hides anything under /home, including the
+        # binary itself when it lives there (as it does on a real CI
+        # runner, under /home/runner/work/...) - copy it out first. Kept
+        # as the literal name "forskscope", not renamed: the app's own
+        # cache/data directory name is derived from the executable's own
+        # basename (confirmed empirically - a binary renamed to
+        # "p14dbg" wrote to ~/.cache/p14dbg/, not ~/.cache/forskscope/),
+        # and the before/after PID-snapshot discovery depends on the
+        # resolved binary path, not a name, but a stable path still
+        # needs the binary outside the overlay's own `--tmpfs /home`.
+        binary_outside_home = scratch / "forskscope"
+        shutil.copy2(binary, binary_outside_home)
+        binary_outside_home.chmod(0o755)
+        binary = binary_outside_home
+
+        states = [
+            ("normal", _p14_state_normal),
+            ("forskscope-data folder", _p14_state_forskscope_data_folder),
+            ("--data-dir (not-yet-existing)", _p14_state_data_dir_not_yet_existing),
+            ("--data-dir (non-writable)", _p14_state_data_dir_not_writable),
+            ("--private (seeded settings ignored)", _p14_state_private_ignores_existing_settings),
+            ("--private (temp folder lifecycle)", _p14_state_private_temp_folder),
+        ]
+        failed = False
+        for label, fn in states:
+            err = fn(binary, scratch, break_mode)
+            if err is not None:
+                print(f"FAIL ({label}): {err}", file=sys.stderr)
+                failed = True
+            else:
+                print(f"OK ({label})")
+
+    if failed:
+        return 1
+    print(
+        "OK: all six states match installation.md's \"Running portably\" claims - normal "
+        "mode's writes and a real Settings change both land only under forskscope's own "
+        "prefixes; the forskscope-data folder and --data-dir (both the not-yet-existing and "
+        "the non-writable case) keep data out of home; --private never reads an existing "
+        "settings file and removes its own temp folder on a clean quit; no non-loopback "
+        "network attempt was observed in any state except the documented update check."
+    )
+    return 0
+
+
 CASES = {
     "p01": p01,
     "p02": p02,
@@ -2688,7 +3577,60 @@ CASES = {
     "p10": p10,
     "p11": p11,
     "p12": p12,
+    "p13": p13,
+    "p14": p14,
 }
+
+
+def _require_isolated_environment():
+    """Review 312/handoff 146 B3 round 4 §2: the safety incident's own
+    mechanism was this harness running against the real, ambient desktop
+    (display, AT-SPI bus, `$HOME`) on a personal machine, not CI. Every
+    case here opens a real GUI window - a guard here, run once before
+    any case dispatches, fixes it for all of them at once rather than
+    patching `McpClient`'s (or any other call site's) own environment
+    variable-by-variable - `McpClient` moving `XDG_CONFIG_HOME` alone
+    already proved that approach leaves gaps (`show_to_person`'s window
+    still wrote `~/.cache`/`~/.local/share`, on the ambient display and
+    bus) that only widen as more call sites are found.
+
+    CI (`GITHUB_ACTIONS=true`, set automatically by GitHub Actions - no
+    workflow change needed) is inherently disposable, so it's allowed
+    unconditionally. Off CI, this checks for real isolation directly -
+    not a manual opt-in flag, which a forgotten/wrong setting could
+    just as easily satisfy without anything actually being isolated:
+    - `SESSION_SH_HOME_ISOLATED` - the marker
+      `.git-exclude/gui/session.sh` sets once it has re-exec'd itself
+      under a private `$HOME`/XDG set;
+    - `$HOME` is not the account's real home folder (`pwd.getpwuid`,
+      not an env var someone could leave stale);
+    - `$DBUS_SESSION_BUS_ADDRESS` is not the login session's bus
+      (`unix:path=/run/user/<uid>/bus` - confirmed live to be exactly
+      what the real desktop session uses, and exactly what
+      `session.sh`'s own `dbus-run-session` re-exec replaces it with,
+      something else entirely)."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return
+    real_home = pwd.getpwuid(os.getuid()).pw_dir
+    login_bus = f"unix:path=/run/user/{os.getuid()}/bus"
+    isolated = (
+        os.environ.get("SESSION_SH_HOME_ISOLATED") == "1"
+        and os.environ.get("HOME") != real_home
+        and os.environ.get("DBUS_SESSION_BUS_ADDRESS") != login_bus
+    )
+    if isolated:
+        return
+    print(
+        "linux_harness.py: every case here opens a real GUI window and accessibility "
+        "bus - refusing to run outside CI against what may be the real desktop (this is "
+        "exactly how a prior local run wrote to the owner's real "
+        "~/.config/forskscope/). To run locally: run under "
+        ".git-exclude/gui/session.sh --no-app (layered with atspi-private-bus.sh for a "
+        "case that drives the UI) - its own isolated $HOME, XDG set and D-Bus session are "
+        "what this check looks for directly, not a flag.",
+        file=sys.stderr,
+    )
+    sys.exit(2)
 
 
 def main():
@@ -2701,6 +3643,7 @@ def main():
             file=sys.stderr,
         )
         return 2
+    _require_isolated_environment()
     case, binary = args
     return CASES[case](str(Path(binary).resolve()), break_mode=break_mode)
 

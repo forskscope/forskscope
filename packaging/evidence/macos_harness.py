@@ -34,6 +34,8 @@ it never touches product source.
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1861,49 +1863,73 @@ def _generate_large_pair(dir_, left_name, right_name, n_lines, sentinel):
     return left_path, right_path
 
 
+def _click_any_wait(needle, timeout=LAUNCH_TIMEOUT_S):
+    """Like `click_wait`, but via `click_any` (no AXButton role filter) -
+    for tabs, which WebKit maps to `AXRadioButton`, not `AXButton`
+    (confirmed by `recon_tab_plus_explorer`'s own use of `click_any` for
+    the Explorer tab, not `click_button`)."""
+    return poll_ui("click_any", needle, predicate=lambda r: r.startswith("CLICKED"), timeout=timeout)
+
+
 def p06(binary, break_mode=False):
-    """RFC-078's async-identity case, in a **sequential two-launch**
-    variant - the third of three shapes real CI iteration tried, kept
-    after finding the actual root cause of why the first two failed was
-    something else entirely (see below):
+    """RFC-078's async-identity case, rebuilt (review 309/310, B4 stage
+    B3 round 2) to the same single-process, two-sub-test shape
+    `linux_harness.py`'s `p06` uses, after two earlier false starts:
 
-    1. In-app (RFC-078's literal description: open a second compare while
-       the first is still loading, in one process, one window). Hung 45s+
-       in accessibility queries against Explorer whenever another tab's
-       load was still in progress.
-    2. Two concurrent processes (the handoff's own pre-approved fallback).
-       Still unreliable even with unambiguous PID-based process addressing
-       (ruling out name-collision confusion outright).
-    3. **What this function actually does**: two SEQUENTIAL launches,
-       never overlapping - process A launches, gets a brief real moment,
-       and is terminated before process B ever launches.
+    1. **(Historical, pre-this-round) In-app, as RFC-078 literally
+       describes**: switch to Explorer while tab 0 loads, pick a second
+       pair there, open it as tab 1, close tab 0 mid-load. Hung 45s+ in
+       accessibility queries against Explorer while another tab's load
+       was in progress.
+    2. **(Historical) Two concurrent processes**, the handoff's own
+       pre-approved fallback at the time. Still unreliable even with
+       unambiguous PID-based addressing.
+    3. **(Until this round) Two sequential, never-overlapping
+       launches** - materially weaker than RFC-078's description (see
+       `0.167.0/macos-aarch64.md`'s P06 section for that version's full
+       account); kept after (1) and (2)'s real root cause turned out to
+       be unrelated to concurrency at all: a generated pair's sentinel
+       line never reaching the accessibility tree past a ~30-100-line
+       size threshold (`recon_generated_pair_alone`), not a process or
+       UI-interaction problem.
 
-    The real root cause, found only *after* retreating to this sequential
-    design (via `recon_generated_pair_alone`, isolating every other
-    variable): it was never about process concurrency at all. A generated
-    diff pair's sentinel line was simply never reaching the accessibility
-    tree once the file crossed some size threshold between 30 and 100
-    lines (binary-searched: 10 and 30 lines work; 100 and 400 do not,
-    consistently, in total single-process isolation with nothing else
-    running) - `count_rows` stays 0 and only the first line is ever
-    findable, no matter how long the poll runs. Both the in-app and
-    two-process attempts above were most likely failing for this same
-    reason, not the process-related theories chased at the time; this
-    function was not reverted back to either after the real cause was
-    found, given the time already spent - the sequential design here uses
-    the now-confirmed-safe 30-line size and is kept as what actually
-    produces a passing, honest result. Revisiting the in-app design with
-    correctly-sized fixtures is a reasonable follow-up, not attempted here.
+    **This function goes back to shape (1)**, now that
+    `recon_tab_plus_explorer` narrowed (1)'s own hang to a *query*
+    problem, not a file-size or fundamental-concurrency one: a *bulk*
+    query against Explorer (`count_rows`, `dump_roles`) is what stalls
+    while another tab is still loading, not a *targeted* one. Every
+    query below while pair A's tab may still be loading is therefore
+    targeted (`click_any`/`click_button`/`find_text`/`click_row_side`),
+    never a bulk one - and pair B, the only pair whose *content* is ever
+    queried, stays at the confirmed-safe <=30-line size
+    (`_generate_large_pair`'s own size-investigation docstring); pair A's
+    size is unconstrained by that limit since this case only waits for
+    its tab to exist and closes it, never queries its rendered content.
 
-    This is materially weaker than RFC-078's description - it cannot
-    exercise concurrent process coexistence at all, let alone in-process
-    async-task-identity confusion. What it still verifies genuinely: a
-    process terminated shortly after opening a comparison exits cleanly
-    (`terminate()` succeeds), and a *subsequent, independent* launch's
-    reload machinery correctly discards a stale in-flight reload's result
-    in favour of the latest one (`reload_tab`'s `LoadToken`, exercised for
-    real). Documented here plainly as the actual, reduced scope - not
-    hidden behind RFC-078's original description.
+    **Honesty note, not a confidence claim**: this specific rebuild is
+    untested beyond `recon_tab_plus_explorer`'s own narrower probe - this
+    exact in-app design was abandoned once before in real CI, and closing
+    a tab via a keyboard Delete (RFC-087's documented mechanism, used
+    successfully on Linux) has no prior attempt on macOS in this file at
+    all. The architect's own "two normal and one `--break`" dispatch
+    budget for this rebuild is its real verification, not this reasoning.
+    If it still hangs or fails unreliably, reverting to the sequential
+    two-launch shape above (kept in history, not deleted silently were
+    this to fail) is the fallback, not further loosening this check.
+
+    1. Launch with pair A (CLI 2-arg, tab 0). Switch to Explorer as fast
+       as possible, pick pair B via its tree rows (placed directly under
+       `$HOME` so no path navigation is needed - `recon_explorer`'s own
+       trick) and the Compare button, opening tab 1 - both while pair A's
+       diff may still be computing. Close tab 0 (pair A) via the same
+       "select the tab, then Delete" mechanism RFC-087/`tabs.rs` document,
+       which bypasses the dirty check specifically while loading. The
+       single remaining tab must then show pair B's *own* content, not
+       pair A's.
+    2. On the surviving tab, trigger Reload twice in quick succession,
+       changing the right file's content in between, and confirm the
+       final render reflects the *second* (latest) request, not the
+       first.
 
     `--break`: asserts the first (stale) reload's sentinel is what's
     displayed instead of the second's - false under real (last-reload-
@@ -1911,10 +1937,8 @@ def p06(binary, break_mode=False):
     of this check would pass on "some reload happened" alone.
     """
     with tempfile.TemporaryDirectory() as scratch:
-        home_a = Path(scratch) / "home-a"
-        home_a.mkdir()
-        home_b = Path(scratch) / "home-b"
-        home_b.mkdir()
+        home = Path(scratch) / "home"
+        home.mkdir()
 
         sentinel_b_v1 = "ASYNC-IDENTITY-SENTINEL-PAIR-B-RELOAD-V1"
         sentinel_b_v2 = "ASYNC-IDENTITY-SENTINEL-PAIR-B-RELOAD-V2"
@@ -1938,44 +1962,98 @@ def p06(binary, break_mode=False):
                     )
             right_path.write_text("".join(lines))
 
+        # Pair A: large enough for a real, non-instant load window - its
+        # own rendered content is never queried here, only that its tab
+        # exists and can be closed, so F63's ~30-100-line rendering limit
+        # does not apply to it (unlike pair B below).
         left_a, right_a = _generate_large_pair(
-            scratch, "big-a-left.txt", "big-a-right.txt", 30, "PAIR-A-UNUSED-SENTINEL"
+            scratch, "pair-a-left.txt", "pair-a-right.txt", 20_000, "PAIR-A-UNUSED-SENTINEL"
         )
-        left_b, right_b = _generate_large_pair(
-            scratch, "big-b-left.txt", "big-b-right.txt", 30, sentinel_b_v1
-        )
+        # Pair B: placed directly under $HOME (recon_explorer's trick -
+        # both Explorer panes default to $HOME, so no navigation is
+        # needed to see these two rows) at the confirmed-safe <=30-line
+        # size, since its content (the sentinels below) IS queried.
+        left_b, right_b = _generate_large_pair(home, "pair-b-left.txt", "pair-b-right.txt", 30, sentinel_b_v1)
 
-        # ── Phase 1: launch and terminate process A, no UI interaction ──
-        proc_a = launch(binary, [left_a, right_a], scratch, home=home_a)
-        time.sleep(0.3)
-        terminate(proc_a)
-        if proc_a.poll() is None:
-            print("FAIL: process A still running after terminate()", file=sys.stderr)
-            return 1
-
-        # ── Phase 2: only now launch process B, single-process pattern ──
-        # A settle delay: proc.poll() confirms the OS process was reaped,
-        # but macOS-level cleanup (WindowServer, the WebContent renderer,
-        # any launchd bookkeeping) is not guaranteed to be instantaneous -
-        # give it a moment before launching a fresh instance.
-        time.sleep(2.0)
-        proc_b = launch(binary, [left_b, right_b], scratch, home=home_b)
+        proc = launch(binary, [left_a, right_a], scratch, home=home)
         try:
             try:
                 wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
             except (PermissionWall, TimeoutError) as exc:
-                print(f"FAIL: process B never registered a window: {exc}", file=sys.stderr)
+                print(f"FAIL: never registered a window: {exc}", file=sys.stderr)
+                return 1
+
+            # Switch to Explorer without waiting for pair A's tab to
+            # finish loading - targeted click, not a bulk query.
+            r = _click_any_wait("Explorer", timeout=LAUNCH_TIMEOUT_S)
+            if not r.startswith("CLICKED"):
+                print(f"FAIL: could not click the Explorer tab: {r}", file=sys.stderr)
+                return 1
+
+            r = ui("click_row_side", "pair-b-left.txt", "left", timeout=45)
+            if not r.startswith("CLICKED"):
+                print(f"FAIL: could not pick pair B's left file in Explorer: {r}", file=sys.stderr)
+                return 1
+            r = ui("click_row_side", "pair-b-right.txt", "right", timeout=45)
+            if not r.startswith("CLICKED"):
+                print(f"FAIL: could not pick pair B's right file in Explorer: {r}", file=sys.stderr)
+                return 1
+
+            r = click_wait("Compare", timeout=LAUNCH_TIMEOUT_S)
+            if not r.startswith("CLICKED"):
+                print(f"FAIL: could not click Compare for pair B: {r}", file=sys.stderr)
+                return 1
+
+            # RFC-087 §1 / tabs.rs: select the tab, then Delete - the one
+            # accessible path that bypasses the dirty check while loading
+            # (no separate "Close ..." element exists in the accessible
+            # tree at all, by design; review 311's "use the close button"
+            # names this same select-then-Delete mechanism, which is what
+            # the Linux harness's own `close_tab_via_keyboard` does too -
+            # there is no separate close *button* in either tree).
+            #
+            # review 311: previously sent Delete right after the click,
+            # with no check that the tab actually took keyboard focus
+            # first (Linux's own `close_tab_via_keyboard` never sends its
+            # key without that check either - `do_action`/AT-SPI `click`
+            # doesn't reliably establish real keyboard focus the way a
+            # genuine click does). Poll `find_focused` for this specific
+            # tab before sending anything; send nothing if it never does.
+            r = _click_any_wait("pair-a-left.txt", timeout=LAUNCH_TIMEOUT_S)
+            if not r.startswith("CLICKED"):
+                print(f"FAIL: could not select pair A's tab: {r}", file=sys.stderr)
+                return 1
+            r = poll_ui(
+                "find_focused", "AXRadioButton",
+                predicate=lambda r: r.startswith("FOCUSED:") and "pair-a-left.txt" in r,
+                timeout=5,
+            )
+            if not (r.startswith("FOCUSED:") and "pair-a-left.txt" in r):
+                print(f"FAIL: pair A's tab never reported AXFocused=true, so no Delete was sent: {r}", file=sys.stderr)
+                return 1
+            r = ui("send_key", "117", "1", timeout=15)  # 117 = Forward Delete
+            if r != "DONE":
+                print(f"FAIL: could not send Delete to close pair A's tab: {r}", file=sys.stderr)
                 return 1
 
             r = find_wait(sentinel_b_v1, timeout=LAUNCH_TIMEOUT_S)
             if not r.startswith("FOUND"):
                 print(
-                    f"FAIL: process B's own sentinel never appeared: {r}",
+                    f"FAIL: surviving tab does not show pair B's content after closing "
+                    f"the loading tab: {r}",
                     file=sys.stderr,
                 )
                 return 1
 
             # ── Reload twice in quick succession ────────────────────────
+            # --break (review 311: an input, not the expected value - the
+            # previous shape here swapped which sentinel was expected
+            # instead): the second Reload click below is never dispatched
+            # under `--break`. The two assertions after this block always
+            # look for sentinel_b_v2 present and sentinel_b_v1 absent, in
+            # both modes - under `--break` they fail for a real reason
+            # (the second request was never made), not an inverted
+            # expectation.
             _rewrite_right_b_with_sentinel(right_b, left_b, sentinel_b_v1)
             r = click_wait("Reload files from disk")
             if not r.startswith("CLICKED"):
@@ -1988,43 +2066,49 @@ def p06(binary, break_mode=False):
             # second fires.
             time.sleep(0.3)
             _rewrite_right_b_with_sentinel(right_b, left_b, sentinel_b_v2)
-            try:
-                r = ui("click_button", "Reload files from disk", timeout=30)
-            except subprocess.TimeoutExpired:
-                r = ""
-            if not r.startswith("CLICKED"):
-                print(f"FAIL: could not click Reload (second): {r}", file=sys.stderr)
-                return 1
+            if not break_mode:
+                try:
+                    r = ui("click_button", "Reload files from disk", timeout=30)
+                except subprocess.TimeoutExpired:
+                    r = ""
+                if not r.startswith("CLICKED"):
+                    print(f"FAIL: could not click Reload (second): {r}", file=sys.stderr)
+                    return 1
 
-            expected_final = sentinel_b_v1 if break_mode else sentinel_b_v2
-            r = find_wait(expected_final, timeout=LAUNCH_TIMEOUT_S)
+            r = find_wait(sentinel_b_v2, timeout=LAUNCH_TIMEOUT_S)
             if not r.startswith("FOUND"):
                 print(
-                    f"FAIL: expected final sentinel {expected_final!r} never appeared: {r}",
+                    f"FAIL: after reloading twice, {sentinel_b_v2!r} is not present - the "
+                    f"latest reload request did not win: {r}",
                     file=sys.stderr,
                 )
                 return 1
-            if not break_mode:
-                try:
-                    r = ui("find_text", sentinel_b_v1, timeout=45)
-                except subprocess.TimeoutExpired:
-                    r = "NOT_FOUND"
-                if r.startswith("FOUND"):
-                    print(
-                        "FAIL: the first (stale) reload's sentinel is still visible - "
-                        "the second reload should have won",
-                        file=sys.stderr,
-                    )
-                    return 1
+            # Unconditional in both modes, matching the fix above and
+            # `linux_harness.py`'s own equivalent check (review 309/310):
+            # this was previously skipped entirely under `--break`, which
+            # this round's fix elsewhere no longer relies on - the first
+            # assertion above already fails for real under `--break`
+            # (only the first reload ever ran), and this one is just as
+            # true either way (v1's sentinel is genuinely still present
+            # when only the first reload ran).
+            try:
+                r = ui("find_text", sentinel_b_v1, timeout=45)
+            except subprocess.TimeoutExpired:
+                r = "NOT_FOUND"
+            if r.startswith("FOUND"):
+                print(
+                    "FAIL: the first (stale) reload's sentinel is still visible - "
+                    "the second reload should have won",
+                    file=sys.stderr,
+                )
+                return 1
         finally:
-            terminate(proc_b)
+            terminate(proc)
 
     print(
-        "OK (sequential two-launch variant - see docstring for why, and for what "
-        "this narrower scope does and doesn't verify): process A exited cleanly "
-        "after a short real load window; process B (launched only afterward) "
-        "showed its own correct content, and two rapid reloads ended with the "
-        "second (latest) reload's content displayed, not the first's."
+        "OK: closing a loading tab (pair A) leaves the correct sibling tab's content "
+        "(pair B, selected via Explorer while pair A was still loading); a second "
+        "reload's result wins over the first's."
     )
     return 0
 
@@ -3584,6 +3668,25 @@ def _click_core_services_ui_agent_button(button_name, timeout=20):
     return r.stdout.strip()
 
 
+def _macos_pgrep_pids(name=PROC_NAME):
+    """A names-only snapshot of running PIDs - the same `pgrep -x`
+    before/after shape `show_to_person`'s PID discovery already uses
+    below. On its own this is read-only; it exists so a caller can diff
+    a `before`/`after` pair and stop only the PID(s) that appeared in
+    between (review 313/round 5, item 2: a blanket `pkill -x` by name
+    can reach any ForskScope the owner already has open, on CI too, not
+    only locally)."""
+    pg = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True)
+    return set(pg.stdout.split())
+
+
+def _macos_stop_new_pids(before_pids, name=PROC_NAME):
+    """Stop only the PID(s) that appeared since `before_pids` - this
+    launch's own process(es), never every process of that name."""
+    for pid in _macos_pgrep_pids(name) - before_pids:
+        subprocess.run(["kill", "-9", pid], capture_output=True)
+
+
 def f46_gatekeeper(binary, break_mode=False):
     """`gh release download`/`actions/checkout` never apply the quarantine
     extended attribute a real browser or `curl`-to-Finder download would,
@@ -3646,7 +3749,7 @@ def f46_gatekeeper(binary, break_mode=False):
         ["xattr", "-w", "com.apple.quarantine", quarantine_value, app_path], check=True
     )
 
-    subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+    before_quarantined = _macos_pgrep_pids()
     open_app("quarantined")
 
     deadline = time.monotonic() + 20
@@ -3666,6 +3769,7 @@ def f46_gatekeeper(binary, break_mode=False):
             f"  dialog text: {dialog_text!r}",
             file=sys.stderr,
         )
+        _macos_stop_new_pids(before_quarantined)
         return 1
     print(f"OK: dialog text matches the guide: {dialog_text!r}")
 
@@ -3673,6 +3777,7 @@ def f46_gatekeeper(binary, break_mode=False):
     print(f"click Cancel: {click_r!r}")
     if click_r != "OK":
         print(f"FAIL: could not click Cancel on the Gatekeeper dialog: {click_r}", file=sys.stderr)
+        _macos_stop_new_pids(before_quarantined)
         return 1
 
     time.sleep(1)
@@ -3682,13 +3787,19 @@ def f46_gatekeeper(binary, break_mode=False):
             f"FAIL: a ForskScope dialog is still open after clicking Cancel: {remaining!r}",
             file=sys.stderr,
         )
+        _macos_stop_new_pids(before_quarantined)
         return 1
     print("OK: no ForskScope dialog left after Cancel.")
+
+    # Round 6 found a process can exist while Gatekeeper still blocks it
+    # (states B/C of recon_gatekeeper) - stop whatever the quarantined
+    # open above actually spawned, by its own PID, before the next one.
+    _macos_stop_new_pids(before_quarantined)
 
     if not break_mode:
         subprocess.run(["xattr", "-d", "com.apple.quarantine", app_path], check=True)
 
-    subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+    before_second = _macos_pgrep_pids()
     open_app(f"after xattr -d={not break_mode}")
 
     try:
@@ -3706,10 +3817,10 @@ def f46_gatekeeper(binary, break_mode=False):
         # since quarantine is still present under `--break`), nothing
         # else here dismisses it.
         _click_core_services_ui_agent_button("Cancel")
-        subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+        _macos_stop_new_pids(before_second)
         return 1
 
-    subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+    _macos_stop_new_pids(before_second)
     print(
         f"OK: Gatekeeper's dialog matched the guide; the app opened a real "
         f"{width}x{height} window (xattr -d applied: {not break_mode})."
@@ -3813,11 +3924,9 @@ def recon_gatekeeper(binary, break_mode=False):
         run("spctl", "--assess", "--type", "execute", "-v", app_path_for_state)
         run("codesign", "--verify", "--deep", "--strict", "-v", app_path_for_state)
 
-        subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
         close_gatekeeper_dialog()
         time.sleep(1)
-        # `-x`, not `-f`: this harness's own command line holds the
-        # binary path, so `-f` would match (and kill) the harness itself.
+        before_pids = _macos_pgrep_pids()
         # No `-W`: it waits for the app to quit, so a launch that works
         # would time out (review 301). A quarantined, unsigned app can
         # still make `open` itself hang past any reasonable timeout -
@@ -3854,7 +3963,7 @@ def recon_gatekeeper(binary, break_mode=False):
         )
 
         close_gatekeeper_dialog()
-        subprocess.run(["pkill", "-x", PROC_NAME], capture_output=True)
+        _macos_stop_new_pids(before_pids)
         time.sleep(1)
 
     run("sw_vers")
@@ -3898,6 +4007,330 @@ def recon_gatekeeper(binary, break_mode=False):
     return 0
 
 
+# ── P13 — `forskscope compare`/`forskscope mcp` (scripts and agents) ───────
+
+
+# review 309/310 (B4 stage B3 round 2): `_p13_write_fixture_pair`,
+# `_p13_check_cli`, `_McpClient` and `_p13_generate_slow_pair` used to be
+# defined here, near-identically duplicated in linux_harness.py and
+# windows_harness.py too (~260 lines total) - now one shared module.
+from _p13_common import (  # noqa: E402
+    McpClient as _McpClient,
+    p13_check_cli_core as _p13_check_cli,
+    p13_check_concurrent_refusal,
+    p13_check_show_to_person_gated,
+    p13_generate_slow_pair as _p13_generate_slow_pair,
+    p13_write_fixture_pair as _p13_write_fixture_pair,
+)
+
+
+def _p13_check_mcp(binary, break_mode):
+    """Step 5: the MCP server's own documented behaviour. Returns an
+    error string, or None if everything matched."""
+    with tempfile.TemporaryDirectory() as scratch:
+        left, right = _p13_write_fixture_pair(scratch)
+        slow_left, slow_right = _p13_generate_slow_pair(scratch)
+
+        client = _McpClient(binary, [scratch], scratch=scratch)
+        try:
+            client.initialize()
+
+            client.call(1, "compare", {"left": str(left), "right": str(right)})
+            r = client.recv()
+            result = r.get("result", {})
+            if "structuredContent" not in result or "content" not in result:
+                client.close()
+                return f"compare tool call is missing structuredContent/content: {result!r}"
+            if result["structuredContent"].get("schema") != "forskscope.comparison/1":
+                client.close()
+                return f"compare tool call's structuredContent has the wrong schema tag: {result!r}"
+
+            err = p13_check_concurrent_refusal(client, left, right, slow_left, slow_right, break_mode)
+            if err is not None:
+                client.close()
+                return err
+        finally:
+            client.close()
+
+        err = p13_check_show_to_person_gated(binary, [scratch], break_mode)
+        if err is not None:
+            return err
+
+    with tempfile.TemporaryDirectory() as scratch:
+        left, right = _p13_write_fixture_pair(scratch)
+        pg = subprocess.run(["pgrep", "-x", PROC_NAME], capture_output=True, text=True)
+        before_pids = set(pg.stdout.split())
+
+        client = _McpClient(binary, [scratch], allow_show=True, scratch=scratch)
+        try:
+            client.initialize()
+            client.send({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+            tools_resp = client.recv()
+            tool_names = {t["name"] for t in tools_resp.get("result", {}).get("tools", [])}
+            if "show_to_person" not in tool_names:
+                return f"show_to_person is not offered even with --allow-show: {tool_names!r}"
+
+            client.call(2, "show_to_person", {"left": str(left), "right": str(right)})
+            r = client.recv()
+            if r.get("result", {}).get("isError"):
+                return f"show_to_person returned an error: {r!r}"
+
+            new_pid = None
+            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+            while time.monotonic() < deadline and new_pid is None:
+                pg = subprocess.run(["pgrep", "-x", PROC_NAME], capture_output=True, text=True)
+                grown = set(pg.stdout.split()) - before_pids
+                if grown:
+                    new_pid = next(iter(grown))
+                else:
+                    time.sleep(0.5)
+            if new_pid is None:
+                return "show_to_person: no new forskscope process appeared"
+
+            try:
+                width, height = wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S, proc_name=f"pid:{new_pid}")
+            except (PermissionWall, TimeoutError) as exc:
+                return f"show_to_person: {exc}"
+            if width <= 0 or height <= 0:
+                return f"show_to_person: window has non-positive extents ({width}x{height})"
+            subprocess.run(["kill", new_pid], capture_output=True)
+        finally:
+            client.close()
+    return None
+
+
+def p13(binary, break_mode=False):
+    """RFC-078's P13, new this handoff (`claims-inventory.md`'s "Scripts
+    and agents" row): `forskscope compare`/`forskscope mcp`.
+
+    1. Plain-terminal exit codes (0 identical, 1 differs, 2 error/
+       refusal) and `text` stdout structure.
+    2. `--format json` validates against
+       `docs/schemas/forskscope.comparison.v1.json`.
+    3. The Windows console's own named risk is Windows-only; not run
+       here.
+    4. The library-less-container check is Linux-only; not run here.
+    5. `forskscope mcp --root <dir>`: a `compare` call returns the
+       documented `structuredContent`; a second concurrent call is
+       refused immediately, not queued; `show_to_person` (only with
+       `--allow-show`) opens a real window - found by PID (`pid:<n>`
+       addressing, built for P06's same-name-collision problem), not
+       plain `PROC_NAME`, since the MCP server process shares that name
+       too while still running.
+
+    `--break`: asserts a second concurrent `compare` call is accepted
+    while the first is still running - false under the real
+    one-comparison-at-a-time behaviour, so this must fail.
+    """
+    err = _p13_check_cli(binary, break_mode)
+    if err is not None:
+        print(f"FAIL (steps 1-2): {err}", file=sys.stderr)
+        return 1
+
+    err = _p13_check_mcp(binary, break_mode)
+    if err is not None:
+        print(f"FAIL (step 5): {err}", file=sys.stderr)
+        return 1
+
+    print(
+        "OK: compare's exit codes/text output and --format json (schema-validated) match "
+        "the docs; mcp's compare tool call, concurrent-call refusal, and show_to_person "
+        "(--allow-show) all match the documented behaviour."
+    )
+    return 0
+
+
+# ── P14 — Where data lives ──────────────────────────────────────────────────
+
+
+def _p14_check_network_tcpdump_start(scratch):
+    """Starts `tcpdump` on the `pktap` pseudo-interface with `-k`
+    (per-packet process metadata - handoff 146 B3 round 3 §4's exact
+    mechanism for macOS, matching Linux's `strace -f -e trace=connect`
+    and Windows's connection-audit log: see every attempt, not a
+    point-in-time sample). `-n` avoids a DNS lookup per packet, which
+    could itself block. Not independently confirmed to work on the CI
+    runner from this machine (no macOS host available here) - the
+    positive control below (`_p14_check_network_positive_control`) is
+    exactly what the handoff asks to run before relying on it; this
+    harness's own comment is not a substitute for that CI run actually
+    passing once first exercised there."""
+    log = Path(scratch) / "tcpdump.log"
+    proc = subprocess.Popen(
+        ["tcpdump", "-i", "pktap,all", "-n", "-k", "-l"],
+        stdout=open(log, "w"),
+        stderr=subprocess.STDOUT,
+    )
+    time.sleep(1)  # let tcpdump finish attaching before traffic starts
+    return proc, log
+
+
+def _p14_check_network_tcpdump_stop(proc, log):
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+    bad = []
+    if log.exists():
+        for line in log.read_text(errors="replace").splitlines():
+            for m in re.finditer(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\.\d+\s*[<>]", line):
+                addr = m.group(1)
+                if addr not in ("127.0.0.1",) and not addr.startswith("0.0.0.0"):
+                    bad.append(line.strip())
+    return bad
+
+
+def _p14_check_network_positive_control(proc_name=None):
+    """Clicking *Check for updates* (`installation.md`'s one documented
+    exception) must be reachable - Settings -> the "ℹ" *About
+    ForskScope* button -> *Check for updates*, the same navigation
+    Linux's P14 drives, here through `macos_ui.applescript`'s own
+    `click_button`/`find_text`. Returns an error string, or `None`."""
+    r = click_wait("Settings", timeout=LAUNCH_TIMEOUT_S, proc_name=proc_name)
+    if not r.startswith("CLICKED"):
+        return f"could not find the Settings button: {r}"
+    time.sleep(0.3)
+    r = click_wait("About ForskScope", timeout=LAUNCH_TIMEOUT_S, proc_name=proc_name)
+    if not r.startswith("CLICKED"):
+        return f"could not find the About ForskScope button: {r}"
+    time.sleep(0.3)
+    r = click_wait("Check for updates", timeout=LAUNCH_TIMEOUT_S, proc_name=proc_name)
+    if not r.startswith("CLICKED"):
+        return f"could not find the Check for updates button: {r}"
+    return None
+
+
+def _p14_check_refusal(label, program_binary, scratch, flag_args):
+    """`flag_args` is the observed input the caller already built (empty
+    under `--break`, since that case's own point is omitting the
+    refusing flag - round 3/4): this reads only that, never
+    `break_mode` itself (review 313/round 5), so there is no second
+    branch that declares success under `--break` - the one rule below
+    just produces a different, and still checked, expected outcome
+    when the flag was never passed."""
+    r = subprocess.run([str(program_binary), *flag_args], capture_output=True, text=True, timeout=15, cwd=scratch)
+    if not flag_args:
+        if r.returncode != 0:
+            return f"{label} (flag omitted): expected exit 0, got {r.returncode}: stderr={r.stderr!r}"
+        return None
+    if r.returncode != 2:
+        return f"{label}: expected exit 2, got {r.returncode}: stdout={r.stdout!r} stderr={r.stderr!r}"
+    if r.stdout.strip():
+        return f"{label}: expected nothing on stdout, got: {r.stdout!r}"
+    if "not available on macOS" not in r.stderr:
+        return f"{label}: stderr does not match the documented message: {r.stderr!r}"
+    return None
+
+
+def _p14_state_forskscope_data_folder(binary, scratch, break_mode):
+    """A `forskscope-data` marker folder beside the program is silently
+    ignored on macOS (`data_location.rs`'s own test:
+    `macos_ignores_the_marker_folder_rather_than_refusing_it`), not
+    refused - there is no placement claim to check here either way, so
+    this state's `check` does not depend on `break_mode` at all: it is
+    the one state with a live window, so it also carries the network
+    check (no non-loopback packet while idle, captured attempt-level
+    via `tcpdump` on `pktap -k`, not a point-in-time sample) and that
+    check's own positive control (*Check for updates* must produce a
+    real one)."""
+    program_dir = scratch / "program"
+    program_dir.mkdir()
+    if not break_mode:
+        (program_dir / "forskscope-data").mkdir()
+    program_binary = program_dir / Path(binary).name
+    shutil.copy2(binary, program_binary)
+    program_binary.chmod(0o755)
+
+    home = scratch / "home"
+    home.mkdir()
+    tcpdump_proc, tcpdump_log = _p14_check_network_tcpdump_start(scratch)
+    proc = launch(program_binary, [], scratch, home=home)
+    try:
+        try:
+            wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
+        except TimeoutError as exc:
+            return str(exc)
+        idle_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log)
+        if idle_bad:
+            return f"network while idle: {idle_bad!r}"
+        tcpdump_proc, tcpdump_log = _p14_check_network_tcpdump_start(scratch)
+        control_err = _p14_check_network_positive_control()
+        control_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log)
+        if control_err is not None:
+            return f"network positive control: {control_err}"
+        if not control_bad:
+            return "network positive control: clicking Check for updates produced no captured non-loopback packet"
+    finally:
+        terminate(proc)
+    return None
+
+
+def p14(binary, break_mode=False):
+    """RFC-078's P14, rebuilt per review 311/312/handoff 146 B3 rounds
+    3-5's approved method.
+
+    - **A `forskscope-data` marker folder beside the program is
+      silently ignored on macOS**, not refused - this is the one state
+      with a live window, so it also carries the network check and its
+      positive control.
+    - **`--private` and `--data-dir` both refuse to start**
+      (`data_location.rs`'s `DataLocationError::NotAvailableOnPlatform`,
+      confirmed directly against the source: "... is not available on
+      macOS: ..."), exit 2, nothing on stdout.
+
+    `--break` (an input, not the expected value, review 311/312: P14 is
+    one of the cases a plain expected-value flip is not accepted for) -
+    each refusal check omits the flag it would otherwise pass
+    (`--private`/`--data-dir`), so the real behaviour is a normal exit-0
+    launch instead, and `_p14_check_refusal`'s one rule (reading the
+    flag actually passed, never `break_mode` itself - review 313/round
+    5) fails for that real reason.
+
+    Review 313/round 5: `p14()` runs every state regardless of an
+    earlier failure, printing each one's own OK/FAIL line, so a
+    `--break` run is evidence from all three states, not just the
+    first.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = Path(scratch)
+
+        states = [
+            ("forskscope-data folder", lambda: _p14_state_forskscope_data_folder(binary, scratch, break_mode)),
+            (
+                "--private",
+                lambda: _p14_check_refusal(
+                    "--private", Path(binary), scratch, [] if break_mode else ["--private"]
+                ),
+            ),
+            (
+                "--data-dir",
+                lambda: _p14_check_refusal(
+                    "--data-dir", Path(binary), scratch, [] if break_mode else ["--data-dir", str(scratch / "d")]
+                ),
+            ),
+        ]
+        failed = False
+        for label, fn in states:
+            err = fn()
+            if err is not None:
+                print(f"FAIL ({label}): {err}", file=sys.stderr)
+                failed = True
+            else:
+                print(f"OK ({label})")
+
+    if failed:
+        return 1
+    print(
+        "OK: a forskscope-data marker folder is silently ignored, not refused, and no "
+        "non-loopback network attempt was observed except the documented update check; "
+        "both --private and --data-dir refuse to start, exit 2, with the documented stderr "
+        "message."
+    )
+    return 0
+
+
 CASES = {
     "p01": p01,
     "p02": p02,
@@ -3914,6 +4347,8 @@ CASES = {
     "p03": p03,
     "p07": p07,
     "p11_modal_focus": p11_modal_focus,
+    "p13": p13,
+    "p14": p14,
     "recon_settings": recon_settings,
     "recon_session_save": recon_session_save,
     "recon_tab_plus_explorer": recon_tab_plus_explorer,

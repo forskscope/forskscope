@@ -26,7 +26,7 @@ on:
       case:
         description: 'Which case to run'
         type: choice
-        options: [p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12]
+        options: [p01, p02, p03, p04, p05, p06, p07, p08, p09, p10, p11, p12, p13, p14]
         required: true
       break_case:
         description: 'Run in --break mode (falsifiability demonstration)'
@@ -42,14 +42,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      # Exactly installation.md's documented Debian/Ubuntu runtime
-      # prerequisites - nothing else - so the launch attempt below is
-      # attributable to what the docs actually tell a user to install.
-      - name: Install documented runtime prerequisites
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-0 libgtk-3-0
 
       - name: Set asset name
         run: echo "ASSET=forskscope-v${{ inputs.tag }}-linux-x86_64.tar.gz" >> "$GITHUB_ENV"
@@ -74,33 +66,116 @@ jobs:
       - name: Extract
         run: tar -xzf "$ASSET"
 
-      # Registered separately (see the review request/ROADMAP): a fresh
-      # ubuntu-latest host with exactly installation.md's documented
-      # prerequisites installed cannot launch the binary at all -
-      # `libxdo.so.3` is required but not pulled in by
-      # libwebkit2gtk-4.1-0/libgtk-3-0, and is not mentioned in the docs.
-      # Recorded here as its own evidence line, not silently worked
-      # around, before installing the missing library so the rest of
-      # this run's case can actually execute.
+      # Exactly installation.md's documented Debian/Ubuntu runtime
+      # prerequisites - nothing else - so the launch attempt below is
+      # attributable to what the docs actually tell a user to install.
+      - name: Install documented runtime prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-0 libgtk-3-0
+
+      # P13 step 4, Linux-only (claims-inventory.md): `forskscope compare`
+      # in a container with no desktop libraries installed at all must
+      # fail with a library-missing error, the same shape as a GUI
+      # launch failure below, not a different, undocumented one.
+      #
+      # review 309/310 (B3 round 2): running this step early on the bare
+      # ubuntu-latest runner (the previous shape here, before this round)
+      # does not actually prove a library-less environment - the runner
+      # image itself ships software this job never installed, and
+      # nothing here confirmed none of it pulls in webkit/gtk as a
+      # transitive dependency. A real, pinned-digest minimal container
+      # does: `debian:bookworm-slim`, with nothing installed inside it
+      # beyond the base image, pinned by digest (not a floating tag) so
+      # this step runs against the same image every time rather than
+      # whatever "bookworm-slim" happens to resolve to on the day. The
+      # digest below was read from the registry's own manifest for that
+      # tag (not guessed); this harness cannot verify it against a local
+      # `docker pull` since Docker is not installed where this file was
+      # written - the dispatched run itself is the real verification.
+      #
+      # `--break` (an input, not the expected value): installs the
+      # documented libraries inside the *same* container before running
+      # compare, so the fixed "must fail with a library-missing error"
+      # assertion below fails for a real reason - the container was
+      # never library-less to begin with.
+      #
+      # review 311: this used to also install `libxdo3` under
+      # `--break`, on the belief that the documented libraries alone
+      # weren't enough to launch. That belief was stale - F179
+      # (`0.186.0`) removed forskscope's own dependency on it, and the
+      # "Attempt launch against documented prerequisites only" step
+      # below now asserts launch succeeds with the documented libraries
+      # alone. Only those two need installing here either way.
+      - name: P13 step 4 - compare in a library-less container (evidence)
+        if: inputs.case == 'p13'
+        run: |
+          set +e
+          echo "line1" > /tmp/l.txt
+          echo "line2" > /tmp/r.txt
+          INSTALL_CMD="true"
+          if [ "${{ inputs.break_case }}" = "true" ]; then
+            INSTALL_CMD="apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-0 libgtk-3-0"
+          fi
+          OUT=$(docker run --rm \
+            -v "$PWD/forskscope:/forskscope:ro" \
+            -v /tmp/l.txt:/l.txt:ro \
+            -v /tmp/r.txt:/r.txt:ro \
+            debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e \
+            /bin/sh -c "$INSTALL_CMD >/dev/null 2>&1; /forskscope compare /l.txt /r.txt" 2>&1)
+          code=$?
+          set -e
+          echo "$OUT"
+          if [ "$code" -eq 0 ] || [ "$code" -eq 1 ]; then
+            echo "::error::P13 step 4: compare succeeded (exit $code) in a library-less container - expected a library-missing failure"
+            exit 1
+          fi
+          if ! echo "$OUT" | grep -qiE "error while loading shared libraries|cannot open shared object"; then
+            echo "::error::P13 step 4: compare failed (exit $code) but not with a library-missing error - same undocumented-shape risk this step exists to catch"
+            exit 1
+          fi
+          echo "P13 step 4 OK: compare failed with a library-missing error (exit $code), the same shape as a GUI launch failure."
+
+      # review 311: this used to only print "UNEXPECTED"/"CONFIRMED"
+      # without asserting anything, on the belief (now stale - F179,
+      # `0.186.0`) that launch against documented-only prerequisites
+      # fails for an undocumented reason (`libxdo.so.3`). Run
+      # `48053855070`'s own evidence step already printed "UNEXPECTED:
+      # launch succeeded against documented-only prerequisites" - launch
+      # now succeeds with exactly what installation.md documents. This
+      # is now a real assertion of that, not a comment left to go stale
+      # again.
       - name: Attempt launch against documented prerequisites only (evidence)
         run: |
           set +e
           ./forskscope --diagnostics
           code=$?
           set -e
-          if [ "$code" -eq 0 ]; then
-            echo "UNEXPECTED: launch succeeded against documented-only prerequisites"
-          else
-            echo "CONFIRMED (undocumented prerequisite gap): exit $code against documented-only prerequisites"
+          if [ "$code" -ne 0 ]; then
+            echo "::error::launch against documented-only prerequisites failed (exit $code) - installation.md's prerequisite list is no longer sufficient"
+            exit 1
           fi
+          echo "OK: launch succeeded against documented-only prerequisites (exit 0)"
 
       # Not documented in installation.md - installed here only so this
-      # harness can proceed to exercise P01/P02/P09/P10 themselves. Real
-      # users following the current docs exactly do not get this.
-      - name: Install undocumented libxdo3 dependency, and AT-SPI/xdotool driving tools
+      # harness's own driving tools work. `xdotool` pulls in whatever it
+      # needs (e.g. libxdo) itself; forskscope's own runtime no longer
+      # depends on it (F179, `0.186.0`), confirmed by the assertion
+      # above.
+      - name: Install AT-SPI/xdotool driving tools
         run: |
           sudo apt-get install -y -qq \
-            libxdo3 xvfb dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 xdotool
+            xvfb dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 xdotool
+
+      # P13 step 2 validates a real `compare --format json` sample
+      # against the published schema. Only this case needs it (review
+      # 309/310: it was installed unconditionally for every case before
+      # this round), and pinned - an unpinned `jsonschema` resolves to
+      # whatever is current on the day this job happens to run, not a
+      # fixed, reproducible version.
+      - name: Install jsonschema
+        if: inputs.case == 'p13'
+        run: python3 -m pip install --disable-pip-version-check --break-system-packages "jsonschema==4.26.0"
 
       - name: Run case
         run: |
