@@ -1154,3 +1154,81 @@ A normal run that fails is reported with its log lines, not re-run. Then the rec
 corrected, committed alone.
 
 **Reply:** `235v-b4-stage-b3-round-11.md`.
+
+## B3 round 12 (2026-12-14, after reply 235v and review 320)
+
+**Pushed:** `de745492` (Linux: viewable windows only, every new root child logged) and
+`4e76d321` (the macOS refusal check no longer crashes when the flag is omitted), cherry-picked
+as is.
+
+**Not pushed:**
+- `94854a33`: replaced by section 3;
+- the record (`03f9fe7b`): pushed once section 5's runs settle. Your corrections in it are
+  right.
+
+**Your local `main`:** back up, `git reset --hard origin/main`, then cherry-pick only your
+unpushed commits that aren't in the list above.
+
+### 1. macOS p06: not measured on macOS. Decided.
+
+The fallback separates the two launches, each with its own home, so B doesn't restore A's
+session. Process B then failed on its own, with a 30-line pair, in 2 of 3 runs: "sentinel never
+appeared". That's F63: System Events can't reliably read WKWebView's content. Five shapes,
+same instrument, same result. RFC-078's P06 says "Deterministic automated tests remain the
+primary proof; this case confirms runtime integration", and Linux p06 confirms that, in-app,
+on every run.
+
+- **Take `p06` out of `macos_harness.py`:** its function, its `CASES` entry and the workflow's
+  case choice. Also `click_first` in `macos_ui.applescript`, now unused. No dead harness code.
+- **The record's macOS p06 row:** "Not measured on macOS. The System Events instrument can't
+  read WKWebView's content reliably (F63)". Then give every shape tried with its run IDs, then
+  "The claim's primary proof is the deterministic tests (RFC-078 P06), and runtime
+  integration is confirmed by Linux p06". The history stays in the record, not in code.
+
+### 2. macOS P14 `--break`: same timing as the normal run
+
+The `--break` run clicked Settings straight after the window appeared. The normal run, which
+passed, clicked only after its idle capture. Under `--break`, the Settings lookup returned
+`NOT_FOUND` for 45 s, so the state failed for the wrong reason. Make `--break` change only
+*where* the click lands:
+- capture the same idle period as the normal run;
+- then, still inside that capture, run the same three clicks;
+- poll up to 15 s for an attributed packet;
+- then stop the capture.
+
+Same timing, same clicks. The only difference is that the packet now falls inside "idle".
+
+### 3. Windows: audit the two folders, not the whole machine
+
+`icacls` has no `/setaudit`, as you found. But `auditpol /resourceSACL` is Global Object
+Access Auditing: every file write by every process on the machine. That can wrap the Security
+log, and a wrapped log loses events silently, which would hide exactly what the non-writable
+state is looking for. Instead:
+- **Set a scoped, inheritable audit rule** on `%APPDATA%` and `%LOCALAPPDATA%`:
+  `Get-Acl -Audit`, a `FileSystemAuditRule` (Everyone; write, append, create, delete;
+  container and object inherit; success), `AddAuditRule`, `Set-Acl`. It needs
+  `SeSecurityPrivilege`, which the runner's administrator account has.
+- **Enlarge the Security log** before the states run: `wevtutil sl Security /ms:<bytes>`.
+- **Per state, prove nothing was lost:** the Security log's oldest record must predate the
+  state's `since`. If it doesn't, report an instrument failure.
+
+### 4. Linux: Xwayland is already installed
+
+`/usr/bin/Xwayland` is on this machine. Inside `session.sh`'s compositor, start it
+non-rootless on a free display number, which gives one X server with no X window manager.
+Then run P14's normal state with `GDK_BACKEND=x11` against it. That's the reproduction section
+2 of round 11 asked for, with no install.
+
+If it doesn't come up within a few minutes, don't chase it: dispatch Linux P14 (one normal and
+one `--break`) instead. The per-poll window log gives the same answer.
+
+### 5. Dispatches
+
+- **After section 4,** on the pushed code: Linux P14, one normal and one `--break`.
+- **After section 2:** macOS P14, one normal and one `--break`.
+- **After section 3:** Windows P14, one normal and one `--break`.
+
+A normal run that fails is reported, not re-run. Include the home listing before and after
+any local run.
+
+**Reply:** `235w-b4-stage-b3-round-12.md`.
