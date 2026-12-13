@@ -4173,12 +4173,29 @@ def _p14_check_network_tcpdump_stop(proc, log):
         proc.kill()
         proc.wait(timeout=5)
     bad = []
+    lines = []
     if log.exists():
-        for line in log.read_text(errors="replace").splitlines():
+        lines = log.read_text(errors="replace").splitlines()
+        for line in lines:
             for m in re.finditer(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\.\d+\s*[<>]", line):
                 addr = m.group(1)
                 if addr not in ("127.0.0.1",) and not addr.startswith("0.0.0.0"):
                     bad.append(line.strip())
+    if not bad:
+        # Review 315/round 8: first real dispatch of this mechanism on a
+        # real macOS runner failed here with zero captured lines at all
+        # - this harness never checked whether tcpdump itself actually
+        # ran (pktap can need elevated privilege) versus genuinely
+        # capturing nothing. Print what's really in the log (or that
+        # there's nothing) instead of only reporting "no bad packet"
+        # either way - exit code 124/an empty log/a permission line are
+        # three different findings, not one.
+        print(
+            f"_p14_check_network_tcpdump_stop: tcpdump exit={proc.returncode!r}, "
+            f"log exists={log.exists()}, {len(lines)} line(s) captured total"
+        )
+        for line in lines[:20]:
+            print(f"_p14_check_network_tcpdump_stop:   {line}")
     return bad
 
 

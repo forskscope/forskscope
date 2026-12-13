@@ -4788,7 +4788,7 @@ def _p14_network_audit_enable():
         [
             "auditpol",
             "/set",
-            '/subcategory:"Filtering Platform Connection"',
+            "/subcategory:Filtering Platform Connection",
             "/success:enable",
             "/failure:enable",
         ],
