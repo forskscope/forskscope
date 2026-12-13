@@ -3188,11 +3188,15 @@ def _p14_x11_root_children():
         d.close()
 
 
-def _p14_describe_window(w):
+def _p14_describe_window(d, w):
     """One diagnostic line for a root child: ID, `map_state`, geometry,
     `WM_CLASS`, `WM_NAME` and `WM_PROTOCOLS` - round 11 (handoff 146
     §2)'s own ask, logged for every new root child, not only the ones
-    that pass the filters below, so a failure here is never a guess."""
+    that pass the filters below, so a failure here is never a guess.
+    `d` is the caller's own `Display` - a `Window`'s own `.display`
+    attribute is an internal `_BaseDisplay`, missing `intern_atom`/
+    `get_atom_name` (found live: every `WM_PROTOCOLS` line printed
+    "unreadable" until this was passed in explicitly instead)."""
     from Xlib import X
 
     try:
@@ -3218,7 +3222,6 @@ def _p14_describe_window(w):
     except Exception as exc:
         wm_name = f"<unreadable: {exc}>"
     try:
-        d = w.display
         wm_protocols_atom = d.intern_atom("WM_PROTOCOLS")
         prop = w.get_full_property(wm_protocols_atom, 0)
         protocol_names = [d.get_atom_name(a) for a in prop.value] if prop is not None else []
@@ -3264,7 +3267,7 @@ def _p14_x11_find_new_delete_window(before_ids, timeout=10):
     while time.monotonic() < deadline:
         new_children = [w for w in d.screen().root.query_tree().children if w.id not in before_ids]
         for w in new_children:
-            print(f"_p14_x11_find_new_delete_window: new root child {_p14_describe_window(w)}", file=sys.stderr)
+            print(f"_p14_x11_find_new_delete_window: new root child {_p14_describe_window(d, w)}", file=sys.stderr)
         candidates = []
         for w in new_children:
             try:
