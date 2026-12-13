@@ -3188,19 +3188,73 @@ def _p14_x11_root_children():
         d.close()
 
 
+def _p14_describe_window(w):
+    """One diagnostic line for a root child: ID, `map_state`, geometry,
+    `WM_CLASS`, `WM_NAME` and `WM_PROTOCOLS` - round 11 (handoff 146
+    §2)'s own ask, logged for every new root child, not only the ones
+    that pass the filters below, so a failure here is never a guess."""
+    from Xlib import X
+
+    try:
+        map_state = w.get_attributes().map_state
+        map_state_name = {
+            X.IsUnmapped: "IsUnmapped",
+            X.IsUnviewable: "IsUnviewable",
+            X.IsViewable: "IsViewable",
+        }.get(map_state, repr(map_state))
+    except Exception as exc:
+        map_state_name = f"<unreadable: {exc}>"
+    try:
+        geom = w.get_geometry()
+        geom_str = f"{geom.width}x{geom.height}+{geom.x}+{geom.y}"
+    except Exception as exc:
+        geom_str = f"<unreadable: {exc}>"
+    try:
+        wm_class = w.get_wm_class()
+    except Exception as exc:
+        wm_class = f"<unreadable: {exc}>"
+    try:
+        wm_name = w.get_wm_name()
+    except Exception as exc:
+        wm_name = f"<unreadable: {exc}>"
+    try:
+        d = w.display
+        wm_protocols_atom = d.intern_atom("WM_PROTOCOLS")
+        prop = w.get_full_property(wm_protocols_atom, 0)
+        protocol_names = [d.get_atom_name(a) for a in prop.value] if prop is not None else []
+    except Exception as exc:
+        protocol_names = [f"<unreadable: {exc}>"]
+    return (
+        f"{w.id:#x} map_state={map_state_name} geometry={geom_str} "
+        f"WM_CLASS={wm_class!r} WM_NAME={wm_name!r} WM_PROTOCOLS={protocol_names!r}"
+    )
+
+
 def _p14_x11_find_new_delete_window(before_ids, timeout=10):
-    """Polls for a root-level window that appeared since `before_ids`
-    and advertises `WM_DELETE_WINDOW` in its `WM_PROTOCOLS` - what a
-    window manager would otherwise target on a title-bar Close click.
-    Returns `(display, window, error)`: `error` is `None` and `window`
-    is set once exactly one candidate exists; `window` is `None` with
-    `error` also `None` if none ever appeared; `window` is `None` with
-    `error` set (naming every candidate's ID and `WM_CLASS`) if more
-    than one appeared at once - GTK can create more than one top-level
-    window, and guessing which one is the real quit target would be
-    worse than refusing (review 318/round 10 §3). The caller owns
-    closing the returned display, only given on the single-candidate
-    success path."""
+    """Polls for a root-level window that appeared since `before_ids`,
+    is viewable (`map_state == IsViewable`), and advertises
+    `WM_DELETE_WINDOW` in its `WM_PROTOCOLS` - what a window manager
+    would otherwise target on a title-bar Close click. Returns
+    `(display, window, error)`: `error` is `None` and `window` is set
+    once exactly one candidate exists; `window` is `None` with `error`
+    also `None` if none ever appeared; `window` is `None` with `error`
+    set (naming every candidate's ID and `WM_CLASS`) if more than one
+    appeared at once - GTK can create more than one top-level window,
+    and guessing which one is the real quit target would be worse than
+    refusing (review 318/round 10 §3).
+
+    Round 11 (review 319 §1): without the viewability filter, a GTK
+    app's hidden, never-mapped "leader" window - created but never
+    shown - was the sole candidate found (`0x400001` in both CI
+    dispatches), so `WM_DELETE_WINDOW` was sent to a window nothing
+    would ever see or respond to by clicking it, and the app never
+    exited. Every new root child seen on each poll, viewable or not, is
+    logged to stderr (`_p14_describe_window`) so a failure here is
+    never a guess about what was actually on the display.
+
+    The caller owns closing the returned display, only given on the
+    single-candidate success path."""
+    from Xlib import X
     from Xlib import display as xlib_display
 
     d = xlib_display.Display()
@@ -3208,11 +3262,14 @@ def _p14_x11_find_new_delete_window(before_ids, timeout=10):
     wm_delete_atom = d.intern_atom("WM_DELETE_WINDOW")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        new_children = [w for w in d.screen().root.query_tree().children if w.id not in before_ids]
+        for w in new_children:
+            print(f"_p14_x11_find_new_delete_window: new root child {_p14_describe_window(w)}", file=sys.stderr)
         candidates = []
-        for w in d.screen().root.query_tree().children:
-            if w.id in before_ids:
-                continue
+        for w in new_children:
             try:
+                if w.get_attributes().map_state != X.IsViewable:
+                    continue
                 prop = w.get_full_property(wm_protocols_atom, 0)
             except Exception:
                 continue
@@ -3232,8 +3289,8 @@ def _p14_x11_find_new_delete_window(before_ids, timeout=10):
             return (
                 None,
                 None,
-                f"{len(candidates)} new WM_DELETE_WINDOW-capable windows found, expected "
-                f"exactly one: {', '.join(details)}",
+                f"{len(candidates)} new viewable WM_DELETE_WINDOW-capable windows found, "
+                f"expected exactly one: {', '.join(details)}",
             )
         time.sleep(0.3)
     d.close()
