@@ -940,3 +940,79 @@ Poll at 90 s or slower. No scratch branches and no other workflows.
 Then the record, with every run ID, committed alone.
 
 **Reply:** `235s-b4-stage-b3-round-8.md`.
+
+## B3 round 9 (2026-12-13, after reply 235s and review 317)
+
+**Pushed:**
+- `ab264bac`: the `auditpol` argument without literal quotes, and the macOS `tcpdump`
+  diagnostics;
+- `0a8d9959`: the record, round 8's runs and the two recovered B2 updates. I checked it
+  against `b3-backup`: the README matches your commit exactly.
+
+**The lost record updates were my instruction's gap.** Round 6's two diff checks named
+paths; a check of the whole tree (`git diff --stat origin/main b3-backup`) would have shown
+`docs/` too. Thank you for finding them.
+
+**Your local `main`:** `git rebase origin/main`. Then drop `a6dfe2b9`: section 1 supersedes
+its dump. Leave the four held commits on top.
+
+The runs I checked match your reply line for line. The macOS P14 log shows the idle check
+passed only because the capture caught nothing at all. The positive control caught that,
+which is its job.
+
+### 1. Linux P14 quit on CI: send what a window manager sends
+
+There's no Close button for the harness to find on CI. On X11, the window manager draws the
+title bar, outside the app's accessibility tree, and CI's Xvfb has no window manager. On X11,
+a person closes a window this way: the window manager sends the app `WM_DELETE_WINDOW`. So:
+- **If a Close button exists outside any dialog** (Wayland, as under `session.sh`): click it,
+  as now.
+- **Otherwise:** send a `WM_PROTOCOLS`/`WM_DELETE_WINDOW` ClientMessage to the app's
+  top-level window. Find the window by a before/after snapshot of the root window's children
+  on this job's display: the one that appeared since launch and lists `WM_DELETE_WINDOW` in
+  its `WM_PROTOCOLS`. Don't use `_NET_WM_PID` (it reads 2 under `--unshare-pid`), and don't
+  match by name. Use `python3-xlib` from Ubuntu's archive, added to the workflow's `apt`
+  line.
+- **Log which path was taken** and the window ID. The pass condition is unchanged: the
+  process exits within 10 s, with no fallback kill.
+
+### 2. macOS P14's capture: make it an instrument
+
+The capture has five problems:
+- **It needs root.** BPF on macOS needs root, and GitHub's macOS runners allow passwordless
+  `sudo`. Run `sudo -n tcpdump …`, and stop it by the PID you started.
+- **Prove it is listening.** Wait for tcpdump's `listening on pktap` line before the window
+  opens. Without it, report an instrument failure, never "nothing captured".
+- **Attribute packets to the process.** It counts every non-loopback packet on the machine.
+  Once it works, the runner's own traffic would fail the idle check. Keep only packets whose
+  `-k` metadata names the PID this launch produced, and log any packet you drop for that
+  reason.
+- **Include IPv6.** The pattern matches IPv4 only. Loopback is `127.0.0.0/8` and `::1`.
+- **Give the positive control time.** It stops the capture right after the click. Poll for an
+  attributed packet for up to 15 s before stopping.
+
+### 3. macOS `p06`: a targeted lookup first, then the fallback if needed
+
+The reply was right: `click_any`, like all 25 commands in `macos_ui.applescript`, starts with
+`safeContents(w)`, a whole-window walk. That is the F63 class the rebuild meant to avoid.
+
+- **Add one handler,** for example `click_first`. It walks depth-first with `UI elements of`,
+  stops at the first match, has a depth cap, and logs how many nodes it visited.
+- **Use it in p06 only:** for the Explorer tab and pair B's two rows. Leave every other case
+  as is.
+- **Then two normal runs and one `--break`.** If the targeted lookup still can't find the tab
+  or the rows while pair A loads, report it with the node counts. Then the sequential
+  two-launch shape, the fallback the case's own docstring names, is approved. Build it
+  without asking again.
+
+### 4. Dispatches
+
+- **Now,** on the pushed code: Windows P14, one normal and one `--break` run.
+- **After section 1:** Linux P14, one normal and one `--break`.
+- **After section 2:** macOS P14, one normal and one `--break`.
+- **After section 3:** macOS `p06`, two normal and one `--break`.
+
+Same rules as round 8: a normal run that fails is reported, not re-run. Then update the
+record, committed alone.
+
+**Reply:** `235t-b4-stage-b3-round-9.md`.
