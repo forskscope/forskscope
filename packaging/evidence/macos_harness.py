@@ -4224,37 +4224,40 @@ def _p14_check_refusal(label, program_binary, scratch, flag_args):
     return None
 
 
-def _p14_state_forskscope_data_folder(binary, scratch, break_mode):
-    """A `forskscope-data` marker folder beside the program is silently
-    ignored on macOS (`data_location.rs`'s own test:
-    `macos_ignores_the_marker_folder_rather_than_refusing_it`), not
-    refused - there is no placement claim to check here either way, so
-    this state's `check` does not depend on `break_mode` at all: it is
-    the one state with a live window, so it also carries the network
-    check (no non-loopback packet while idle, captured attempt-level
-    via `tcpdump` on `pktap -k`, not a point-in-time sample) and that
-    check's own positive control (*Check for updates* must produce a
-    real one)."""
-    program_dir = scratch / "program"
-    program_dir.mkdir()
-    if not break_mode:
-        (program_dir / "forskscope-data").mkdir()
-    program_binary = program_dir / Path(binary).name
-    shutil.copy2(binary, program_binary)
-    program_binary.chmod(0o755)
+def _p14_state_network(binary, scratch, break_mode):
+    """The one P14 state with a live window on macOS. Review 314/F264:
+    a `forskscope-data` marker folder has no placement claim to check
+    here - `data_location.rs` ignores it on macOS, confirmed by its own
+    test - so this state was never really about that folder; it is
+    named for what it actually checks: no non-loopback packet while
+    idle (captured attempt-level via `tcpdump` on `pktap -k`, not a
+    point-in-time sample), then that same capture mechanism's own
+    positive control (*Check for updates* must produce a real one).
 
+    `--break` (an input, not the expected value): *Check for updates*
+    is clicked *during* the capture window this check reads as "idle",
+    so the one, unconditional "no non-loopback packet" assertion fails
+    for a real reason - there now is one. No second branch decides
+    pass/fail; the later positive-control check below is simply never
+    reached once the first one already failed, the same as every other
+    multi-assertion state in this file."""
     home = scratch / "home"
     home.mkdir()
     tcpdump_proc, tcpdump_log = _p14_check_network_tcpdump_start(scratch)
-    proc = launch(program_binary, [], scratch, home=home)
+    proc = launch(binary, [], scratch, home=home)
     try:
         try:
             wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
         except TimeoutError as exc:
             return str(exc)
+        if break_mode:
+            control_err = _p14_check_network_positive_control()
+            if control_err is not None:
+                return f"network positive control (during the idle capture, --break): {control_err}"
         idle_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log)
         if idle_bad:
             return f"network while idle: {idle_bad!r}"
+
         tcpdump_proc, tcpdump_log = _p14_check_network_tcpdump_start(scratch)
         control_err = _p14_check_network_positive_control()
         control_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log)
@@ -4269,12 +4272,13 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode):
 
 def p14(binary, break_mode=False):
     """RFC-078's P14, rebuilt per review 311/312/handoff 146 B3 rounds
-    3-5's approved method.
+    3-6's approved method.
 
-    - **A `forskscope-data` marker folder beside the program is
-      silently ignored on macOS**, not refused - this is the one state
-      with a live window, so it also carries the network check and its
-      positive control.
+    - **Network** (F264/review 314: not a `forskscope-data` placement
+      claim - `data_location.rs` ignores that folder on macOS - so this
+      state is named for what it actually checks): the one state with a
+      live window, no non-loopback packet while idle, then that same
+      capture's own positive control.
     - **`--private` and `--data-dir` both refuse to start**
       (`data_location.rs`'s `DataLocationError::NotAvailableOnPlatform`,
       confirmed directly against the source: "... is not available on
@@ -4286,7 +4290,8 @@ def p14(binary, break_mode=False):
     (`--private`/`--data-dir`), so the real behaviour is a normal exit-0
     launch instead, and `_p14_check_refusal`'s one rule (reading the
     flag actually passed, never `break_mode` itself - review 313/round
-    5) fails for that real reason.
+    5) fails for that real reason. The network state's own `--break` is
+    described on `_p14_state_network`.
 
     Review 313/round 5: `p14()` runs every state regardless of an
     earlier failure, printing each one's own OK/FAIL line, so a
@@ -4297,7 +4302,7 @@ def p14(binary, break_mode=False):
         scratch = Path(scratch)
 
         states = [
-            ("forskscope-data folder", lambda: _p14_state_forskscope_data_folder(binary, scratch, break_mode)),
+            ("network", lambda: _p14_state_network(binary, scratch, break_mode)),
             (
                 "--private",
                 lambda: _p14_check_refusal(
@@ -4323,10 +4328,9 @@ def p14(binary, break_mode=False):
     if failed:
         return 1
     print(
-        "OK: a forskscope-data marker folder is silently ignored, not refused, and no "
-        "non-loopback network attempt was observed except the documented update check; "
-        "both --private and --data-dir refuse to start, exit 2, with the documented stderr "
-        "message."
+        "OK: no non-loopback network attempt was observed except the documented update "
+        "check; both --private and --data-dir refuse to start, exit 2, with the documented "
+        "stderr message."
     )
     return 0
 

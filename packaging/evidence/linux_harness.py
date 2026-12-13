@@ -134,6 +134,33 @@ def find_by_exact_name(node, exact_name, depth=0, max_depth=60):
     return None
 
 
+def find_by_exact_name_outside_role(node, exact_name, excluded_role, depth=0, max_depth=60):
+    """Like `find_by_exact_name`, but never descends into a subtree whose
+    own root has role `excluded_role` - review 314/round 6's own finding:
+    the About dialog's dismiss button (`about.rs`: `{t(lang, "close")}`,
+    which the English catalog renders as exactly "Close") shares its
+    accessible name with the main window's own chrome "Close" button
+    (`application -> frame 'ForskScope' -> panel -> panel -> filler ->
+    [Minimize, Maximize, Close]`), and P14's normal state leaves the
+    About dialog open (never dismissed) right before quitting - a plain
+    `find_by_exact_name(app, "Close")` can match either one, and which
+    one a depth-first walk reaches first is not something this harness
+    controls. Excluding anything under a `role="dialog"` node (the
+    scrim both Settings and About render) finds only the window chrome's
+    own control."""
+    if depth > max_depth:
+        return None
+    if _name_or_empty(node) == exact_name:
+        return node
+    for i in range(_child_count_or_zero(node)):
+        child = _child_at_or_none(node, i)
+        if child is not None and _role_name_or_empty(child) != excluded_role:
+            found = find_by_exact_name_outside_role(child, exact_name, excluded_role, depth + 1, max_depth)
+            if found is not None:
+                return found
+    return None
+
+
 def find_by_role_and_name(node, role_name, exact_name, depth=0, max_depth=60):
     """Like `find_by_exact_name`, but also requires the AT-SPI role name to
     match - RFC-078 B4 stage B2 round 2 (review 300 item 5): the tab bar's
@@ -3152,10 +3179,31 @@ def _p14_quit_via_close_button(app, proc, real_pid=None, timeout=10):
     seconds of this click. Returns True if the process exited on its
     own within `timeout`; the caller must not fall back to a kill
     silently and call this success - a fallback-to-kill is itself a
-    finding to report, not hide."""
-    close_btn = find_by_exact_name(app, "Close")
+    finding to report, not hide.
+
+    Review 314/round 6: a plain name search for "Close" is ambiguous -
+    the About dialog's own dismiss button (`about.rs`) renders as the
+    same exact text and is left open at this point in the normal
+    state's own flow (the positive control opens it and nothing
+    closes it again before this call), so which "Close" a depth-first
+    walk reaches first was the quit flake's real cause, not a timing
+    issue. `find_by_exact_name_outside_role` finds only the one
+    outside any `role="dialog"` subtree - the window chrome's own
+    `panel > panel > filler > [Minimize, Maximize, Close]`. What was
+    clicked is logged (name, role, and its parent's role) so a future
+    failure here says exactly which control it found, if any."""
+    close_btn = find_by_exact_name_outside_role(app, "Close", "dialog")
     if close_btn is None:
         return False
+    try:
+        parent = close_btn.get_parent()
+        parent_role = _role_name_or_empty(parent) if parent is not None else "<none>"
+    except GLib.GError:
+        parent_role = "<unreadable>"
+    print(
+        f"_p14_quit_via_close_button: clicking name={_name_or_empty(close_btn)!r} "
+        f"role={_role_name_or_empty(close_btn)!r} parent_role={parent_role!r}"
+    )
     click(close_btn)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

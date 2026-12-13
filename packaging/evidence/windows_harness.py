@@ -4673,16 +4673,87 @@ def _p14_check_network_positive_control(win):
     """Clicking *Check for updates* (`installation.md`'s one documented
     exception) must be reachable: Settings -> the "ℹ" *About
     ForskScope* button -> *Check for updates*. Returns an error string,
-    or `None`."""
-    if not _p14_find_and_click(win, "Settings", timeout=LAUNCH_TIMEOUT_S):
-        return "could not find the Settings button"
-    time.sleep(0.3)
+    or `None`.
+
+    Opens Settings first only if it is not already open - mirroring
+    `linux_harness.py`'s own positive control, needed for the `--break`
+    path (the checkbox step, and so the Settings-open step, never ran)
+    and for the normal path once it also opens Settings itself for the
+    checkbox (review 313/314)."""
+    if find_exact(win, "About ForskScope", control_type="Button") is None:
+        if not _p14_find_and_click(win, "Settings", timeout=LAUNCH_TIMEOUT_S):
+            return "could not find the Settings button"
+        time.sleep(0.3)
     if not _p14_find_and_click(win, "About ForskScope", timeout=LAUNCH_TIMEOUT_S):
         return "could not find the About ForskScope button"
     time.sleep(0.3)
     if not _p14_find_and_click(win, "Check for updates", timeout=LAUNCH_TIMEOUT_S):
         return "could not find the Check for updates button"
     return None
+
+
+def _p14_toggle_hide_dotfiles_checkbox(win):
+    """Settings -> *Advanced* (a disclosure toggle, closed by default -
+    `modal.rs`'s `show_advanced`) -> the *Hide hidden files* checkbox,
+    toggled through UIA's Toggle pattern rather than Invoke: a
+    checkbox's own `ToggleState` (0 off/1 on/2 indeterminate) is read
+    back before and after, so this can tell a real toggle from a click
+    that landed somewhere else, unlike `invoke()` alone. Review 314:
+    this checkbox is not behind the same native-widget limitation
+    `p12`'s drop-downs are - that excuse was never about this control.
+    Returns `None` on success, or an error string."""
+    if not _p14_find_and_click(win, "Settings", timeout=LAUNCH_TIMEOUT_S):
+        return "could not find the Settings button"
+    time.sleep(0.3)
+    try:
+        wait_and_invoke(win, "Advanced", timeout_s=LAUNCH_TIMEOUT_S)
+    except RuntimeError as exc:
+        return f"could not find/click the Advanced disclosure toggle: {exc}"
+    time.sleep(0.3)
+    checkbox = None
+    deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+    while time.monotonic() < deadline and checkbox is None:
+        checkbox = find_exact(win, "Hide hidden files", control_type="CheckBox")
+        if checkbox is None:
+            time.sleep(POLL_INTERVAL_S)
+    if checkbox is None:
+        return "could not find the 'Hide hidden files' checkbox"
+    try:
+        before_state = checkbox.get_toggle_state()
+        checkbox.toggle()
+        after_state = checkbox.get_toggle_state()
+    except Exception as exc:  # noqa: BLE001 - report, don't mask, a UIA/COM failure here
+        return f"toggling the 'Hide hidden files' checkbox raised: {exc}"
+    if after_state == before_state:
+        return f"toggling did not change the checkbox's reported ToggleState ({before_state})"
+    return None
+
+
+def _p14_quit_app(win, proc, timeout_s=LAUNCH_TIMEOUT_S):
+    """Closes the top-level window through pywinauto's own window-level
+    `close()` (a real close request to the OS, the Windows analogue of
+    clicking the title bar's native Close control - not a button found
+    by name, since the Settings dialog's own *Close* button (already
+    used elsewhere in this file) shares that exact name and is left
+    open at this point, same as Linux leaves its Settings dialog open
+    before quitting). A real close lets exit-time persistence run,
+    unlike `terminate()`. Returns `True` once the process has actually
+    exited (`psutil.pid_exists`, the same liveness check P08's Exit
+    sub-case uses - not just that the window went away), `False`
+    otherwise; the caller must not fall back to `terminate()` and call
+    this success. Not independently confirmed - no Windows host here."""
+    import psutil  # noqa: PLC0415
+
+    try:
+        win.close()
+    except Exception:  # noqa: BLE001 - report via the liveness check below, not here
+        pass
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if not psutil.pid_exists(proc.pid):
+            return True
+        time.sleep(POLL_INTERVAL_S)
+    return False
 
 
 def _p14_network_audit_enable():
@@ -4748,17 +4819,23 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
 
 
 def _p14_state_normal(binary, scratch, break_mode, roots):
-    """Normal launch, plus the network idle check and its positive
-    control. Unlike Linux's normal state, this one does not flip any
-    input on `break_mode` - there is no reliably-driven native control
-    to change here (the same pre-existing limitation `p12`'s docstring
-    already names for Windows), so its `check` has nothing that could
-    vary by `break_mode` either."""
-    del break_mode
+    """Normal launch: a real Settings change (the *Hide hidden files*
+    checkbox, via UIA's Toggle pattern) is made and quit through a real
+    window close (not `terminate()`), then `settings.json`'s own saved
+    value is checked - the Linux shape (review 313/314's own
+    correction: `p12`'s "no reliably-driven native control" excuse was
+    about its drop-downs, not this checkbox). The network idle check
+    and its positive control (*Check for updates*) run here too.
+
+    `--break` (an input, not the expected value): the checkbox is
+    never clicked, so `hide_dotfiles` stays unset/false and the
+    unconditional check below (it never reads `break_mode` - only the
+    setup above does) fails for a real reason."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
     proc = launch(binary, [], scratch)
+    quit_ok = False
     try:
         try:
             app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
@@ -4767,6 +4844,12 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
         idle_bad = _p14_network_audit_check(str(binary), since)
         if idle_bad:
             return f"normal, network while idle: {idle_bad!r}"
+
+        if not break_mode:
+            toggle_err = _p14_toggle_hide_dotfiles_checkbox(win)
+            if toggle_err is not None:
+                return f"normal: {toggle_err}"
+
         since_control = datetime.now(timezone.utc)
         control_err = _p14_check_network_positive_control(win)
         if control_err is not None:
@@ -4782,11 +4865,29 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
                 "normal, network positive control: clicking Check for updates produced "
                 "no logged non-loopback connection attempt"
             )
+
+        quit_ok = _p14_quit_app(win, proc)
+        if not quit_ok:
+            return "normal: closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
     finally:
-        terminate(proc)
+        if not quit_ok:
+            terminate(proc)
     after = _p14_snapshot(roots)
     if not _p14_changed(before, after):
         return "normal: no writes observed at all - the capture itself may be broken"
+
+    settings_path = resolve_config_dir() / "settings.json"
+    saved_hide_dotfiles = None
+    if settings_path.exists():
+        try:
+            saved_hide_dotfiles = json.loads(settings_path.read_text()).get("payload", {}).get("hide_dotfiles")
+        except (json.JSONDecodeError, OSError):
+            saved_hide_dotfiles = None
+    if saved_hide_dotfiles is not True:
+        return (
+            f"normal: settings.json's saved hide_dotfiles is {saved_hide_dotfiles!r}, not True - "
+            "the checkbox click (skipped under --break) was not correctly saved"
+        )
     return None
 
 
