@@ -3192,8 +3192,15 @@ def _p14_x11_find_new_delete_window(before_ids, timeout=10):
     """Polls for a root-level window that appeared since `before_ids`
     and advertises `WM_DELETE_WINDOW` in its `WM_PROTOCOLS` - what a
     window manager would otherwise target on a title-bar Close click.
-    Returns `(display, window)`, or `(None, None)` if none ever
-    appears; the caller owns closing the returned display."""
+    Returns `(display, window, error)`: `error` is `None` and `window`
+    is set once exactly one candidate exists; `window` is `None` with
+    `error` also `None` if none ever appeared; `window` is `None` with
+    `error` set (naming every candidate's ID and `WM_CLASS`) if more
+    than one appeared at once - GTK can create more than one top-level
+    window, and guessing which one is the real quit target would be
+    worse than refusing (review 318/round 10 §3). The caller owns
+    closing the returned display, only given on the single-candidate
+    success path."""
     from Xlib import display as xlib_display
 
     d = xlib_display.Display()
@@ -3201,6 +3208,7 @@ def _p14_x11_find_new_delete_window(before_ids, timeout=10):
     wm_delete_atom = d.intern_atom("WM_DELETE_WINDOW")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        candidates = []
         for w in d.screen().root.query_tree().children:
             if w.id in before_ids:
                 continue
@@ -3209,10 +3217,27 @@ def _p14_x11_find_new_delete_window(before_ids, timeout=10):
             except Exception:
                 continue
             if prop is not None and wm_delete_atom in prop.value:
-                return d, w
+                candidates.append(w)
+        if len(candidates) == 1:
+            return d, candidates[0], None
+        if len(candidates) > 1:
+            details = []
+            for w in candidates:
+                try:
+                    wm_class = w.get_wm_class()
+                except Exception:
+                    wm_class = None
+                details.append(f"{w.id:#x} (WM_CLASS={wm_class!r})")
+            d.close()
+            return (
+                None,
+                None,
+                f"{len(candidates)} new WM_DELETE_WINDOW-capable windows found, expected "
+                f"exactly one: {', '.join(details)}",
+            )
         time.sleep(0.3)
     d.close()
-    return None, None
+    return None, None, None
 
 
 def _p14_x11_send_delete_window(d, window):
@@ -3272,7 +3297,10 @@ def _p14_quit_via_close_button(app, proc, before_windows, real_pid=None, timeout
         )
         click(close_btn)
     else:
-        d, window = _p14_x11_find_new_delete_window(before_windows, timeout=timeout)
+        d, window, find_err = _p14_x11_find_new_delete_window(before_windows, timeout=timeout)
+        if find_err is not None:
+            print(f"_p14_quit_via_close_button: {find_err}")
+            return False
         if window is None:
             print("_p14_quit_via_close_button: no AT-SPI Close button outside a dialog, and no new WM_DELETE_WINDOW-capable window found")
             return False
