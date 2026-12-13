@@ -4367,6 +4367,26 @@ CASES = {
 }
 
 
+def _require_ci_environment():
+    """Review 315/round 7, the Windows analogue: several cases here
+    (`p01`'s cold launch, `p02`, the mergetool sub-test, others) call
+    `launch()` with no `home=` override at all, so they run against the
+    real `$HOME` - `dirs_next::config_dir()` then resolves to the real
+    `~/Library/Application Support/forskscope` - and there is no macOS
+    equivalent of `session.sh`'s own isolated `$HOME` to run this
+    against instead. The same 2026-12-09 class of incident, with no
+    sandboxed alternative - refuses unconditionally off CI."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return
+    print(
+        "macos_harness.py: several cases here run against the real $HOME (no "
+        "session.sh-equivalent isolation exists on macOS) - refusing to run outside CI, "
+        "where GITHUB_ACTIONS=true is set automatically.",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+
 def main():
     args = sys.argv[1:]
     break_mode = "--break" in args
@@ -4377,6 +4397,7 @@ def main():
             file=sys.stderr,
         )
         return 2
+    _require_ci_environment()
     case, binary = args
     return CASES[case](str(Path(binary).resolve()), break_mode=break_mode)
 

@@ -4696,12 +4696,15 @@ def _p14_toggle_hide_dotfiles_checkbox(win):
     """Settings -> *Advanced* (a disclosure toggle, closed by default -
     `modal.rs`'s `show_advanced`) -> the *Hide hidden files* checkbox,
     toggled through UIA's Toggle pattern rather than Invoke: a
-    checkbox's own `ToggleState` (0 off/1 on/2 indeterminate) is read
-    back before and after, so this can tell a real toggle from a click
-    that landed somewhere else, unlike `invoke()` alone. Review 314:
-    this checkbox is not behind the same native-widget limitation
-    `p12`'s drop-downs are - that excuse was never about this control.
-    Returns `None` on success, or an error string."""
+    checkbox's own `ToggleState` (0 off/1 on/2 indeterminate) is polled
+    until it actually changes (review 315/round 7: the web view's
+    accessibility tree updates asynchronously, so one read right after
+    `toggle()` can still report the old value), so this can tell a real
+    toggle from a click that landed somewhere else, unlike `invoke()`
+    alone. Review 314: this checkbox is not behind the same
+    native-widget limitation `p12`'s drop-downs are - that excuse was
+    never about this control. Returns `None` on success, or an error
+    string."""
     if not _p14_find_and_click(win, "Settings", timeout=LAUNCH_TIMEOUT_S):
         return "could not find the Settings button"
     time.sleep(0.3)
@@ -4721,11 +4724,24 @@ def _p14_toggle_hide_dotfiles_checkbox(win):
     try:
         before_state = checkbox.get_toggle_state()
         checkbox.toggle()
-        after_state = checkbox.get_toggle_state()
     except Exception as exc:  # noqa: BLE001 - report, don't mask, a UIA/COM failure here
         return f"toggling the 'Hide hidden files' checkbox raised: {exc}"
+    # Review 315/round 7: the web view's own accessibility tree updates
+    # asynchronously, so a `get_toggle_state()` read immediately after
+    # `toggle()` can still report the pre-toggle value even though the
+    # click itself landed correctly - poll for it to actually change
+    # instead of reading it exactly once.
+    after_state = before_state
+    deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+    while time.monotonic() < deadline and after_state == before_state:
+        try:
+            after_state = checkbox.get_toggle_state()
+        except Exception as exc:  # noqa: BLE001
+            return f"reading the checkbox's ToggleState after toggling raised: {exc}"
+        if after_state == before_state:
+            time.sleep(POLL_INTERVAL_S)
     if after_state == before_state:
-        return f"toggling did not change the checkbox's reported ToggleState ({before_state})"
+        return f"toggling did not change the checkbox's reported ToggleState ({before_state}) within {LAUNCH_TIMEOUT_S}s"
     return None
 
 
@@ -5100,6 +5116,27 @@ CASES = {
 }
 
 
+def _require_ci_environment():
+    """Review 315/round 7: `clear_config_dir` (P08/P12/P14's own setup)
+    `rmtree`s the real `%APPDATA%\\forskscope` from 14 call sites, and
+    there is no Windows equivalent of `session.sh`'s own isolated
+    `$HOME`/XDG set to run this against instead - the 2026-12-09 class
+    of incident (a local run reaching the owner's own real app state),
+    but with no sandboxed alternative to isolate into. So, unlike
+    Linux's `_require_isolated_environment`, this refuses unconditionally
+    off CI - there is no "run it locally this other way" to point to."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return
+    print(
+        "windows_harness.py: every case here can delete the real "
+        "%APPDATA%\\forskscope (clear_config_dir) - refusing to run outside CI, where "
+        "GITHUB_ACTIONS=true is set automatically. There is no isolated-session "
+        "equivalent to run this against locally on Windows.",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+
 def main():
     args = sys.argv[1:]
     break_mode = "--break" in args
@@ -5110,6 +5147,7 @@ def main():
             file=sys.stderr,
         )
         return 2
+    _require_ci_environment()
     case, binary = args
     return CASES[case](str(Path(binary).resolve()), break_mode=break_mode)
 
