@@ -4664,6 +4664,24 @@ def _p14_find_and_click(win, name_substring, timeout=10):
             break
         time.sleep(POLL_INTERVAL_S)
     if elem is None:
+        # Round 9's own first-ever real-CI dispatch of this code hit
+        # exactly this failure (both normal and --break) with no prior
+        # local Windows verification to explain it - diagnostic only,
+        # not a fix: dump what buttons actually exist so the next round
+        # has something to go on instead of re-running blind.
+        try:
+            names = []
+            for d in win.descendants(control_type="Button"):
+                try:
+                    names.append(d.window_text())
+                except Exception:  # noqa: BLE001
+                    continue
+            print(
+                f"_p14_find_and_click: never found a Button containing {name_substring!r}; "
+                f"{len(names)} Button(s) present: {names[:30]!r}"
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"_p14_find_and_click: never found a Button containing {name_substring!r}; dump failed: {exc!r}")
         return False
     invoke(elem)
     return True
