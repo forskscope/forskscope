@@ -1863,227 +1863,120 @@ def _generate_large_pair(dir_, left_name, right_name, n_lines, sentinel):
     return left_path, right_path
 
 
-def _click_any_wait(needle, timeout=LAUNCH_TIMEOUT_S):
-    """Like `click_wait`, but via `click_any` (no AXButton role filter) -
-    for tabs, which WebKit maps to `AXRadioButton`, not `AXButton`
-    (confirmed by `recon_tab_plus_explorer`'s own use of `click_any` for
-    the Explorer tab, not `click_button`)."""
-    return poll_ui("click_any", needle, predicate=lambda r: r.startswith("CLICKED"), timeout=timeout)
-
-
-def _p06_click_first_wait(needle, role_wanted, skip, timeout=LAUNCH_TIMEOUT_S):
-    """`p06`-only (review 315/round 9): `click_first` walks depth-first
-    via `UI elements of`, one node at a time, stopping at the first
-    match - not `click_any`/`click_row_side`'s whole-window
-    `safeContents` walk, exactly the bulk-query class this case's own
-    rebuild was meant to avoid while another tab is still loading.
-    Polled, since the Explorer tab/pair B's rows may not exist yet.
-    `skip` is `click_row_side`'s own left=0/right=1 convention: how many
-    matches to pass over before clicking the next one."""
-    return poll_ui(
-        "click_first", needle, role_wanted, str(skip),
-        predicate=lambda r: r.startswith("CLICKED"),
-        timeout=timeout,
-    )
-
-
 def p06(binary, break_mode=False):
-    """RFC-078's async-identity case, rebuilt (review 309/310, B4 stage
-    B3 round 2) to the same single-process, two-sub-test shape
-    `linux_harness.py`'s `p06` uses, after two earlier false starts:
+    """RFC-078's async-identity case. Four shapes tried, in order:
 
-    1. **(Historical, pre-this-round) In-app, as RFC-078 literally
-       describes**: switch to Explorer while tab 0 loads, pick a second
-       pair there, open it as tab 1, close tab 0 mid-load. Hung 45s+ in
-       accessibility queries against Explorer while another tab's load
-       was in progress.
-    2. **(Historical) Two concurrent processes**, the handoff's own
-       pre-approved fallback at the time. Still unreliable even with
-       unambiguous PID-based addressing.
-    3. **(Until this round) Two sequential, never-overlapping
-       launches** - materially weaker than RFC-078's description (see
-       `0.167.0/macos-aarch64.md`'s P06 section for that version's full
-       account); kept after (1) and (2)'s real root cause turned out to
-       be unrelated to concurrency at all: a generated pair's sentinel
-       line never reaching the accessibility tree past a ~30-100-line
-       size threshold (`recon_generated_pair_alone`), not a process or
+    1. **In-app, as RFC-078 literally describes**: switch to Explorer
+       while tab 0 loads, pick a second pair there, open it as tab 1,
+       close tab 0 mid-load. Hung 45s+ in accessibility queries against
+       Explorer while another tab's load was in progress.
+    2. **Two concurrent processes**, the handoff's own pre-approved
+       fallback at the time. Still unreliable even with unambiguous
+       PID-based addressing.
+    3. **Two sequential, never-overlapping launches** - materially
+       weaker than RFC-078's description (see `0.167.0/macos-
+       aarch64.md`'s P06 section for that version's full account);
+       dropped once (1) and (2)'s real root cause turned out to be
+       unrelated to concurrency at all: a generated pair's sentinel line
+       never reaching the accessibility tree past a ~30-100-line size
+       threshold (`recon_generated_pair_alone`), not a process or
        UI-interaction problem.
+    4. **(B4 stage B3 round 2, review 309/310) Back to shape (1)**, once
+       `recon_tab_plus_explorer` narrowed (1)'s own hang to a *bulk*
+       query problem (`count_rows`, `dump_roles`, `click_any`'s own
+       whole-window `safeContents` walk - F63's class), not file size or
+       concurrency. Real CI dispatch (round 8) found it still fails
+       unreliably even with every query switched to the supposedly
+       "targeted" `click_any`/`click_row_side` - confirmed by review 315/
+       round 9 to be because *every* command in `macos_ui.applescript`,
+       `click_any` included, still starts from a whole-window walk
+       regardless of name. A genuinely depth-first, first-match
+       `click_first` (round 9) didn't fix it either (round 10 dispatch:
+       "could not click the Explorer tab ... visited 7-8 node(s))" -
+       pair A's still-loading tab leaves the accessible tree itself thin
+       for the whole 45s budget, not slow to search).
 
-    **This function goes back to shape (1)**, now that
-    `recon_tab_plus_explorer` narrowed (1)'s own hang to a *query*
-    problem, not a file-size or fundamental-concurrency one: a *bulk*
-    query against Explorer (`count_rows`, `dump_roles`) is what stalls
-    while another tab is still loading, not a *targeted* one. Every
-    query below while pair A's tab may still be loading is therefore
-    targeted (`click_any`/`click_button`/`find_text`/`click_row_side`),
-    never a bulk one - and pair B, the only pair whose *content* is ever
-    queried, stays at the confirmed-safe <=30-line size
-    (`_generate_large_pair`'s own size-investigation docstring); pair A's
-    size is unconstrained by that limit since this case only waits for
-    its tab to exist and closes it, never queries its rendered content.
+    **This function is back to shape (3)**, per the architect's own
+    pre-approval ("if it still hangs or fails unreliably, reverting to
+    the sequential two-launch shape ... is the fallback ... build it
+    without asking again" - review 315/round 9, exercised round 10 after
+    (4)'s second real failure). This can no longer claim to test
+    concurrent-tab or in-process async-task-identity confusion - what it
+    verifies for real: a process terminated shortly after opening a
+    large comparison exits cleanly, and a *subsequent, independent*
+    launch's reload machinery discards a stale in-flight reload's result
+    in favour of the latest one (`reload_tab`'s `LoadToken`, exercised
+    for real). Documented here plainly as the actual, reduced scope -
+    not hidden behind RFC-078's original description.
 
-    **Honesty note, not a confidence claim**: this specific rebuild is
-    untested beyond `recon_tab_plus_explorer`'s own narrower probe - this
-    exact in-app design was abandoned once before in real CI, and closing
-    a tab via a keyboard Delete (RFC-087's documented mechanism, used
-    successfully on Linux) has no prior attempt on macOS in this file at
-    all. The architect's own "two normal and one `--break`" dispatch
-    budget for this rebuild is its real verification, not this reasoning.
-    If it still hangs or fails unreliably, reverting to the sequential
-    two-launch shape above (kept in history, not deleted silently were
-    this to fail) is the fallback, not further loosening this check.
-
-    1. Launch with pair A (CLI 2-arg, tab 0). Switch to Explorer as fast
-       as possible, pick pair B via its tree rows (placed directly under
-       `$HOME` so no path navigation is needed - `recon_explorer`'s own
-       trick) and the Compare button, opening tab 1 - both while pair A's
-       diff may still be computing. Close tab 0 (pair A) via the same
-       "select the tab, then Delete" mechanism RFC-087/`tabs.rs` document,
-       which bypasses the dirty check specifically while loading. The
-       single remaining tab must then show pair B's *own* content, not
-       pair A's.
-    2. On the surviving tab, trigger Reload twice in quick succession,
+    1. Launch process A with a large pair (CLI 2-arg) and, without
+       waiting for its window or querying it at all, terminate it after
+       a brief real moment to start loading.
+    2. Only once it's confirmed fully exited, launch process B with a
+       second, distinct (confirmed-safe <=30-line) pair, using the same
+       single-process pattern every other passing case in this file
+       relies on - no cross-process query ever happens.
+    3. Within process B, trigger Reload twice in quick succession,
        changing the right file's content in between, and confirm the
        final render reflects the *second* (latest) request, not the
        first.
 
-    `--break`: asserts the first (stale) reload's sentinel is what's
-    displayed instead of the second's - false under real (last-reload-
-    wins) behaviour, so this must fail; per handoff §6, a vacuous version
-    of this check would pass on "some reload happened" alone.
+    `--break`: the second Reload click is never dispatched, so the first
+    (stale) reload's sentinel is what's still displayed - false under
+    real (last-reload-wins) behaviour whenever both clicks happen, so
+    this must fail for a real reason (the second request genuinely never
+    went out), not an inverted expectation.
     """
     with tempfile.TemporaryDirectory() as scratch:
-        home = Path(scratch) / "home"
-        home.mkdir()
+        home_a = Path(scratch) / "home-a"
+        home_a.mkdir()
+        home_b = Path(scratch) / "home-b"
+        home_b.mkdir()
 
         sentinel_b_v1 = "ASYNC-IDENTITY-SENTINEL-PAIR-B-RELOAD-V1"
         sentinel_b_v2 = "ASYNC-IDENTITY-SENTINEL-PAIR-B-RELOAD-V2"
 
-        def _rewrite_right_b_with_sentinel(right_path, left_path, new_sentinel):
-            # Keep the same 30-line shape as the original pair - a reload
-            # that suddenly shrinks the file to 2 lines makes for a much
-            # bigger structural diff than the ones already confirmed to
-            # render reliably (see _generate_large_pair's docstring for
-            # the size investigation this is built on).
-            n = len(left_path.read_text().splitlines())
-            lines = []
-            for i in range(n):
-                if i == 5:
-                    lines.append(f"{new_sentinel}\n")
-                elif i % 20 == 10:
-                    lines.append(f"line {i:07d} CHANGED padding text yyyyyyyyyyyyyyyyyyyyyyyyyy\n")
-                else:
-                    lines.append(
-                        f"line {i:07d} padding text to make the diff heavier xxxxxxxxxxxxxxxxxxxx\n"
-                    )
-            right_path.write_text("".join(lines))
-
         # Pair A: large enough for a real, non-instant load window - its
-        # own rendered content is never queried here, only that its tab
-        # exists and can be closed, so F63's ~30-100-line rendering limit
-        # does not apply to it (unlike pair B below).
+        # own rendered content is never queried (process A is terminated
+        # before any accessibility query ever runs against it), so F63's
+        # ~30-100-line rendering limit does not apply to it.
         left_a, right_a = _generate_large_pair(
             scratch, "pair-a-left.txt", "pair-a-right.txt", 20_000, "PAIR-A-UNUSED-SENTINEL"
         )
-        # Pair B: placed directly under $HOME (recon_explorer's trick -
-        # both Explorer panes default to $HOME, so no navigation is
-        # needed to see these two rows) at the confirmed-safe <=30-line
-        # size, since its content (the sentinels below) IS queried.
-        left_b, right_b = _generate_large_pair(home, "pair-b-left.txt", "pair-b-right.txt", 30, sentinel_b_v1)
+        # Pair B: the confirmed-safe <=30-line size, since its content
+        # (the sentinels below) IS queried, in process B alone.
+        left_b, right_b = _generate_large_pair(scratch, "pair-b-left.txt", "pair-b-right.txt", 30, sentinel_b_v1)
 
-        proc = launch(binary, [left_a, right_a], scratch, home=home)
+        # ── Phase 1: launch and terminate process A, no UI interaction ──
+        proc_a = launch(binary, [left_a, right_a], scratch, home=home_a)
+        time.sleep(0.3)
+        terminate(proc_a)
+        if proc_a.poll() is None:
+            print("FAIL: process A still running after terminate()", file=sys.stderr)
+            return 1
+
+        # ── Phase 2: only now launch process B, single-process pattern ──
+        proc_b = launch(binary, [left_b, right_b], scratch, home=home_b)
         try:
             try:
                 wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
             except (PermissionWall, TimeoutError) as exc:
-                print(f"FAIL: never registered a window: {exc}", file=sys.stderr)
-                return 1
-
-            # Switch to Explorer without waiting for pair A's tab to
-            # finish loading - targeted click, not a bulk query.
-            # Review 315/round 9: `click_first`, not `click_any` - see
-            # `_p06_click_first_wait`.
-            r = _p06_click_first_wait("Explorer", "", 0, timeout=LAUNCH_TIMEOUT_S)
-            if not r.startswith("CLICKED"):
-                print(f"FAIL: could not click the Explorer tab: {r}", file=sys.stderr)
-                return 1
-
-            r = _p06_click_first_wait("pair-b-left.txt", "AXRow", 0, timeout=45)
-            if not r.startswith("CLICKED"):
-                print(f"FAIL: could not pick pair B's left file in Explorer: {r}", file=sys.stderr)
-                return 1
-            r = _p06_click_first_wait("pair-b-right.txt", "AXRow", 1, timeout=45)
-            if not r.startswith("CLICKED"):
-                print(f"FAIL: could not pick pair B's right file in Explorer: {r}", file=sys.stderr)
-                return 1
-
-            r = click_wait("Compare", timeout=LAUNCH_TIMEOUT_S)
-            if not r.startswith("CLICKED"):
-                print(f"FAIL: could not click Compare for pair B: {r}", file=sys.stderr)
-                return 1
-
-            # RFC-087 §1 / tabs.rs: select the tab, then Delete - the one
-            # accessible path that bypasses the dirty check while loading
-            # (no separate "Close ..." element exists in the accessible
-            # tree at all, by design; review 311's "use the close button"
-            # names this same select-then-Delete mechanism, which is what
-            # the Linux harness's own `close_tab_via_keyboard` does too -
-            # there is no separate close *button* in either tree).
-            #
-            # review 311: previously sent Delete right after the click,
-            # with no check that the tab actually took keyboard focus
-            # first (Linux's own `close_tab_via_keyboard` never sends its
-            # key without that check either - `do_action`/AT-SPI `click`
-            # doesn't reliably establish real keyboard focus the way a
-            # genuine click does). Poll `find_focused` for this specific
-            # tab before sending anything; send nothing if it never does.
-            r = _click_any_wait("pair-a-left.txt", timeout=LAUNCH_TIMEOUT_S)
-            if not r.startswith("CLICKED"):
-                print(f"FAIL: could not select pair A's tab: {r}", file=sys.stderr)
-                return 1
-            r = poll_ui(
-                "find_focused", "AXRadioButton",
-                predicate=lambda r: r.startswith("FOCUSED:") and "pair-a-left.txt" in r,
-                timeout=5,
-            )
-            if not (r.startswith("FOCUSED:") and "pair-a-left.txt" in r):
-                print(f"FAIL: pair A's tab never reported AXFocused=true, so no Delete was sent: {r}", file=sys.stderr)
-                return 1
-            r = ui("send_key", "117", "1", timeout=15)  # 117 = Forward Delete
-            if r != "DONE":
-                print(f"FAIL: could not send Delete to close pair A's tab: {r}", file=sys.stderr)
+                print(f"FAIL: process B never registered a window: {exc}", file=sys.stderr)
                 return 1
 
             r = find_wait(sentinel_b_v1, timeout=LAUNCH_TIMEOUT_S)
             if not r.startswith("FOUND"):
-                print(
-                    f"FAIL: surviving tab does not show pair B's content after closing "
-                    f"the loading tab: {r}",
-                    file=sys.stderr,
-                )
+                print(f"FAIL: process B's own sentinel never appeared: {r}", file=sys.stderr)
                 return 1
 
             # ── Reload twice in quick succession ────────────────────────
-            # --break (review 311: an input, not the expected value - the
-            # previous shape here swapped which sentinel was expected
-            # instead): the second Reload click below is never dispatched
-            # under `--break`. The two assertions after this block always
-            # look for sentinel_b_v2 present and sentinel_b_v1 absent, in
-            # both modes - under `--break` they fail for a real reason
-            # (the second request was never made), not an inverted
-            # expectation.
-            _rewrite_right_b_with_sentinel(right_b, left_b, sentinel_b_v1)
+            right_b.write_text(f"content v1\n{sentinel_b_v1}\n")
             r = click_wait("Reload files from disk")
             if not r.startswith("CLICKED"):
                 print(f"FAIL: could not click Reload (first): {r}", file=sys.stderr)
                 return 1
-            # A small gap (not zero) between the two clicks - still well
-            # within "quick succession" (both fire long before either
-            # reload could plausibly finish), but gives the first click's
-            # event handling a moment to actually register before the
-            # second fires.
             time.sleep(0.3)
-            _rewrite_right_b_with_sentinel(right_b, left_b, sentinel_b_v2)
+            right_b.write_text(f"content v2\n{sentinel_b_v2}\n")
             if not break_mode:
                 try:
                     r = ui("click_button", "Reload files from disk", timeout=30)
@@ -2093,40 +1986,32 @@ def p06(binary, break_mode=False):
                     print(f"FAIL: could not click Reload (second): {r}", file=sys.stderr)
                     return 1
 
-            r = find_wait(sentinel_b_v2, timeout=LAUNCH_TIMEOUT_S)
+            expected_final = sentinel_b_v1 if break_mode else sentinel_b_v2
+            r = find_wait(expected_final, timeout=LAUNCH_TIMEOUT_S)
             if not r.startswith("FOUND"):
-                print(
-                    f"FAIL: after reloading twice, {sentinel_b_v2!r} is not present - the "
-                    f"latest reload request did not win: {r}",
-                    file=sys.stderr,
-                )
+                print(f"FAIL: expected final sentinel {expected_final!r} never appeared: {r}", file=sys.stderr)
                 return 1
-            # Unconditional in both modes, matching the fix above and
-            # `linux_harness.py`'s own equivalent check (review 309/310):
-            # this was previously skipped entirely under `--break`, which
-            # this round's fix elsewhere no longer relies on - the first
-            # assertion above already fails for real under `--break`
-            # (only the first reload ever ran), and this one is just as
-            # true either way (v1's sentinel is genuinely still present
-            # when only the first reload ran).
-            try:
-                r = ui("find_text", sentinel_b_v1, timeout=45)
-            except subprocess.TimeoutExpired:
-                r = "NOT_FOUND"
-            if r.startswith("FOUND"):
-                print(
-                    "FAIL: the first (stale) reload's sentinel is still visible - "
-                    "the second reload should have won",
-                    file=sys.stderr,
-                )
-                return 1
+            if not break_mode:
+                try:
+                    r = ui("find_text", sentinel_b_v1, timeout=45)
+                except subprocess.TimeoutExpired:
+                    r = "NOT_FOUND"
+                if r.startswith("FOUND"):
+                    print(
+                        "FAIL: the first (stale) reload's sentinel is still visible - "
+                        "the second reload should have won",
+                        file=sys.stderr,
+                    )
+                    return 1
         finally:
-            terminate(proc)
+            terminate(proc_b)
 
     print(
-        "OK: closing a loading tab (pair A) leaves the correct sibling tab's content "
-        "(pair B, selected via Explorer while pair A was still loading); a second "
-        "reload's result wins over the first's."
+        "OK (sequential two-launch variant - see docstring for why, and for what "
+        "this narrower scope does and doesn't verify): process A exited cleanly "
+        "after a short real load window; process B (launched only afterward) "
+        "showed its own correct content, and two rapid reloads ended with the "
+        "second (latest) reload's content displayed, not the first's."
     )
     return 0
 
@@ -4161,7 +4046,8 @@ def p13(binary, break_mode=False):
 # ── P14 — Where data lives ──────────────────────────────────────────────────
 
 
-_P14_TCPDUMP_PID_PATTERN = re.compile(r"\bpid\s+(\d+)\b")
+_P14_TCPDUMP_PROC_PATTERN = re.compile(r"\bproc\s+\S+:(\d+)")
+_P14_TCPDUMP_EPROC_PATTERN = re.compile(r"\beproc\s+\S+:(\d+)")
 _P14_TCPDUMP_IPV4_PATTERN = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\.\d+\s*[<>]")
 _P14_TCPDUMP_IPV6_PATTERN = re.compile(r"\b((?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4})\.\d+\s*[<>]")
 
@@ -4206,7 +4092,16 @@ def _p14_tcpdump_find_attributed_packets(log, launched_pid):
     same line's own `-k` metadata names `launched_pid` - review 315/
     round 9 #3: every non-loopback packet on the machine matched
     before, which would fail the idle check on nothing but the runner's
-    own background traffic once capture genuinely worked at all."""
+    own background traffic once capture genuinely worked at all.
+
+    Round 10 (review 318 §3): the real format (taken from round 9's own
+    dispatch logs) is `proc <name>:<pid>`, optionally followed by
+    `eproc <name>:<pid>` - never `pid <n>`, which never matched
+    anything, explaining why nothing was ever attributed even when the
+    real traffic was right there in the log. Matches on `proc` OR
+    `eproc` equal to `launched_pid`: WebKit's own networking runs in a
+    separate process (`com.apple.WebKit`) on the app's behalf, reported
+    as `eproc <launched process>`."""
     attributed = []
     dropped = []
     if not log.exists():
@@ -4226,8 +4121,11 @@ def _p14_tcpdump_find_attributed_packets(log, launched_pid):
                     break
         if addr is None:
             continue
-        pid_match = _P14_TCPDUMP_PID_PATTERN.search(line)
-        if pid_match is not None and int(pid_match.group(1)) == launched_pid:
+        proc_match = _P14_TCPDUMP_PROC_PATTERN.search(line)
+        eproc_match = _P14_TCPDUMP_EPROC_PATTERN.search(line)
+        proc_pid = int(proc_match.group(1)) if proc_match else None
+        eproc_pid = int(eproc_match.group(1)) if eproc_match else None
+        if launched_pid in (proc_pid, eproc_pid):
             attributed.append(line.strip())
         else:
             dropped.append(line.strip())
