@@ -174,12 +174,14 @@ bundle, at `ForskScope.app/Contents/Resources/`.
 
 ## Running portably
 
-Two ways to keep ForskScope from writing anything to your home folder — a
-shared machine, a locked-down one where home is not writable, or a copy you
-carry on a USB drive. **Windows and Linux only:** on macOS, the system web
-view keeps its own cache in your home folder regardless of either mode, so
-neither can actually keep its promise there, and both refuse to start rather
-than run with one that silently does not hold.
+Three ways to keep ForskScope from writing to your home folder — a shared
+machine, a locked-down one where home is not writable, or a copy you carry on
+a USB drive: a `forskscope-data` folder beside the program, `--data-dir`, and
+`--private`. **Windows and Linux only.** On macOS, the system web view keeps its
+own cache in your home folder regardless, so none of them can keep its promise
+there: `--data-dir` and `--private` refuse to start rather than run with a
+promise that silently does not hold, and a `forskscope-data` folder is not
+looked for.
 
 **A `forskscope-data` folder beside the program.** Create an empty folder
 named `forskscope-data` next to `forskscope`/`forskscope.exe` — the

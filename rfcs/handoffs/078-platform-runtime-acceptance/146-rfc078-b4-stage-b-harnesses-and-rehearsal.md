@@ -805,3 +805,67 @@ of each, and include the home listing before and after, which your reply didn't 
 **Reply:** `235p-b4-stage-b3-round-5.md`. After my review I push P13, both `p06`s, P14 and the
 workflows, and round 3 section 5's dispatches follow, plus P14's: one normal and one
 `--break` per platform.
+
+## B3 round 6 (2026-12-13, after reply 235p and review 314)
+
+**Pushed** (final file states, not your commits):
+- `fa28fcc4`: the three harnesses, `_p13_common.py` and the three `m5-evidence-*.yml`, exactly
+  as on your local `main` at `7eb4ab47`;
+- `166599a9` and `2cfb3f67`: the F263 comments, cherry-picked;
+- the guide's "Running portably" opening (F264, found in this review: the guide implied a
+  `forskscope-data` folder refuses to start on macOS; RFC-091 ignores it there).
+
+**P14's checks never read `break_mode` now, and all states run.** The six Linux FAIL lines
+under `--break`, each for its own reason, are what I asked for.
+
+### 1. Bring your local `main` in line
+
+Everything above the held F262 commit (`d95aebec`) is now upstream, except the B2 record,
+which you'll redo with the run IDs anyway. With a clean working tree:
+1. `git branch b3-backup`. Nothing is lost.
+2. Check that these two commands print nothing:
+   - `git diff origin/main main -- packaging/evidence .github/workflows/m5-evidence-linux.yml .github/workflows/m5-evidence-windows.yml .github/workflows/m5-evidence-macos.yml`
+   - `git diff origin/main main -- crates/forskscope-ui/assets crates/forskscope-ui/src/ui/view/explorer/filter.rs`
+
+   **If either prints anything, stop and report.**
+3. Save the record:
+   `git show main:docs/src/maintainers/release-evidence/rehearsal-0.205.0/README.md > .git-exclude/tmp/rehearsal-record.md`.
+4. `git reset --hard d95aebec`, then `git rebase origin/main`. This replays handoffs 142,
+   143 and 145 and the held F262 commit. **If a conflict isn't a plain one (one side's lines
+   kept whole), stop and report it; don't resolve it by guessing.**
+5. `git log --oneline origin/main..main` must show exactly those four commits.
+
+### 2. Two P14 states still can't fail under `--break`
+
+- **Windows "normal"** discards `break_mode` (`del break_mode`), so it prints OK under
+  `--break`. It also stops the app with `terminate`, and never changes a setting.
+  "No reliably-driven native control" is about `p12`'s drop-downs. *Hide hidden files* is a
+  checkbox: use UI Automation's Toggle pattern, which reports its own state. Then:
+  - quit through the same control Linux uses;
+  - check the saved value in `%APPDATA%\forskscope\settings.json`;
+  - for `--break`, skip the click, as on Linux.
+- **macOS "forskscope-data folder"** has no claim to check: the folder is ignored there
+  (F264). It's really the network state, so name it that. Its `--break`: click *Check for
+  updates* inside the idle window, so the "nothing while idle" assertion fails.
+
+### 3. The quit flake isn't out of scope
+
+One Linux `--break` run's state 1 failed with "clicking Close did not make the process exit
+within 10s". That message isn't caused by `--break`, so a normal run can hit it too, and a
+flaky case isn't evidence. Name the control `_p14_quit_via_close_button` clicks: its role, its
+name, and the dialog or bar it sits in. *Check for updates* opens the About dialog, and that
+dialog may have its own *Close*. Find the quitting control unambiguously, and log what was
+clicked.
+
+### 4. Dispatches (my go-ahead)
+
+- **P13:** one normal and one `--break` run per platform.
+- **`p06`:** macOS and Linux, two normal and one `--break` each. Linux's `--break` changed.
+- **macOS `p07`:** one normal and one `--break`.
+- **P14 Linux:** one normal and one `--break`.
+- **Each case never re-run after its fix:** one normal and one `--break`.
+- **After section 2:** P14 Windows and macOS, one normal and one `--break` each.
+
+Then the record, with every run ID, committed alone.
+
+**Reply:** `235q-b4-stage-b3-round-6.md`.
