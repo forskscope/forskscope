@@ -852,6 +852,37 @@ on runOnce(argv)
                 end repeat
                 return "NOT_FOUND"
 
+            else if cmdName is "click_first" then
+                -- Review 315/round 9: `click_any` (and every other
+                -- `click_*`/`get_*` command here) starts from
+                -- `safeContents(w)`, a whole-window walk - exactly the
+                -- bulk-query class `p06`'s own rebuild was meant to
+                -- avoid while another tab is still loading. This is a
+                -- genuinely depth-first, first-match walk via `UI
+                -- elements of`, one node at a time, with a depth cap
+                -- and a visited-node count in its own return value -
+                -- for `p06` only (the Explorer tab and pair B's two
+                -- rows), every other case is left exactly as-is.
+                --
+                -- `item 4` is an AXRole to require, or "" for any role
+                -- (matching `click_any`'s own no-filter case). `item 5`
+                -- is how many matches to skip before clicking - 0 for
+                -- the first match, 1 for the second (pair B's "right"
+                -- row, the same left=1st/right=2nd convention
+                -- `click_row_side` already uses for the same reason:
+                -- the aligned view's own markup always renders the
+                -- left copy of a shared filename before the right).
+                set needle to item 3 of argv
+                set roleWanted to item 4 of argv
+                set skipN to (item 5 of argv) as integer
+                set clickState to {skipN, 0, ""}
+                set found to my clickFirstWalk(w, needle, roleWanted, 0, 30, clickState)
+                if found then
+                    return "CLICKED: " & (item 3 of clickState) & " (visited " & (item 2 of clickState) & " node(s))"
+                else
+                    return "NOT_FOUND (visited " & (item 2 of clickState) & " node(s))"
+                end if
+
             else if cmdName is "get_value" then
                 set roleWanted to item 3 of argv
                 set n to (item 4 of argv) as integer
@@ -1666,6 +1697,101 @@ on safeContents(el)
         end try
     end tell
 end safeContents
+
+on clickFirstWalk(el, needle, roleWanted, depth, maxDepth, clickState)
+    -- `clickState` is the mutable list `{remainingSkip, visitedCount,
+    -- clickedLabel}` `click_first` passes in - AppleScript lists are
+    -- mutated in place via `set item n of ... to ...`, which is how
+    -- this recursion reports back how many nodes it visited and what
+    -- it clicked without needing a second, separate collection pass.
+    -- Returns true once a match has actually been clicked; false means
+    -- "keep looking" all the way back up, so the caller tries this
+    -- node's siblings next, never because something failed."
+    if depth > maxDepth then return false
+    set item 2 of clickState to (item 2 of clickState) + 1
+    tell application "System Events"
+        set roleOk to (roleWanted is "")
+        if not roleOk then
+            try
+                if role of el is roleWanted then set roleOk to true
+            end try
+        end if
+        set hit to false
+        set hitLabel to ""
+        if roleOk then
+            try
+                if (description of el) contains needle then
+                    set hit to true
+                    set hitLabel to description of el
+                end if
+            end try
+            if not hit then
+                try
+                    set directKids to (UI elements of el)
+                    repeat with ie in directKids
+                        try
+                            set iv to value of ie
+                            if class of iv is text and iv contains needle then
+                                set hit to true
+                                set hitLabel to iv
+                                exit repeat
+                            end if
+                        end try
+                        if not hit then
+                            try
+                                set it5 to title of ie
+                                if it5 contains needle then
+                                    set hit to true
+                                    set hitLabel to it5
+                                    exit repeat
+                                end if
+                            end try
+                        end if
+                        if not hit then
+                            try
+                                set id5 to description of ie
+                                if id5 contains needle then
+                                    set hit to true
+                                    set hitLabel to id5
+                                    exit repeat
+                                end if
+                            end try
+                        end if
+                    end repeat
+                end try
+            end if
+        end if
+        if hit then
+            if (item 1 of clickState) > 0 then
+                set item 1 of clickState to (item 1 of clickState) - 1
+                set hit to false
+            else
+                try
+                    click el
+                    set item 3 of clickState to hitLabel
+                on error
+                    -- Not every matched element is itself clickable -
+                    -- keep looking rather than failing outright.
+                    set hit to false
+                end try
+            end if
+        end if
+        if not hit then
+            try
+                set childEls to (UI elements of el)
+            on error
+                set childEls to {}
+            end try
+        end if
+    end tell
+    if hit then return true
+    repeat with k in childEls
+        if my clickFirstWalk(k, needle, roleWanted, depth + 1, maxDepth, clickState) then
+            return true
+        end if
+    end repeat
+    return false
+end clickFirstWalk
 
 on flatWalk(el, maxDepth, outList)
     if maxDepth < 0 then return

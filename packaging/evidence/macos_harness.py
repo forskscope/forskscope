@@ -1871,6 +1871,22 @@ def _click_any_wait(needle, timeout=LAUNCH_TIMEOUT_S):
     return poll_ui("click_any", needle, predicate=lambda r: r.startswith("CLICKED"), timeout=timeout)
 
 
+def _p06_click_first_wait(needle, role_wanted, skip, timeout=LAUNCH_TIMEOUT_S):
+    """`p06`-only (review 315/round 9): `click_first` walks depth-first
+    via `UI elements of`, one node at a time, stopping at the first
+    match - not `click_any`/`click_row_side`'s whole-window
+    `safeContents` walk, exactly the bulk-query class this case's own
+    rebuild was meant to avoid while another tab is still loading.
+    Polled, since the Explorer tab/pair B's rows may not exist yet.
+    `skip` is `click_row_side`'s own left=0/right=1 convention: how many
+    matches to pass over before clicking the next one."""
+    return poll_ui(
+        "click_first", needle, role_wanted, str(skip),
+        predicate=lambda r: r.startswith("CLICKED"),
+        timeout=timeout,
+    )
+
+
 def p06(binary, break_mode=False):
     """RFC-078's async-identity case, rebuilt (review 309/310, B4 stage
     B3 round 2) to the same single-process, two-sub-test shape
@@ -1985,16 +2001,18 @@ def p06(binary, break_mode=False):
 
             # Switch to Explorer without waiting for pair A's tab to
             # finish loading - targeted click, not a bulk query.
-            r = _click_any_wait("Explorer", timeout=LAUNCH_TIMEOUT_S)
+            # Review 315/round 9: `click_first`, not `click_any` - see
+            # `_p06_click_first_wait`.
+            r = _p06_click_first_wait("Explorer", "", 0, timeout=LAUNCH_TIMEOUT_S)
             if not r.startswith("CLICKED"):
                 print(f"FAIL: could not click the Explorer tab: {r}", file=sys.stderr)
                 return 1
 
-            r = ui("click_row_side", "pair-b-left.txt", "left", timeout=45)
+            r = _p06_click_first_wait("pair-b-left.txt", "AXRow", 0, timeout=45)
             if not r.startswith("CLICKED"):
                 print(f"FAIL: could not pick pair B's left file in Explorer: {r}", file=sys.stderr)
                 return 1
-            r = ui("click_row_side", "pair-b-right.txt", "right", timeout=45)
+            r = _p06_click_first_wait("pair-b-right.txt", "AXRow", 1, timeout=45)
             if not r.startswith("CLICKED"):
                 print(f"FAIL: could not pick pair B's right file in Explorer: {r}", file=sys.stderr)
                 return 1
@@ -4143,45 +4161,92 @@ def p13(binary, break_mode=False):
 # ── P14 — Where data lives ──────────────────────────────────────────────────
 
 
+_P14_TCPDUMP_PID_PATTERN = re.compile(r"\bpid\s+(\d+)\b")
+_P14_TCPDUMP_IPV4_PATTERN = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\.\d+\s*[<>]")
+_P14_TCPDUMP_IPV6_PATTERN = re.compile(r"\b((?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4})\.\d+\s*[<>]")
+
+
 def _p14_check_network_tcpdump_start(scratch):
     """Starts `tcpdump` on the `pktap` pseudo-interface with `-k`
     (per-packet process metadata - handoff 146 B3 round 3 §4's exact
     mechanism for macOS, matching Linux's `strace -f -e trace=connect`
     and Windows's connection-audit log: see every attempt, not a
     point-in-time sample). `-n` avoids a DNS lookup per packet, which
-    could itself block. Not independently confirmed to work on the CI
-    runner from this machine (no macOS host available here) - the
-    positive control below (`_p14_check_network_positive_control`) is
-    exactly what the handoff asks to run before relying on it; this
-    harness's own comment is not a substitute for that CI run actually
-    passing once first exercised there."""
-    log = Path(scratch) / "tcpdump.log"
+    could itself block.
+
+    Review 315/round 9 #1-2: `pktap` needs root - `sudo -n` (GitHub's
+    macOS runners grant passwordless `sudo`) - and this now waits for
+    tcpdump's own "listening on" line before returning, so a capture
+    that never actually started cannot look identical to one that
+    started and genuinely saw nothing. Returns `(proc, log, listening)`;
+    the caller must treat `listening=False` as an instrument failure,
+    never silently as "nothing captured"."""
+    log = Path(scratch) / f"tcpdump-{time.monotonic_ns()}.log"
     proc = subprocess.Popen(
-        ["tcpdump", "-i", "pktap,all", "-n", "-k", "-l"],
+        ["sudo", "-n", "tcpdump", "-i", "pktap,all", "-n", "-k", "-l"],
         stdout=open(log, "w"),
         stderr=subprocess.STDOUT,
     )
-    time.sleep(1)  # let tcpdump finish attaching before traffic starts
-    return proc, log
+    deadline = time.monotonic() + 10
+    listening = False
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            break
+        if log.exists() and "listening on" in log.read_text(errors="replace"):
+            listening = True
+            break
+        time.sleep(0.2)
+    return proc, log, listening
 
 
-def _p14_check_network_tcpdump_stop(proc, log):
+def _p14_tcpdump_find_attributed_packets(log, launched_pid):
+    """Reads `log` so far and returns `(attributed, dropped)`: non-
+    loopback (`127.0.0.0/8`/`::1` excluded - review 315/round 9 #4,
+    IPv6 included, not only IPv4) packet lines, split by whether the
+    same line's own `-k` metadata names `launched_pid` - review 315/
+    round 9 #3: every non-loopback packet on the machine matched
+    before, which would fail the idle check on nothing but the runner's
+    own background traffic once capture genuinely worked at all."""
+    attributed = []
+    dropped = []
+    if not log.exists():
+        return attributed, dropped
+    for line in log.read_text(errors="replace").splitlines():
+        addr = None
+        for m in _P14_TCPDUMP_IPV4_PATTERN.finditer(line):
+            candidate = m.group(1)
+            if not candidate.startswith("127.") and candidate != "0.0.0.0":
+                addr = candidate
+                break
+        if addr is None:
+            for m in _P14_TCPDUMP_IPV6_PATTERN.finditer(line):
+                candidate = m.group(1)
+                if candidate not in ("::1", "::"):
+                    addr = candidate
+                    break
+        if addr is None:
+            continue
+        pid_match = _P14_TCPDUMP_PID_PATTERN.search(line)
+        if pid_match is not None and int(pid_match.group(1)) == launched_pid:
+            attributed.append(line.strip())
+        else:
+            dropped.append(line.strip())
+    return attributed, dropped
+
+
+def _p14_check_network_tcpdump_stop(proc, log, launched_pid):
     proc.terminate()
     try:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=5)
-    bad = []
-    lines = []
-    if log.exists():
-        lines = log.read_text(errors="replace").splitlines()
-        for line in lines:
-            for m in re.finditer(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\.\d+\s*[<>]", line):
-                addr = m.group(1)
-                if addr not in ("127.0.0.1",) and not addr.startswith("0.0.0.0"):
-                    bad.append(line.strip())
-    if not bad:
+    attributed, dropped = _p14_tcpdump_find_attributed_packets(log, launched_pid)
+    if dropped:
+        print(f"_p14_check_network_tcpdump_stop: dropped {len(dropped)} non-loopback packet(s) not attributed to pid {launched_pid}:")
+        for line in dropped[:10]:
+            print(f"_p14_check_network_tcpdump_stop:   {line}")
+    if not attributed:
         # Review 315/round 8: first real dispatch of this mechanism on a
         # real macOS runner failed here with zero captured lines at all
         # - this harness never checked whether tcpdump itself actually
@@ -4190,13 +4255,14 @@ def _p14_check_network_tcpdump_stop(proc, log):
         # there's nothing) instead of only reporting "no bad packet"
         # either way - exit code 124/an empty log/a permission line are
         # three different findings, not one.
+        lines = log.read_text(errors="replace").splitlines() if log.exists() else []
         print(
             f"_p14_check_network_tcpdump_stop: tcpdump exit={proc.returncode!r}, "
             f"log exists={log.exists()}, {len(lines)} line(s) captured total"
         )
         for line in lines[:20]:
             print(f"_p14_check_network_tcpdump_stop:   {line}")
-    return bad
+    return attributed
 
 
 def _p14_check_network_positive_control(proc_name=None):
@@ -4257,10 +4323,24 @@ def _p14_state_network(binary, scratch, break_mode):
     for a real reason - there now is one. No second branch decides
     pass/fail; the later positive-control check below is simply never
     reached once the first one already failed, the same as every other
-    multi-assertion state in this file."""
+    multi-assertion state in this file.
+
+    Review 315/round 9 #1/#2/#5: `tcpdump` needs root and must prove it
+    is actually listening before anything else happens, or "never
+    started" and "started but saw nothing" are indistinguishable; the
+    positive control polls for its own attributed packet for up to 15s
+    before the capture stops, instead of stopping right after the
+    click."""
     home = scratch / "home"
     home.mkdir()
-    tcpdump_proc, tcpdump_log = _p14_check_network_tcpdump_start(scratch)
+    tcpdump_proc, tcpdump_log, listening = _p14_check_network_tcpdump_start(scratch)
+    if not listening:
+        terminate_tcpdump = tcpdump_proc
+        try:
+            terminate_tcpdump.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+        return "network: tcpdump never reported listening on pktap - instrument failure, not 'nothing captured'"
     proc = launch(binary, [], scratch, home=home)
     try:
         try:
@@ -4271,13 +4351,23 @@ def _p14_state_network(binary, scratch, break_mode):
             control_err = _p14_check_network_positive_control()
             if control_err is not None:
                 return f"network positive control (during the idle capture, --break): {control_err}"
-        idle_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log)
+        idle_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log, proc.pid)
         if idle_bad:
             return f"network while idle: {idle_bad!r}"
 
-        tcpdump_proc, tcpdump_log = _p14_check_network_tcpdump_start(scratch)
+        tcpdump_proc, tcpdump_log, listening = _p14_check_network_tcpdump_start(scratch)
+        if not listening:
+            tcpdump_proc.terminate()
+            return "network positive control: tcpdump never reported listening on pktap - instrument failure, not 'nothing captured'"
         control_err = _p14_check_network_positive_control()
-        control_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log)
+        if control_err is None:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                attributed, _dropped = _p14_tcpdump_find_attributed_packets(tcpdump_log, proc.pid)
+                if attributed:
+                    break
+                time.sleep(0.5)
+        control_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log, proc.pid)
         if control_err is not None:
             return f"network positive control: {control_err}"
         if not control_bad:
