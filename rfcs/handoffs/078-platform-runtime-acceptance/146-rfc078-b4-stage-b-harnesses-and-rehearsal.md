@@ -869,3 +869,41 @@ clicked.
 Then the record, with every run ID, committed alone.
 
 **Reply:** `235q-b4-stage-b3-round-6.md`.
+
+## B3 round 7 (2026-12-13, after reply 235q and review 315)
+
+**Pushed:** `3e239c89`, cherry-picked as is. The Windows "normal" state, the macOS "network"
+state, and Linux's quit through the window's own Close, which is now logged. I can't see a
+`--break` branch that passes in any P14 state.
+
+**Your local `main`:** run `git rebase origin/main`. Git drops your `3e239c89` as already
+applied, and the four held commits stay on top.
+
+### 1. Before the dispatches: the Windows and macOS harnesses refuse to run off CI
+
+`windows_harness.py`'s `clear_config_dir` runs `shutil.rmtree` on the real
+`%APPDATA%\forskscope`, from 14 call sites, P14 "normal" included. On a personal Windows
+machine, that deletes the person's settings and session. It's the same kind of incident as
+2026-12-09 (rule 5), but there is no `session.sh` on Windows to isolate it.
+
+- **Windows:** unless `GITHUB_ACTIONS=true`, refuse to start and exit 2, with one line saying
+  why. Call it once, before any case, as Linux's guard does.
+- **macOS:** the same guard. Its cases use a scratch `HOME`, but they also `pkill`
+  `CoreServicesUIAgent` and read the system log. Those are a CI runner's business, not a
+  person's Mac's.
+- **Check it:** run both harnesses here without `GITHUB_ACTIONS`. Each must refuse before
+  importing anything platform-only, if the order allows. Quote the two lines.
+
+### 2. Small: poll the checkbox's state
+
+In Windows `_p14_toggle_hide_dotfiles_checkbox`, the web view updates its accessibility tree
+asynchronously. So reading `ToggleState` right after `toggle()` can return the old value, and
+the case fails for a reason that isn't the product's. Poll for the change, up to
+`LAUNCH_TIMEOUT_S`, then report the last state read.
+
+### 3. Then the dispatches
+
+Round 6, section 4, unchanged, all against the pushed harnesses. Section 1 lands first.
+Then the record, with every run ID, committed alone.
+
+**Reply:** `235r-b4-stage-b3-round-7.md`.
