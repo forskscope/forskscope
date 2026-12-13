@@ -1016,3 +1016,83 @@ Same rules as round 8: a normal run that fails is reported, not re-run. Then upd
 record, committed alone.
 
 **Reply:** `235t-b4-stage-b3-round-9.md`.
+
+## B3 round 10 (2026-12-13, after reply 235t and review 318)
+
+**Pushed:** `4dbc0f05`, `b5c660db` and `1843576b`, cherry-picked as is: the Linux quit, the
+macOS capture and `click_first`, and the Windows button dump.
+
+**Not pushed:** the record (`a877791e`). Section 2 shows that two of its "findings" aren't
+findings. Correct it after this round's runs, then commit it alone.
+
+**Your local `main`:** `git rebase origin/main`. Git drops the three as already applied.
+
+### 1. Windows "could not find the Settings button": a harness bug
+
+`_p14_find_and_click` takes the *first* element whose text contains the string. If that
+element isn't a Button, it discards it and polls again, but the same element comes first every
+time, so it never looks further. Use the helper this file already proved at its p11 site
+(line ~3261): `wait_for_exact(win, "Settings", control_type="Button", …)`, which searches
+Buttons only. Do the same for every `_p14_find_and_click` call. The dump in `1843576b` can
+stay.
+
+### 2. The Windows home-write "leak": mostly the harness
+
+I read both runs.
+
+- **Normal run:** the forskscope-data, `--data-dir` (not yet existing) and `--private` states
+  list `AppData\Local\Temp\tmp…\program\forskscope-data\webview\…`,
+  `…\datadir-new\not-yet-existing\webview\…` and `Temp\forskscope-private-2304\webview\…`.
+  Those are the **right** places. They show up only because the scratch folder and the system
+  temp folder are inside `%LOCALAPPDATA%`, which the snapshot watches.
+- **`--break` run:** the forskscope-data and `--data-dir` (not yet existing) states list
+  `Roaming\Mozilla\Firefox\…`, written by the runner's own Firefox background task. The
+  snapshot can't tell whose writes it sees.
+- **`--private` with the seeded settings, `japanese_found=True`:** that's from the `--break`
+  run (`49123234555`), where `--private` is omitted. It's the expected failure, not a finding.
+
+**Fix:**
+- **Scratch outside the watched roots:** create it under `RUNNER_TEMP`.
+- **Exclude the system temp folder** (`%TEMP%`, long-path resolved) from the watched roots.
+  `--private` keeps its data there by design, as `/tmp` does on Linux.
+- **Attribute every write to the launched process tree.** Use the same auditing family as the
+  network check:
+  - "File System" object-access auditing, with an inheritable SACL (write, append, create,
+    delete) on `%APPDATA%` and `%LOCALAPPDATA%`; read event 4663;
+  - "Process Creation" auditing, read event 4688, to build the tree from `forskscope.exe`'s
+    PID down. WebView2's `msedgewebview2.exe` processes are its children.
+
+  A write by any other process is logged and ignored.
+- **Positive control:** in the normal state, the `settings.json` write must show up attributed
+  to `forskscope.exe`. If it doesn't, report an instrument failure.
+
+**One line stays open:** in the normal run, `--data-dir` (non-writable) listed writes to
+`%LOCALAPPDATA%\Microsoft\EdgeWebView\User Data\` (`lockfile`, `Variations`, …). That's
+WebView2's own default folder. If attribution shows our process tree wrote there, it's a real
+promise break: the "does not fall back to writing your home folder" line in
+`installation.md`. Report it with the 4663 lines, and I'll register it. If another process
+wrote it, say which.
+
+### 3. Small ones
+
+- **Linux:** `_p14_x11_find_new_delete_window` returns the first new window with
+  `WM_DELETE_WINDOW`. Require exactly one. If there are more, fail and list their IDs and
+  `WM_CLASS`. GTK can create more than one top-level window.
+- **macOS:** the PID pattern `pid\s+(\d+)` was assumed. Take the format from a real line in
+  the first run's log. Attribute a packet when either its process or its *effective* process
+  (`eproc`) is the launched PID: WebKit's networking runs in a separate process on the app's
+  behalf. The positive control proves the parser.
+
+### 4. Dispatches
+
+- **Now,** on the pushed code:
+  - Linux P14: one normal and one `--break`;
+  - macOS P14: one normal and one `--break`;
+  - macOS `p06`: two normal and one `--break`.
+- **After sections 1 to 3:** Windows P14, one normal and one `--break`. For Linux and macOS,
+  re-run only if section 3 changed what the first run proved.
+
+A normal run that fails is reported with its log lines, not re-run. Then the record,
+corrected, committed alone.
+
+**Reply:** `235u-b4-stage-b3-round-10.md`.
