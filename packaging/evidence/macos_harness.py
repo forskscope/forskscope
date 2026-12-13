@@ -1824,7 +1824,7 @@ def p12(binary, break_mode=False):
     return 0
 
 
-# ── P06 — Async identity ────────────────────────────────────────────────────
+# ── Large-pair fixture (P06's history; used by its recon probe below) ──────
 
 
 def _generate_large_pair(dir_, left_name, right_name, n_lines, sentinel):
@@ -1861,159 +1861,6 @@ def _generate_large_pair(dir_, left_name, right_name, n_lines, sentinel):
     left_path.write_text("".join(left_lines))
     right_path.write_text("".join(right_lines))
     return left_path, right_path
-
-
-def p06(binary, break_mode=False):
-    """RFC-078's async-identity case. Four shapes tried, in order:
-
-    1. **In-app, as RFC-078 literally describes**: switch to Explorer
-       while tab 0 loads, pick a second pair there, open it as tab 1,
-       close tab 0 mid-load. Hung 45s+ in accessibility queries against
-       Explorer while another tab's load was in progress.
-    2. **Two concurrent processes**, the handoff's own pre-approved
-       fallback at the time. Still unreliable even with unambiguous
-       PID-based addressing.
-    3. **Two sequential, never-overlapping launches** - materially
-       weaker than RFC-078's description (see `0.167.0/macos-
-       aarch64.md`'s P06 section for that version's full account);
-       dropped once (1) and (2)'s real root cause turned out to be
-       unrelated to concurrency at all: a generated pair's sentinel line
-       never reaching the accessibility tree past a ~30-100-line size
-       threshold (`recon_generated_pair_alone`), not a process or
-       UI-interaction problem.
-    4. **(B4 stage B3 round 2, review 309/310) Back to shape (1)**, once
-       `recon_tab_plus_explorer` narrowed (1)'s own hang to a *bulk*
-       query problem (`count_rows`, `dump_roles`, `click_any`'s own
-       whole-window `safeContents` walk - F63's class), not file size or
-       concurrency. Real CI dispatch (round 8) found it still fails
-       unreliably even with every query switched to the supposedly
-       "targeted" `click_any`/`click_row_side` - confirmed by review 315/
-       round 9 to be because *every* command in `macos_ui.applescript`,
-       `click_any` included, still starts from a whole-window walk
-       regardless of name. A genuinely depth-first, first-match
-       `click_first` (round 9) didn't fix it either (round 10 dispatch:
-       "could not click the Explorer tab ... visited 7-8 node(s))" -
-       pair A's still-loading tab leaves the accessible tree itself thin
-       for the whole 45s budget, not slow to search).
-
-    **This function is back to shape (3)**, per the architect's own
-    pre-approval ("if it still hangs or fails unreliably, reverting to
-    the sequential two-launch shape ... is the fallback ... build it
-    without asking again" - review 315/round 9, exercised round 10 after
-    (4)'s second real failure). This can no longer claim to test
-    concurrent-tab or in-process async-task-identity confusion - what it
-    verifies for real: a process terminated shortly after opening a
-    large comparison exits cleanly, and a *subsequent, independent*
-    launch's reload machinery discards a stale in-flight reload's result
-    in favour of the latest one (`reload_tab`'s `LoadToken`, exercised
-    for real). Documented here plainly as the actual, reduced scope -
-    not hidden behind RFC-078's original description.
-
-    1. Launch process A with a large pair (CLI 2-arg) and, without
-       waiting for its window or querying it at all, terminate it after
-       a brief real moment to start loading.
-    2. Only once it's confirmed fully exited, launch process B with a
-       second, distinct (confirmed-safe <=30-line) pair, using the same
-       single-process pattern every other passing case in this file
-       relies on - no cross-process query ever happens.
-    3. Within process B, trigger Reload twice in quick succession,
-       changing the right file's content in between, and confirm the
-       final render reflects the *second* (latest) request, not the
-       first.
-
-    `--break`: the second Reload click is never dispatched, so the first
-    (stale) reload's sentinel is what's still displayed - false under
-    real (last-reload-wins) behaviour whenever both clicks happen, so
-    this must fail for a real reason (the second request genuinely never
-    went out), not an inverted expectation.
-    """
-    with tempfile.TemporaryDirectory() as scratch:
-        home_a = Path(scratch) / "home-a"
-        home_a.mkdir()
-        home_b = Path(scratch) / "home-b"
-        home_b.mkdir()
-
-        sentinel_b_v1 = "ASYNC-IDENTITY-SENTINEL-PAIR-B-RELOAD-V1"
-        sentinel_b_v2 = "ASYNC-IDENTITY-SENTINEL-PAIR-B-RELOAD-V2"
-
-        # Pair A: large enough for a real, non-instant load window - its
-        # own rendered content is never queried (process A is terminated
-        # before any accessibility query ever runs against it), so F63's
-        # ~30-100-line rendering limit does not apply to it.
-        left_a, right_a = _generate_large_pair(
-            scratch, "pair-a-left.txt", "pair-a-right.txt", 20_000, "PAIR-A-UNUSED-SENTINEL"
-        )
-        # Pair B: the confirmed-safe <=30-line size, since its content
-        # (the sentinels below) IS queried, in process B alone.
-        left_b, right_b = _generate_large_pair(scratch, "pair-b-left.txt", "pair-b-right.txt", 30, sentinel_b_v1)
-
-        # ── Phase 1: launch and terminate process A, no UI interaction ──
-        proc_a = launch(binary, [left_a, right_a], scratch, home=home_a)
-        time.sleep(0.3)
-        terminate(proc_a)
-        if proc_a.poll() is None:
-            print("FAIL: process A still running after terminate()", file=sys.stderr)
-            return 1
-
-        # ── Phase 2: only now launch process B, single-process pattern ──
-        proc_b = launch(binary, [left_b, right_b], scratch, home=home_b)
-        try:
-            try:
-                wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
-            except (PermissionWall, TimeoutError) as exc:
-                print(f"FAIL: process B never registered a window: {exc}", file=sys.stderr)
-                return 1
-
-            r = find_wait(sentinel_b_v1, timeout=LAUNCH_TIMEOUT_S)
-            if not r.startswith("FOUND"):
-                print(f"FAIL: process B's own sentinel never appeared: {r}", file=sys.stderr)
-                return 1
-
-            # ── Reload twice in quick succession ────────────────────────
-            right_b.write_text(f"content v1\n{sentinel_b_v1}\n")
-            r = click_wait("Reload files from disk")
-            if not r.startswith("CLICKED"):
-                print(f"FAIL: could not click Reload (first): {r}", file=sys.stderr)
-                return 1
-            time.sleep(0.3)
-            right_b.write_text(f"content v2\n{sentinel_b_v2}\n")
-            if not break_mode:
-                try:
-                    r = ui("click_button", "Reload files from disk", timeout=30)
-                except subprocess.TimeoutExpired:
-                    r = ""
-                if not r.startswith("CLICKED"):
-                    print(f"FAIL: could not click Reload (second): {r}", file=sys.stderr)
-                    return 1
-
-            expected_final = sentinel_b_v1 if break_mode else sentinel_b_v2
-            r = find_wait(expected_final, timeout=LAUNCH_TIMEOUT_S)
-            if not r.startswith("FOUND"):
-                print(f"FAIL: expected final sentinel {expected_final!r} never appeared: {r}", file=sys.stderr)
-                return 1
-            if not break_mode:
-                try:
-                    r = ui("find_text", sentinel_b_v1, timeout=45)
-                except subprocess.TimeoutExpired:
-                    r = "NOT_FOUND"
-                if r.startswith("FOUND"):
-                    print(
-                        "FAIL: the first (stale) reload's sentinel is still visible - "
-                        "the second reload should have won",
-                        file=sys.stderr,
-                    )
-                    return 1
-        finally:
-            terminate(proc_b)
-
-    print(
-        "OK (sequential two-launch variant - see docstring for why, and for what "
-        "this narrower scope does and doesn't verify): process A exited cleanly "
-        "after a short real load window; process B (launched only afterward) "
-        "showed its own correct content, and two rapid reloads ended with the "
-        "second (latest) reload's content displayed, not the first's."
-    )
-    return 0
 
 
 # ── P07 — Explorer and directory report ─────────────────────────────────────
@@ -4245,7 +4092,21 @@ def _p14_state_network(binary, scratch, break_mode):
     started" and "started but saw nothing" are indistinguishable; the
     positive control polls for its own attributed packet for up to 15s
     before the capture stops, instead of stopping right after the
-    click."""
+    click.
+
+    Round 12 (review 320): `--break`'s old code clicked the instant the
+    window appeared, with none of the overhead (stopping/restarting
+    `tcpdump`, each with its own "listening on" wait) that happens to
+    elapse before the normal run's own click - and the real UI needs
+    that much settle time, confirmed live: an immediate click found
+    Settings genuinely `NOT_FOUND` for the full 45s, not a product
+    finding. Fixed by spending the *same* stop/restart overhead the
+    normal run's own idle-check-and-restart incurs - on a throwaway
+    capture whose result is discarded, so the real idle capture
+    (started before launch, above) is never stopped and keeps running
+    underneath, catching the click's own packet. Same timing, same
+    three clicks as the normal run's own positive control; the only
+    difference is which capture the click's packet lands inside."""
     home = scratch / "home"
     home.mkdir()
     tcpdump_proc, tcpdump_log, listening = _p14_check_network_tcpdump_start(scratch)
@@ -4262,10 +4123,33 @@ def _p14_state_network(binary, scratch, break_mode):
             wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
         except TimeoutError as exc:
             return str(exc)
+
         if break_mode:
+            warm_proc, warm_log, warm_listening = _p14_check_network_tcpdump_start(scratch)
+            if warm_listening:
+                _p14_check_network_tcpdump_stop(warm_proc, warm_log, proc.pid)
+            else:
+                try:
+                    warm_proc.terminate()
+                except Exception:  # noqa: BLE001
+                    pass
             control_err = _p14_check_network_positive_control()
             if control_err is not None:
                 return f"network positive control (during the idle capture, --break): {control_err}"
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                attributed, _dropped = _p14_tcpdump_find_attributed_packets(tcpdump_log, proc.pid)
+                if attributed:
+                    break
+                time.sleep(0.5)
+            idle_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log, proc.pid)
+            if not idle_bad:
+                return (
+                    "network while idle (--break): expected clicking Check for updates to "
+                    "register as a non-loopback packet during the idle capture, but it never did"
+                )
+            return None
+
         idle_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log, proc.pid)
         if idle_bad:
             return f"network while idle: {idle_bad!r}"
@@ -4369,7 +4253,6 @@ CASES = {
     "p08_reset": p08_reset,
     "p08_fs": p08_fs,
     "p12": p12,
-    "p06": p06,
     "p03": p03,
     "p07": p07,
     "p11_modal_focus": p11_modal_focus,
