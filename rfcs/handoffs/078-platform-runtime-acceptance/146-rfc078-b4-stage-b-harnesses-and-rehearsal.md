@@ -1096,3 +1096,61 @@ A normal run that fails is reported with its log lines, not re-run. Then the rec
 corrected, committed alone.
 
 **Reply:** `235u-b4-stage-b3-round-10.md`.
+
+## B3 round 11 (2026-12-14, after reply 235u and review 319)
+
+**Pushed:** `1cbb2f5d`, `8cd9ccaf` and `d9e3821f`, cherry-picked as is.
+
+**Not pushed:** the record (`19e0528a`), again. It repeats two claims the logs don't
+support (section 1).
+
+**Your local `main`:** your reset-and-cherry-pick was the right call. From now on, the
+standing step is: back up, `git reset --hard origin/main`, cherry-pick only the named unpushed
+commits, then check `git log origin/main..main`. Don't use `git rebase` for this.
+
+### 1. Claims to correct, in the record and the p06 docstring
+
+- **Linux:** "could still target the *wrong* window when more than one candidate existed" isn't
+  in the log. Both runs show one window (`0x400001`) receiving `WM_DELETE_WINDOW`, and no
+  exit. `0x400001` is the first window that X11 client created, which with GTK is usually its
+  hidden, never-mapped "leader" window. The cause is unknown: write it as unknown.
+- **macOS P14:** "real traffic was in the log the whole time, including `eproc
+  forskscope:1270` lines" isn't so. All four `forskscope:1270` lines are on `lo0`, which is
+  loopback: WebKit talking to the app. No non-loopback packet from the app shows. The `pid`
+  pattern was wrong, but the parser fix alone may not make the positive control pass.
+- **macOS p06:** "pair A's still-loading tab leaves the accessible tree itself thin" is a guess.
+  `click_first` visited 7 or 8 nodes, and that's all that's known. A `UI elements of` walk may
+  never enter the web content at all, loading or not. Write what was measured. The fallback
+  stands: I pre-approved it, and the docstring states the reduced scope plainly.
+
+### 2. Linux quit: reproduce it on your machine first
+
+This is cheaper than another dispatch, and possible: inside `session.sh` (isolated, as
+always), start a private `Xvfb` with no window manager, and run P14's normal state with
+`GDK_BACKEND=x11` against that display.
+
+- **Log every new root child:** its ID, `map_state`, geometry, `WM_CLASS`, `WM_NAME` and
+  `WM_PROTOCOLS`.
+- **Choose only new windows that are viewable** (`map_state == IsViewable`) and list
+  `WM_DELETE_WINDOW`. Exactly one is required.
+- **If the right window gets it and the app still doesn't exit,** that's a product question
+  (how ForskScope handles a close request). Report it with what you saw; don't work around
+  it.
+
+Dispatch Linux P14 (one normal and one `--break`) only once it quits on your machine. Include
+the home listing before and after the local runs, as before.
+
+### 3. Dispatches now
+
+On the pushed code:
+- **macOS P14:** one normal and one `--break`;
+- **macOS p06:** two normal and one `--break`;
+- **Windows P14:** one normal and one `--break`.
+
+**Windows' non-writable `--data-dir` line:** report what attribution says about it, either
+way, quoting the 4663 lines.
+
+A normal run that fails is reported with its log lines, not re-run. Then the record,
+corrected, committed alone.
+
+**Reply:** `235v-b4-stage-b3-round-11.md`.
