@@ -4190,12 +4190,29 @@ def _p14_check_refusal(label, program_binary, scratch, flag_args):
     `break_mode` itself (review 313/round 5), so there is no second
     branch that declares success under `--break` - the one rule below
     just produces a different, and still checked, expected outcome
-    when the flag was never passed."""
-    r = subprocess.run([str(program_binary), *flag_args], capture_output=True, text=True, timeout=15, cwd=scratch)
+    when the flag was never passed.
+
+    Round 11 (handoff 146, after this round's own first real dispatch):
+    with the flag omitted, the real launch is a normal GUI app that
+    opens a window and keeps running - it was never going to exit on
+    its own within any timeout, and `subprocess.run(..., timeout=15)`
+    raised an uncaught `TimeoutExpired` every time, crashing this
+    whole case instead of reporting one state's own failure. The
+    omitted-flag branch now launches and waits for a real window
+    instead (`launch`/`wait_for_window`/`terminate` - the same
+    pattern `_p14_state_network` already uses), which is what "does
+    not refuse to start" actually means for a GUI app."""
     if not flag_args:
-        if r.returncode != 0:
-            return f"{label} (flag omitted): expected exit 0, got {r.returncode}: stderr={r.stderr!r}"
-        return None
+        proc = launch(program_binary, [], scratch)
+        try:
+            try:
+                wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
+            except (PermissionWall, TimeoutError) as exc:
+                return f"{label} (flag omitted): expected a normal launch, never got a window: {exc}"
+            return None
+        finally:
+            terminate(proc)
+    r = subprocess.run([str(program_binary), *flag_args], capture_output=True, text=True, timeout=15, cwd=scratch)
     if r.returncode != 2:
         return f"{label}: expected exit 2, got {r.returncode}: stdout={r.stdout!r} stderr={r.stderr!r}"
     if r.stdout.strip():
