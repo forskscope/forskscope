@@ -4617,13 +4617,26 @@ def _p14_snapshot(roots):
     the whole user profile (Desktop/Documents/Downloads and the rest)
     - the only places any Windows app plausibly writes settings/cache
     to, and a bounded, fast scan unlike a full-profile walk on a CI
-    runner's real (and not-small) default profile."""
+    runner's real (and not-small) default profile.
+
+    Round 10 (review 318 §2): skips the resolved, long-path %TEMP%
+    folder entirely - it sits under %LOCALAPPDATA% but is where
+    `--private`'s own data legitimately lives by design, the same way
+    `/tmp` does on Linux."""
+    temp_env = os.environ.get("TEMP")
+    exclude = Path(temp_env).resolve() if temp_env else None
     snap = {}
     for root in roots:
         if not root.exists():
             continue
         for p in root.rglob("*"):
             if p.is_file():
+                if exclude is not None:
+                    try:
+                        p.resolve().relative_to(exclude)
+                        continue
+                    except ValueError:
+                        pass
                 try:
                     st = p.stat()
                     snap[(str(root), str(p.relative_to(root)))] = (st.st_size, st.st_mtime_ns)
@@ -4647,22 +4660,19 @@ def _p14_find_and_click(win, name_substring, timeout=10):
     `_p14_find_and_click`, scoped to `control_type="Button"` for the
     same reason: a plain text search can match a container that also
     carries the same name (confirmed live on Linux for the Settings
-    dialog's own scrim; not independently confirmed here, no Windows
-    host being available, but scoping by control type costs nothing
-    and avoids the same class of mistake)."""
-    deadline = time.monotonic() + timeout
-    elem = None
-    while time.monotonic() < deadline:
-        elem = find_by_text_containing(win, name_substring)
-        if elem is not None:
-            try:
-                if elem.element_info.control_type != "Button":
-                    elem = None
-            except Exception:  # noqa: BLE001
-                pass
-        if elem is not None:
-            break
-        time.sleep(POLL_INTERVAL_S)
+    dialog's own scrim).
+
+    Round 10 (review 318): this used to poll `find_by_text_containing`
+    (first text match anywhere, then discard it if its own control type
+    wasn't Button) and search again from scratch - but the *first*
+    text match is deterministic, so if that first hit was never a
+    Button, every poll iteration re-found the exact same non-Button
+    element and discarded it, forever, regardless of whether a real
+    Button with this text existed elsewhere in the tree. `wait_for_exact`
+    (already proven at `p11`'s own site) searches *within* Button-typed
+    descendants directly, so a non-Button element with the same text
+    never shadows the real one."""
+    elem = wait_for_exact(win, name_substring, control_type="Button", timeout_s=timeout)
     if elem is None:
         # Round 9's own first-ever real-CI dispatch of this code hit
         # exactly this failure (both normal and --break) with no prior
@@ -4852,6 +4862,125 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     return addrs
 
 
+def _p14_fs_audit_enable(roots):
+    """Enables the "File System" (4663) and "Process Creation" (4688)
+    audit subcategories, plus an actual SACL on each of `roots` -
+    `auditpol` alone only turns the category on; nothing fires for a
+    folder with no audit ACE on it at all. The SACL is inheritable
+    (`(OI)(CI)`) so a write to any file already under the root, not
+    only ones created after this runs, is covered.
+
+    Round 10 (review 318 §2): home-write attribution's own mechanism -
+    a write under %APPDATA%/%LOCALAPPDATA% is only a real finding once
+    it can be tied to the launched process's own tree (its own
+    `msedgewebview2.exe` children included), not any other process on
+    the runner. Requires an elevated runner (GitHub-hosted `windows-*`
+    runners run as Administrator by default). Not independently
+    confirmed to work on the CI runner from this machine - no Windows
+    host is available here."""
+    subprocess.run(
+        ["auditpol", "/set", "/subcategory:File System", "/success:enable", "/failure:enable"],
+        capture_output=True, text=True, check=True,
+    )
+    subprocess.run(
+        ["auditpol", "/set", "/subcategory:Process Creation", "/success:enable", "/failure:enable"],
+        capture_output=True, text=True, check=True,
+    )
+    for root in roots:
+        subprocess.run(
+            ["icacls", str(root), "/setaudit", "Everyone:(OI)(CI)(WD,AD,DE,DC)"],
+            capture_output=True, text=True, check=True,
+        )
+
+
+def _p14_process_tree(root_pid, since):
+    """The set of PIDs descending from `root_pid` (itself included),
+    built from 4688 (process creation) events logged at or after
+    `since` - `msedgewebview2.exe`'s processes are `forskscope.exe`'s
+    own children, so a write attributed to one of them is still this
+    process's own write, not some other program's. Parses `.Message`
+    text (`New Process ID:`/`Creator Process ID:`, both hex) rather
+    than indexing `.Properties` by position, matching
+    `_p14_network_audit_check`'s own reasoning."""
+    since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4688; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+    )
+    children_of = {}
+    for block in r.stdout.split("---EVENT---"):
+        pid_m = re.search(r"New Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        ppid_m = re.search(r"Creator Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        if not pid_m or not ppid_m:
+            continue
+        try:
+            pid = int(pid_m.group(1), 16)
+            ppid = int(ppid_m.group(1), 16)
+        except ValueError:
+            continue
+        children_of.setdefault(ppid, set()).add(pid)
+    tree = {root_pid}
+    frontier = [root_pid]
+    while frontier:
+        p = frontier.pop()
+        for c in children_of.get(p, ()):
+            if c not in tree:
+                tree.add(c)
+                frontier.append(c)
+    return tree
+
+
+def _p14_fs_audit_check(roots, since, process_tree):
+    """Queries the Security event log for 4663 (file-system object
+    access) events logged at or after `since`, under any of `roots`,
+    and splits them by whether the event's own Process ID is in
+    `process_tree`. Returns `(attributed, foreign)` - lists of object
+    (file path) strings. A `foreign` write is logged, never counted as
+    this process's own.
+
+    Round 10 (review 318 §2): excludes the resolved, long-path %TEMP%
+    folder, the same way `_p14_snapshot`'s own `exclude` does - it sits
+    under %LOCALAPPDATA% but is where `--private`'s own data
+    legitimately lives by design, as `/tmp` does on Linux."""
+    since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4663; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+    )
+    root_strs = [str(root).rstrip("\\") for root in roots]
+    temp_env = os.environ.get("TEMP")
+    exclude_str = str(Path(temp_env).resolve()).rstrip("\\").lower() if temp_env else None
+    attributed = []
+    foreign = []
+    for block in r.stdout.split("---EVENT---"):
+        pid_m = re.search(r"Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        obj_m = re.search(r"Object Name:\s*(.+)", block)
+        if not pid_m or not obj_m:
+            continue
+        obj = obj_m.group(1).strip()
+        if not any(obj.lower().startswith(root.lower()) for root in root_strs):
+            continue
+        if exclude_str is not None and obj.lower().startswith(exclude_str):
+            continue
+        try:
+            pid = int(pid_m.group(1), 16)
+        except ValueError:
+            continue
+        if pid in process_tree:
+            attributed.append(obj)
+        else:
+            foreign.append((pid, obj))
+    return attributed, foreign
+
+
 def _p14_state_normal(binary, scratch, break_mode, roots):
     """Normal launch: a real Settings change (the *Hide hidden files*
     checkbox, via UIA's Toggle pattern) is made and quit through a real
@@ -4922,6 +5051,21 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
             f"normal: settings.json's saved hide_dotfiles is {saved_hide_dotfiles!r}, not True - "
             "the checkbox click (skipped under --break) was not correctly saved"
         )
+
+    # Round 10 (review 318 §2): positive control for the attribution
+    # mechanism itself - settings.json's own write (just confirmed
+    # above by content) must show up attributed to this process's own
+    # tree, or the 4663/4688 instrument is not actually working, which
+    # is a different failure from "no writes happened".
+    process_tree = _p14_process_tree(proc.pid, since)
+    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+    if foreign:
+        print(f"_p14_state_normal: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
+    if not any(str(settings_path).lower() in obj.lower() for obj in attributed):
+        return (
+            "normal: settings.json's write never showed up attributed to this process's own "
+            "tree via 4663/4688 - instrument failure, not a product finding"
+        )
     return None
 
 
@@ -4939,15 +5083,17 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots):
         (program_dir / "forskscope-data").mkdir()
     marker_dir = program_dir / "forskscope-data"
 
-    before = _p14_snapshot(roots)
+    since = datetime.now(timezone.utc)
     proc = launch(program_binary, [], scratch)
     time.sleep(6)
     terminate(proc)
-    after = _p14_snapshot(roots)
-    home_changed = _p14_changed(before, after)
+    process_tree = _p14_process_tree(proc.pid, since)
+    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+    if foreign:
+        print(f"forskscope-data folder: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
-    if home_changed:
-        return f"forskscope-data folder: %APPDATA%/%LOCALAPPDATA% changed: {home_changed!r}"
+    if attributed:
+        return f"forskscope-data folder: %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     if not (marker_dir.is_dir() and any(marker_dir.rglob("*"))):
         return "forskscope-data folder: nothing was written inside the marker folder at all"
     return None
@@ -4959,16 +5105,18 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots):
     omitted entirely, so home receives the normal-launch write and the
     unconditional check below fails for that real reason."""
     data_dir = scratch / "datadir-new" / "not-yet-existing"
-    before = _p14_snapshot(roots)
+    since = datetime.now(timezone.utc)
     args = [] if break_mode else ["--data-dir", str(data_dir)]
     proc = launch(binary, args, scratch)
     time.sleep(6)
     terminate(proc)
-    after = _p14_snapshot(roots)
-    home_changed = _p14_changed(before, after)
+    process_tree = _p14_process_tree(proc.pid, since)
+    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+    if foreign:
+        print(f"--data-dir (not-yet-existing): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
-    if home_changed:
-        return f"--data-dir (not-yet-existing): %APPDATA%/%LOCALAPPDATA% changed: {home_changed!r}"
+    if attributed:
+        return f"--data-dir (not-yet-existing): %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     if not data_dir.is_dir():
         return "--data-dir (not-yet-existing): the folder was never created at all"
     if not any(data_dir.rglob("*")):
@@ -4985,20 +5133,27 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     data_dir.mkdir()
     subprocess.run(["icacls", str(data_dir), "/deny", "Everyone:(W,WD)"], capture_output=True, text=True)
     try:
-        before = _p14_snapshot(roots)
+        since = datetime.now(timezone.utc)
         args = [] if break_mode else ["--data-dir", str(data_dir)]
         proc = launch(binary, args, scratch)
         time.sleep(6)
         still_alive = proc.poll() is None
         terminate(proc)
-        after = _p14_snapshot(roots)
+        process_tree = _p14_process_tree(proc.pid, since)
+        attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     finally:
         subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
     if not still_alive:
         return "--data-dir (non-writable): the process was not alive during the launch window - did it start at all?"
-    home_changed = _p14_changed(before, after)
-    if home_changed:
-        return f"--data-dir (non-writable): %APPDATA%/%LOCALAPPDATA% changed: {home_changed!r}"
+    if foreign:
+        print(f"--data-dir (non-writable): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
+    # Round 10 (review 318 §2): the EdgeWebView2-default-folder write
+    # round 9 found under %LOCALAPPDATA% here - attributed, it's a
+    # real promise break (installation.md's "does not fall back to
+    # writing your home folder"); unattributed, it's some other
+    # process's own WebView2 runtime, not this one's.
+    if attributed:
+        return f"--data-dir (non-writable): %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     return None
 
 
@@ -5013,7 +5168,7 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
     settings_v2 = json.loads(SETTINGS_V2_FIXTURE.read_text())
     settings_v2["payload"]["language"] = "ja"
     settings_path.write_text(json.dumps(settings_v2))
-    before = _p14_snapshot(roots)
+    since = datetime.now(timezone.utc)
     args = [] if break_mode else ["--private"]
     proc = launch(binary, args, scratch)
     try:
@@ -5034,13 +5189,15 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
             time.sleep(POLL_INTERVAL_S)
     finally:
         terminate(proc)
-    after = _p14_snapshot(roots)
-    home_changed = _p14_changed(before, after)
+    process_tree = _p14_process_tree(proc.pid, since)
+    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+    if foreign:
+        print(f"--private: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
     if not english_found:
         return f"--private: expected the English 'Settings' label (seeded file ignored); japanese_found={japanese_found}"
-    if home_changed:
-        return f"--private: %APPDATA%/%LOCALAPPDATA% changed: {home_changed!r}"
+    if attributed:
+        return f"--private: %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     return None
 
 
@@ -5079,6 +5236,11 @@ def p14(binary, break_mode=False):
     except subprocess.CalledProcessError as exc:
         print(f"FAIL: could not enable the Filtering Platform Connection audit: {exc}", file=sys.stderr)
         return 1
+    try:
+        _p14_fs_audit_enable(roots)
+    except subprocess.CalledProcessError as exc:
+        print(f"FAIL: could not enable the File System/Process Creation audit: {exc}", file=sys.stderr)
+        return 1
 
     states = [
         ("normal", lambda b, s: _p14_state_normal(b, s, break_mode, roots)),
@@ -5091,7 +5253,14 @@ def p14(binary, break_mode=False):
         ),
     ]
     failed = False
-    with tempfile.TemporaryDirectory() as scratch:
+    # Round 10 (review 318 §2): the default temp location is under
+    # %LOCALAPPDATA%\Temp - inside the very root this case watches, so
+    # this harness's own scratch writes could appear as a false
+    # "home received writes" finding. RUNNER_TEMP (GitHub-hosted
+    # runners only) is a separate location outside %LOCALAPPDATA%
+    # entirely; falls back to the default elsewhere.
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    with tempfile.TemporaryDirectory(dir=runner_temp) as scratch:
         scratch = Path(scratch)
         for label, fn in states:
             err = fn(binary, scratch)
