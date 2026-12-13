@@ -165,7 +165,7 @@ jobs:
       - name: Install AT-SPI/xdotool driving tools
         run: |
           sudo apt-get install -y -qq \
-            xvfb dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 xdotool
+            xvfb dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 xdotool python3-xlib
 
       # P13 step 2 validates a real `compare --format json` sample
       # against the published schema. Only this case needs it (review

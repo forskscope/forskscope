@@ -3169,42 +3169,118 @@ def _p14_toggle_hide_dotfiles_checkbox(app):
     return True
 
 
-def _p14_quit_via_close_button(app, proc, real_pid=None, timeout=10):
-    """Clicks the native window's "Close" button (`do_action`) - a real
-    quit, not a kill, so exit-time cleanup (settings persisted,
+def _p14_x11_root_children():
+    """Snapshot of the display's root window's direct children -
+    review 315/round 9's own basis for finding the app's top-level
+    window without a window manager: with none running (CI's bare
+    Xvfb), there is no reparenting at all, so the app's window is one
+    of these directly. Taken before a state's own launch; diffed later
+    against a fresh snapshot to find what appeared since, never by name
+    or `_NET_WM_PID` (reads 2 under `--unshare-pid` - the sandboxed
+    launch's own PID namespace, not a PID this property means to
+    report)."""
+    from Xlib import display as xlib_display
+
+    d = xlib_display.Display()
+    try:
+        return {w.id for w in d.screen().root.query_tree().children}
+    finally:
+        d.close()
+
+
+def _p14_x11_find_new_delete_window(before_ids, timeout=10):
+    """Polls for a root-level window that appeared since `before_ids`
+    and advertises `WM_DELETE_WINDOW` in its `WM_PROTOCOLS` - what a
+    window manager would otherwise target on a title-bar Close click.
+    Returns `(display, window)`, or `(None, None)` if none ever
+    appears; the caller owns closing the returned display."""
+    from Xlib import display as xlib_display
+
+    d = xlib_display.Display()
+    wm_protocols_atom = d.intern_atom("WM_PROTOCOLS")
+    wm_delete_atom = d.intern_atom("WM_DELETE_WINDOW")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for w in d.screen().root.query_tree().children:
+            if w.id in before_ids:
+                continue
+            try:
+                prop = w.get_full_property(wm_protocols_atom, 0)
+            except Exception:
+                continue
+            if prop is not None and wm_delete_atom in prop.value:
+                return d, w
+        time.sleep(0.3)
+    d.close()
+    return None, None
+
+
+def _p14_x11_send_delete_window(d, window):
+    """Sends the exact `WM_PROTOCOLS`/`WM_DELETE_WINDOW` `ClientMessage`
+    a window manager sends on a title-bar Close click - the real
+    mechanism, not a synthetic substitute, since `window` was found by
+    advertising support for it in the first place."""
+    from Xlib import X
+    from Xlib.protocol import event as xlib_event
+
+    data = (32, [d.intern_atom("WM_DELETE_WINDOW"), X.CurrentTime, 0, 0, 0])
+    ev = xlib_event.ClientMessage(window=window, client_type=d.intern_atom("WM_PROTOCOLS"), data=data)
+    window.send_event(ev, event_mask=X.NoEventMask)
+    d.flush()
+
+
+def _p14_quit_via_close_button(app, proc, before_windows, real_pid=None, timeout=10):
+    """Quits the real way for whichever display this is running under -
+    a real quit, not a kill, so exit-time cleanup (settings persisted,
     `--private`'s `atexit`-registered temp-folder removal -
     `startup_resolve.rs`'s `remove_private_data_root`, which a SIGKILL
     would skip entirely, unlike a normal `exit()`) actually runs.
     Verified live: the process exits (returncode 0) within a few
-    seconds of this click. Returns True if the process exited on its
-    own within `timeout`; the caller must not fall back to a kill
-    silently and call this success - a fallback-to-kill is itself a
-    finding to report, not hide.
+    seconds either way. Returns True if the process exited on its own
+    within `timeout`; the caller must not fall back to a kill silently
+    and call this success - a fallback-to-kill is itself a finding to
+    report, not hide.
 
     Review 314/round 6: a plain name search for "Close" is ambiguous -
     the About dialog's own dismiss button (`about.rs`) renders as the
     same exact text and is left open at this point in the normal
-    state's own flow (the positive control opens it and nothing
-    closes it again before this call), so which "Close" a depth-first
-    walk reaches first was the quit flake's real cause, not a timing
-    issue. `find_by_exact_name_outside_role` finds only the one
-    outside any `role="dialog"` subtree - the window chrome's own
-    `panel > panel > filler > [Minimize, Maximize, Close]`. What was
-    clicked is logged (name, role, and its parent's role) so a future
-    failure here says exactly which control it found, if any."""
+    state's own flow, so which "Close" a depth-first walk reaches first
+    was *part* of the quit flake. `find_by_exact_name_outside_role`
+    finds only the one outside any `role="dialog"` subtree - the window
+    chrome's own `panel > panel > filler > [Minimize, Maximize, Close]`.
+
+    Review 315/round 9: the rest of the flake was environmental, not a
+    lookup bug - on X11, the window manager draws the title bar
+    (Close button included), outside the app's own accessibility tree
+    entirely, and CI's bare Xvfb runs with no window manager at all, so
+    there was never a "Close" node there to find (confirmed: round 8's
+    dispatch found none, anywhere). On Wayland (`session.sh`'s niri),
+    the app draws its own CSD chrome, so the AT-SPI path still applies
+    there. Falls back to what a window manager would otherwise do on a
+    Close click: `WM_DELETE_WINDOW`, sent directly. Logs which path was
+    taken and the window ID either way."""
     close_btn = find_by_exact_name_outside_role(app, "Close", "dialog")
-    if close_btn is None:
-        return False
-    try:
-        parent = close_btn.get_parent()
-        parent_role = _role_name_or_empty(parent) if parent is not None else "<none>"
-    except GLib.GError:
-        parent_role = "<unreadable>"
-    print(
-        f"_p14_quit_via_close_button: clicking name={_name_or_empty(close_btn)!r} "
-        f"role={_role_name_or_empty(close_btn)!r} parent_role={parent_role!r}"
-    )
-    click(close_btn)
+    if close_btn is not None:
+        try:
+            parent = close_btn.get_parent()
+            parent_role = _role_name_or_empty(parent) if parent is not None else "<none>"
+        except GLib.GError:
+            parent_role = "<unreadable>"
+        print(
+            f"_p14_quit_via_close_button: AT-SPI path - clicking name={_name_or_empty(close_btn)!r} "
+            f"role={_role_name_or_empty(close_btn)!r} parent_role={parent_role!r}"
+        )
+        click(close_btn)
+    else:
+        d, window = _p14_x11_find_new_delete_window(before_windows, timeout=timeout)
+        if window is None:
+            print("_p14_quit_via_close_button: no AT-SPI Close button outside a dialog, and no new WM_DELETE_WINDOW-capable window found")
+            return False
+        print(f"_p14_quit_via_close_button: X11 path - sending WM_DELETE_WINDOW to window {window.id:#x}")
+        try:
+            _p14_x11_send_delete_window(d, window)
+        finally:
+            d.close()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -3240,6 +3316,7 @@ def _p14_state_normal(binary, scratch, break_mode):
     upper.mkdir()
     work.mkdir()
     strace_log = scratch / "normal-strace.log"
+    before_windows = _p14_x11_root_children()
     proc, pid = _p14_launch_sandboxed(binary, upper, work, [], run_seconds=0, strace_log=strace_log, need_atspi=True)
     try:
         app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
@@ -3258,7 +3335,7 @@ def _p14_state_normal(binary, scratch, break_mode):
         if control_err is not None:
             return f"normal, network positive control: {control_err}"
 
-        quit_ok = _p14_quit_via_close_button(app, proc, real_pid=pid)
+        quit_ok = _p14_quit_via_close_button(app, proc, before_windows, real_pid=pid)
         if not quit_ok:
             return "normal: clicking Close did not make the process exit within 10s - not falling back to a kill silently"
     finally:
@@ -3485,6 +3562,7 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
     if stale.exists():
         shutil.rmtree(stale, ignore_errors=True)
     before = {p.name for p in tmp_root.glob("forskscope-private-*")}
+    before_windows = _p14_x11_root_children()
 
     proc, pid = _p14_launch_sandboxed(
         binary, upper, work, ["--private"], run_seconds=0, need_atspi=not break_mode
@@ -3509,7 +3587,7 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
             app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
             if app is None:
                 return "forskscope never registered on the accessibility bus (private/temp-folder state)"
-            quit_ok = _p14_quit_via_close_button(app, proc, real_pid=pid)
+            quit_ok = _p14_quit_via_close_button(app, proc, before_windows, real_pid=pid)
             if not quit_ok:
                 return "--private: clicking Close did not make the process exit within 10s"
     finally:
