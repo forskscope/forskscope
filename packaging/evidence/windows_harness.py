@@ -5308,7 +5308,11 @@ def p14(binary, break_mode=False):
     try:
         _p14_fs_audit_enable(roots)
     except subprocess.CalledProcessError as exc:
-        print(f"FAIL: could not enable the File System/Process Creation audit: {exc}", file=sys.stderr)
+        print(
+            f"FAIL: could not enable the File System/Process Creation audit: {exc}\n"
+            f"stdout={exc.stdout!r}\nstderr={exc.stderr!r}",
+            file=sys.stderr,
+        )
         return 1
 
     states = [
