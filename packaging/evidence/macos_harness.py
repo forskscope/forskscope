@@ -4049,8 +4049,7 @@ def _p14_check_refusal(label, program_binary, scratch, flag_args):
     reason. No branch is read against `break_mode` or against whether
     `flag_args` is empty; the one rule above is just evaluated against
     whatever happened."""
-    home = scratch / "home"
-    home.mkdir()
+    home = Path(tempfile.mkdtemp(dir=scratch, prefix="refusal-home-"))
     env = dict(os.environ)
     env["HOME"] = str(home)
     proc = subprocess.Popen(
