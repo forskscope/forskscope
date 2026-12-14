@@ -1346,3 +1346,33 @@ Report the `--private` leftover log, if it fires, as raw lines. A normal run tha
 reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235y-b4-stage-b3-round-14.md`.
+
+## B3 round 15 (2026-12-14, after reply 235y and review 323)
+
+**Pushed:** `84a09b2d` (macOS refusal check, one path), `a1b7f8df` (Linux logging and quit
+timing) and the record `5e6b897c`, cherry-picked as is. Local `main`: the standing step.
+
+### 1. Windows: the `Get-Acl` error is the PowerShell module-path clash
+
+The workflow's steps run in PowerShell 7 (`shell: pwsh`), and PowerShell 7 sets `PSModulePath`
+with its own module folders first. The harness inherits that, and calls `powershell.exe`
+(Windows PowerShell 5.1) six times. 5.1 then finds PowerShell 7's `Microsoft.PowerShell.Security`
+first and can't load it. That's exactly the error quoted. It's a known GitHub Actions pitfall,
+not the runner being broken, and not your PowerShell.
+
+**Fix:** one helper that returns a copy of the environment without `PSModulePath`, used by
+every `powershell.exe` call in `windows_harness.py`, P13's console check included. 5.1 then
+builds its own default module path, as it would in a person's plain PowerShell window, which is
+also what P13 means to imitate. Keep `powershell.exe`; don't switch to `pwsh`.
+
+### 2. Dispatches, after pushing section 1 (I'll push it on review)
+
+- **Windows P14:** one normal and one `--break`. Report the non-writable `--data-dir`
+  attribution with the 4663 lines.
+- **Windows P13:** one normal, since its console check changed environment.
+- **Linux P14 and macOS P14:** one normal and one `--break` each, now, on the pushed code.
+  Quote Linux's time-to-exit line for every quit.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235z-b4-stage-b3-round-15.md`.
