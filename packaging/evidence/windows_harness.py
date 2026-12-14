@@ -4864,20 +4864,36 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
 
 def _p14_fs_audit_enable(roots):
     """Enables the "File System" (4663) and "Process Creation" (4688)
-    audit subcategories, plus an actual SACL on each of `roots` -
-    `auditpol` alone only turns the category on; nothing fires for a
-    folder with no audit ACE on it at all. The SACL is inheritable
-    (`(OI)(CI)`) so a write to any file already under the root, not
-    only ones created after this runs, is covered.
+    audit subcategories, plus a *scoped*, inheritable audit rule on
+    each of `roots` only - `auditpol /set /subcategory` alone only
+    turns the category on; nothing fires for a path with no audit ACE
+    covering it at all.
 
-    Round 10 (review 318 §2): home-write attribution's own mechanism -
-    a write under %APPDATA%/%LOCALAPPDATA% is only a real finding once
-    it can be tied to the launched process's own tree (its own
-    `msedgewebview2.exe` children included), not any other process on
-    the runner. Requires an elevated runner (GitHub-hosted `windows-*`
-    runners run as Administrator by default). Not independently
-    confirmed to work on the CI runner from this machine - no Windows
-    host is available here."""
+    Round 11 (handoff 146): the original `icacls <root> /setaudit ...`
+    here failed outright - exit code 87 - because `/setaudit` is not a
+    real `icacls` switch at all; `icacls` only ever documented DACL
+    management. Round 11 replaced it with `auditpol /resourceSACL`, a
+    *global* object-access audit policy (every file write by every
+    process on the machine) - rejected at review (round 12): it can
+    wrap the Security log, and a wrapped log loses events silently,
+    hiding exactly what the non-writable `--data-dir` state is looking
+    for.
+
+    Round 12 (review 320): scoped instead - `Get-Acl -Audit` on each
+    root, a `FileSystemAuditRule` (Everyone; write/append/create/
+    delete; container+object inherit; success only - this harness
+    never checks a *failed* write), `AddAuditRule`, `Set-Acl`. Needs
+    `SeSecurityPrivilege`, which the runner's administrator account
+    has. The Security log is also enlarged here (`wevtutil sl Security
+    /ms:...`) before anything runs, and each state proves nothing was
+    lost by checking the log's own oldest record predates its own
+    `since` (`_p14_security_log_covers`) rather than assuming the
+    larger size was enough.
+
+    Requires an elevated runner (GitHub-hosted `windows-*` runners run
+    as Administrator by default). Not independently confirmed to work
+    on the CI runner from this machine - no Windows host is available
+    here."""
     subprocess.run(
         ["auditpol", "/set", "/subcategory:File System", "/success:enable", "/failure:enable"],
         capture_output=True, text=True, check=True,
@@ -4886,11 +4902,53 @@ def _p14_fs_audit_enable(roots):
         ["auditpol", "/set", "/subcategory:Process Creation", "/success:enable", "/failure:enable"],
         capture_output=True, text=True, check=True,
     )
+    subprocess.run(
+        ["wevtutil", "sl", "Security", "/ms:1073741824"],
+        capture_output=True, text=True, check=True,
+    )
     for root in roots:
+        script = f"""
+$ErrorActionPreference = 'Stop'
+$path = '{root}'
+$acl = Get-Acl -Path $path -Audit
+$identity = New-Object System.Security.Principal.NTAccount('Everyone')
+$rights = [System.Security.AccessControl.FileSystemRights]'Write, AppendData, CreateFiles, CreateDirectories, Delete'
+$inheritance = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+$propagation = [System.Security.AccessControl.PropagationFlags]::None
+$auditFlags = [System.Security.AccessControl.AuditFlags]::Success
+$rule = New-Object System.Security.AccessControl.FileSystemAuditRule($identity, $rights, $inheritance, $propagation, $auditFlags)
+$acl.AddAuditRule($rule)
+Set-Acl -Path $path -AclObject $acl
+"""
         subprocess.run(
-            ["icacls", str(root), "/setaudit", "Everyone:(OI)(CI)(WD,AD,DE,DC)"],
-            capture_output=True, text=True, check=True,
+            ["powershell.exe", "-NoProfile", "-Command", script],
+            capture_output=True, text=True, check=True, timeout=30,
         )
+
+
+def _p14_security_log_covers(since):
+    """`True` once the Security log's own oldest record predates
+    `since` - proof that nothing from this state's own window could
+    have already rolled off the log, rather than assuming `wevtutil
+    sl /ms:...`'s larger size was enough. A state whose own events
+    were silently dropped by a wrap is indistinguishable from one that
+    genuinely made no writes unless this is checked every time."""
+    script = (
+        "(Get-WinEvent -LogName Security -Oldest -MaxEvents 1 -ErrorAction SilentlyContinue)."
+        "TimeCreated.ToString('o')"
+    )
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+    )
+    oldest_str = r.stdout.strip()
+    if not oldest_str:
+        return False
+    try:
+        oldest = datetime.fromisoformat(oldest_str)
+    except ValueError:
+        return False
+    return oldest <= since
 
 
 def _p14_process_tree(root_pid, since):
@@ -5057,6 +5115,8 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     # above by content) must show up attributed to this process's own
     # tree, or the 4663/4688 instrument is not actually working, which
     # is a different failure from "no writes happened".
+    if not _p14_security_log_covers(since):
+        return "normal: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
@@ -5087,6 +5147,8 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots):
     proc = launch(program_binary, [], scratch)
     time.sleep(6)
     terminate(proc)
+    if not _p14_security_log_covers(since):
+        return "forskscope-data folder: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
@@ -5110,6 +5172,8 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots):
     proc = launch(binary, args, scratch)
     time.sleep(6)
     terminate(proc)
+    if not _p14_security_log_covers(since):
+        return "--data-dir (not-yet-existing): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
@@ -5139,12 +5203,15 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
         time.sleep(6)
         still_alive = proc.poll() is None
         terminate(proc)
+        log_covered = _p14_security_log_covers(since)
         process_tree = _p14_process_tree(proc.pid, since)
         attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     finally:
         subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
     if not still_alive:
         return "--data-dir (non-writable): the process was not alive during the launch window - did it start at all?"
+    if not log_covered:
+        return "--data-dir (non-writable): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     if foreign:
         print(f"--data-dir (non-writable): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
     # Round 10 (review 318 §2): the EdgeWebView2-default-folder write
@@ -5189,6 +5256,8 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
             time.sleep(POLL_INTERVAL_S)
     finally:
         terminate(proc)
+    if not _p14_security_log_covers(since):
+        return "--private: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
