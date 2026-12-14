@@ -1232,3 +1232,69 @@ A normal run that fails is reported, not re-run. Include the home listing before
 any local run.
 
 **Reply:** `235w-b4-stage-b3-round-12.md`.
+
+## B3 round 13 (2026-12-14, after reply 235w and review 321)
+
+**Pushed:** `df2b05fc`, `9e76d388` and `44ce6377`, cherry-picked as is:
+- macOS `p06` removed, with no `p06` or `click_first` left in the harness, the AppleScript
+  or the workflow;
+- the macOS P14 `--break` timing;
+- the Linux diagnostic fix;
+- the scoped Windows audit.
+
+**The Xwayland reproduction** found the leader window and proved the viewable-only rule.
+Well done.
+
+**Not pushed:** the record (`b72454fd`). Its Windows row and the "Open items" list still call
+round 9's `EBWebView` writes "not a harness bug" and the `japanese_found=True` "unexplained".
+Review 318 settled both:
+- the writes were the configured data folders under `%LOCALAPPDATA%\Temp`, plus the runner's
+  Firefox;
+- the Japanese label came from the `--break` run, as expected.
+
+Say that, and keep the one line still open: the non-writable `--data-dir` writes to
+`Microsoft\EdgeWebView\User Data`.
+
+**Your local `main`:** the standing step: back up, `git reset --hard origin/main`,
+cherry-pick the record.
+
+### 1. Linux normal state: allow Mesa's shader cache
+
+`.cache/mesa_shader_cache` is the graphics driver's cache, shared by every program that uses
+OpenGL. It appears on CI because CI renders in software. It isn't ForskScope's data, and the
+guide promises nothing about it in normal mode. It's the same class as `.cache/glycin`, which
+is already allowed.
+- **Add it to `_P14_ALLOWED_HOME_WRITE_PREFIXES`,** with a one-line comment saying so.
+- **The portable and private states stay strict:** there, the cache goes into the data folder
+  (the cache variables are redirected), and those states passed on CI.
+
+### 2. Linux `--private`: the temp folder survives a clean quit on CI
+
+Possibly a real product defect. One hypothesis, unproven: under `--private`, the cache
+variables point into the private folder. CI's software renderer writes a shader cache, so
+WebKit's web process, a separate process with its own Mesa, may write it again after
+ForskScope's own exit handler has removed the folder.
+
+**Get evidence before anything else:**
+- **On your machine first:** the same Xwayland setup, plus `LIBGL_ALWAYS_SOFTWARE=1`, which
+  renders like CI. Run state 6.
+- **When the folder survives, log its tree:** relative names, sizes, and modification times
+  relative to the moment the process exited. Also log the process's exit status.
+- **If you can't reproduce it locally:** add that logging and dispatch Linux P14 (one normal
+  run) once.
+
+Don't change product code, and don't loosen the check. Report what the tree shows. If the
+files appeared after exit, I'll register the defect and design the fix.
+
+### 3. Dispatches
+
+- **Now,** on the pushed code:
+  - macOS P14: one normal and one `--break`;
+  - Windows P14: one normal and one `--break`. Report what attribution says about the
+    non-writable `--data-dir` line, quoting the 4663 lines.
+- **After sections 1 and 2:** Linux P14, one normal and one `--break`.
+
+A normal run that fails is reported, not re-run. Then the corrected record, committed
+alone.
+
+**Reply:** `235x-b4-stage-b3-round-13.md`.
