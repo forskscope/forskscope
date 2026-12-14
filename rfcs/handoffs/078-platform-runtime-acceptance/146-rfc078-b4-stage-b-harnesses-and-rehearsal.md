@@ -1298,3 +1298,51 @@ A normal run that fails is reported, not re-run. Then the corrected record, comm
 alone.
 
 **Reply:** `235x-b4-stage-b3-round-13.md`.
+
+## B3 round 14 (2026-12-14, after reply 235x and review 322)
+
+**Pushed:** `509e5cca`, `bb2b709c` and both record commits (`1c92d957`, `991367f2`),
+cherry-picked as is. The record now states review 318's settlements correctly.
+
+**Your local `main`:** the standing step: back up, `git reset --hard origin/main`. Nothing of
+yours is left unpushed.
+
+### 1. macOS `_p14_check_refusal`: one path, no `if not flag_args`
+
+You found it, and it's my miss: in review 314 I accepted "reads the flag actually passed, not
+`break_mode`". But `if not flag_args: … return None` is still a branch that passes only under
+`--break`. Reading the input instead of the flag changes nothing.
+
+The claim is "refuses to start: exit 2, the documented message, nothing on stdout". Check that,
+always:
+- launch with `flag_args` (`Popen`, scratch `home=`, output captured);
+- wait up to 15 s for the process to exit;
+- **still running** → stop only that PID, then fail with "did not refuse: still running after
+  15 s";
+- **exited** → the existing three checks: exit 2, empty stdout, the message in stderr.
+
+Under `--break`, the flag is omitted, the app keeps running, and the same check fails for a real
+reason. No branch.
+
+### 2. Linux: two small ones
+
+- **Log the leftover folder whenever it survives,** without the `not break_mode` gate. Only
+  setup may read `break_mode`, even for logging. Under `--break`, the log is simply what a
+  killed run leaves.
+- **Log time-to-exit on every quit** (from `WM_DELETE_WINDOW` or the click to the process gone).
+  Your third local run under software rendering took over 10 s, and CI renders in software
+  too. If a clean exit is legitimately slower there, the 10 s limit makes the case flaky. Raising
+  it is my call, with the numbers. Don't change it yet.
+
+### 3. Dispatches
+
+- **Now,** on the pushed code:
+  - Linux P14: one normal and one `--break`;
+  - Windows P14: one normal, to read the `Set-Acl` error.
+- **After section 1:** macOS P14, one normal and one `--break`.
+- **After a Windows fix,** if one is needed: Windows P14, one normal and one `--break`.
+
+Report the `--private` leftover log, if it fires, as raw lines. A normal run that fails is
+reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235y-b4-stage-b3-round-14.md`.
