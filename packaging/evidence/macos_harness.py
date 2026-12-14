@@ -4031,41 +4031,47 @@ def _p14_check_network_positive_control(proc_name=None):
 
 
 def _p14_check_refusal(label, program_binary, scratch, flag_args):
-    """`flag_args` is the observed input the caller already built (empty
-    under `--break`, since that case's own point is omitting the
-    refusing flag - round 3/4): this reads only that, never
-    `break_mode` itself (review 313/round 5), so there is no second
-    branch that declares success under `--break` - the one rule below
-    just produces a different, and still checked, expected outcome
-    when the flag was never passed.
+    """Round 14 (review 322): `if not flag_args: ...` was still a second
+    branch that declared success whenever `--break` omits the flag, the
+    same problem as reading `break_mode` directly - branching on the
+    input it produces is the same thing. One path now: launch with
+    whatever `flag_args` the caller built, wait up to 15s for the
+    process to exit on its own.
 
-    Round 11 (handoff 146, after this round's own first real dispatch):
-    with the flag omitted, the real launch is a normal GUI app that
-    opens a window and keeps running - it was never going to exit on
-    its own within any timeout, and `subprocess.run(..., timeout=15)`
-    raised an uncaught `TimeoutExpired` every time, crashing this
-    whole case instead of reporting one state's own failure. The
-    omitted-flag branch now launches and waits for a real window
-    instead (`launch`/`wait_for_window`/`terminate` - the same
-    pattern `_p14_state_network` already uses), which is what "does
-    not refuse to start" actually means for a GUI app."""
-    if not flag_args:
-        proc = launch(program_binary, [], scratch)
-        try:
-            try:
-                wait_for_window(time.monotonic() + LAUNCH_TIMEOUT_S)
-            except (PermissionWall, TimeoutError) as exc:
-                return f"{label} (flag omitted): expected a normal launch, never got a window: {exc}"
-            return None
-        finally:
-            terminate(proc)
-    r = subprocess.run([str(program_binary), *flag_args], capture_output=True, text=True, timeout=15, cwd=scratch)
-    if r.returncode != 2:
-        return f"{label}: expected exit 2, got {r.returncode}: stdout={r.stdout!r} stderr={r.stderr!r}"
-    if r.stdout.strip():
-        return f"{label}: expected nothing on stdout, got: {r.stdout!r}"
-    if "not available on macOS" not in r.stderr:
-        return f"{label}: stderr does not match the documented message: {r.stderr!r}"
+      - still running after 15s -> a real GUI app that was never asked
+        to refuse never exits by itself; stop only this PID and fail
+        "did not refuse", a real failure, not a declared one;
+      - exited -> the same three assertions as before: exit 2, nothing
+        on stdout, the documented message on stderr.
+
+    Under `--break` the flag is omitted, so the launch is a normal GUI
+    app that keeps running - the first branch above fails for that real
+    reason. No branch is read against `break_mode` or against whether
+    `flag_args` is empty; the one rule above is just evaluated against
+    whatever happened."""
+    home = scratch / "home"
+    home.mkdir()
+    env = dict(os.environ)
+    env["HOME"] = str(home)
+    proc = subprocess.Popen(
+        [str(program_binary), *[str(a) for a in flag_args]],
+        cwd=str(scratch),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=15)
+    except subprocess.TimeoutExpired:
+        terminate(proc)
+        return f"{label}: did not refuse: still running after 15s"
+    if proc.returncode != 2:
+        return f"{label}: expected exit 2, got {proc.returncode}: stdout={stdout!r} stderr={stderr!r}"
+    if stdout.strip():
+        return f"{label}: expected nothing on stdout, got: {stdout!r}"
+    if "not available on macOS" not in stderr:
+        return f"{label}: stderr does not match the documented message: {stderr!r}"
     return None
 
 
