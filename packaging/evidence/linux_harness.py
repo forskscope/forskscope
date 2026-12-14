@@ -3382,6 +3382,7 @@ _P14_ALLOWED_HOME_WRITE_PREFIXES = (
     ".local/share/forskscope",
     ".config/forskscope",
     ".cache/glycin",  # the webview's own image-loader helper, not forskscope-named
+    ".cache/mesa_shader_cache",  # the graphics driver's own cache, shared by every GL program; CI renders in software
 )
 
 
@@ -3676,12 +3677,27 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
             if app is None:
                 return "forskscope never registered on the accessibility bus (private/temp-folder state)"
             quit_ok = _p14_quit_via_close_button(app, proc, before_windows, real_pid=pid)
+            exit_time_wall = time.time()
             if not quit_ok:
                 return "--private: clicking Close did not make the process exit within 10s"
     finally:
         _p14_stop_sandboxed(proc, real_pid=pid)
 
     exists_after = new_dir.exists()
+    if exists_after and not break_mode:
+        # Round 13 (handoff 146 §2): evidence before any fix - not a
+        # looser check, just what's actually left behind and when,
+        # relative to the moment _p14_quit_via_close_button's own poll
+        # loop first saw the process gone (a few hundred ms after the
+        # real exit at most, from that loop's own 0.2s sleep).
+        print(f"_p14_state_private_temp_folder: {new_dir} survived a clean quit (exit status {proc.returncode})")
+        for p in sorted(new_dir.rglob("*")):
+            rel = p.relative_to(new_dir)
+            if p.is_file():
+                st = p.stat()
+                print(f"_p14_state_private_temp_folder:   {rel} size={st.st_size} mtime={st.st_mtime - exit_time_wall:+.3f}s-from-exit")
+            else:
+                print(f"_p14_state_private_temp_folder:   {rel}/ (directory)")
     if exists_after:
         return f"--private: {new_dir} still exists after quitting - atexit cleanup did not run or did not remove it"
     return None
