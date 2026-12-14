@@ -4362,6 +4362,23 @@ from _p13_common import (  # noqa: E402
 )
 
 
+def _powershell_env():
+    """A copy of the environment with `PSModulePath` removed. Round 15
+    (handoff 146, review 323): the workflow's own steps run in
+    PowerShell 7 (`shell: pwsh`), which sets `PSModulePath` to its own
+    module folders first; every `powershell.exe` call here (Windows
+    PowerShell 5.1) inherited that verbatim, so 5.1 found PowerShell
+    7's own `Microsoft.PowerShell.Security` first and could not load it
+    - round 14's real dispatch's exact `CouldNotAutoloadMatchingModule`
+    error. With `PSModulePath` unset, 5.1 builds its own default module
+    path instead, the same as a person's plain PowerShell window -
+    which is also what P13's own real-console check means to
+    imitate."""
+    env = dict(os.environ)
+    env.pop("PSModulePath", None)
+    return env
+
+
 def _p13_run_in_real_console(script_lines, scratch, name, marker_file, timeout_s=30):
     """Runs `script_lines` as a `.ps1` file in a genuinely new,
     undecorated PowerShell console (`CREATE_NEW_CONSOLE`, no stdio
@@ -4380,6 +4397,7 @@ def _p13_run_in_real_console(script_lines, scratch, name, marker_file, timeout_s
     proc = subprocess.Popen(
         ["powershell.exe", "-NoProfile", "-File", str(script_path)],
         creationflags=subprocess.CREATE_NEW_CONSOLE,
+        env=_powershell_env(),
     )
     proc.wait(timeout=timeout_s)
     deadline = time.monotonic() + 10
@@ -4847,6 +4865,7 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
         capture_output=True,
         text=True,
         timeout=30,
+        env=_powershell_env(),
     )
     addrs = []
     for block in r.stdout.split("---EVENT---"):
@@ -4923,6 +4942,7 @@ Set-Acl -Path $path -AclObject $acl
         subprocess.run(
             ["powershell.exe", "-NoProfile", "-Command", script],
             capture_output=True, text=True, check=True, timeout=30,
+            env=_powershell_env(),
         )
 
 
@@ -4940,6 +4960,7 @@ def _p14_security_log_covers(since):
     r = subprocess.run(
         ["powershell.exe", "-NoProfile", "-Command", script],
         capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
     )
     oldest_str = r.stdout.strip()
     if not oldest_str:
@@ -4968,6 +4989,7 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     r = subprocess.run(
         ["powershell.exe", "-NoProfile", "-Command", script],
         capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
     )
     children_of = {}
     for block in r.stdout.split("---EVENT---"):
@@ -5012,6 +5034,7 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     r = subprocess.run(
         ["powershell.exe", "-NoProfile", "-Command", script],
         capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
     )
     root_strs = [str(root).rstrip("\\") for root in roots]
     temp_env = os.environ.get("TEMP")
