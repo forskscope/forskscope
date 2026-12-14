@@ -3356,6 +3356,7 @@ def _p14_quit_via_close_button(app, proc, before_windows, real_pid=None, timeout
             f"role={_role_name_or_empty(close_btn)!r} parent_role={parent_role!r}"
         )
         click(close_btn)
+        quit_sent = time.monotonic()
     else:
         d, window, find_err = _p14_x11_find_new_delete_window(before_windows, timeout=timeout)
         if find_err is not None:
@@ -3367,13 +3368,16 @@ def _p14_quit_via_close_button(app, proc, before_windows, real_pid=None, timeout
         print(f"_p14_quit_via_close_button: X11 path - sending WM_DELETE_WINDOW to window {window.id:#x}")
         try:
             _p14_x11_send_delete_window(d, window)
+            quit_sent = time.monotonic()
         finally:
             d.close()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:
+            print(f"_p14_quit_via_close_button: exited {time.monotonic() - quit_sent:.3f}s after the close action")
             return True
         time.sleep(0.2)
+    print(f"_p14_quit_via_close_button: still running {time.monotonic() - quit_sent:.3f}s after the close action (timeout={timeout}s)")
     return False
 
 
@@ -3670,6 +3674,7 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
         if not new_dir.is_dir():
             return f"--private: {new_dir} appeared but is not a directory"
 
+        exit_time_wall = None
         if break_mode:
             quit_ok = False  # intentionally killed below, not quit
         else:
@@ -3682,15 +3687,17 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
                 return "--private: clicking Close did not make the process exit within 10s"
     finally:
         _p14_stop_sandboxed(proc, real_pid=pid)
+        if exit_time_wall is None:
+            exit_time_wall = time.time()
 
     exists_after = new_dir.exists()
-    if exists_after and not break_mode:
-        # Round 13 (handoff 146 §2): evidence before any fix - not a
-        # looser check, just what's actually left behind and when,
-        # relative to the moment _p14_quit_via_close_button's own poll
-        # loop first saw the process gone (a few hundred ms after the
-        # real exit at most, from that loop's own 0.2s sleep).
-        print(f"_p14_state_private_temp_folder: {new_dir} survived a clean quit (exit status {proc.returncode})")
+    if exists_after:
+        # Round 14 (handoff 146 §2): logged every time it survives, not
+        # only off `break_mode` - only setup may read that flag, even
+        # for logging. Under `--break` this is what a killed run
+        # leaves: `proc.returncode` alone (negative, a signal) already
+        # says so, with no branch needed here to say it again.
+        print(f"_p14_state_private_temp_folder: {new_dir} still exists, exit status {proc.returncode}")
         for p in sorted(new_dir.rglob("*")):
             rel = p.relative_to(new_dir)
             if p.is_file():
