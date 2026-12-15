@@ -4910,14 +4910,18 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
             continue
         matched += 1
         addr = addr_m.group(1)
-        app_m = re.search(r"Application Name:\s*(\S+)", block)
+        # Review 331 §2: `(\S+)` cut the path at its first space - a real
+        # `Application Name:` value is a device path that can contain one
+        # (e.g. "...\Program Files (x86)\..."), so this reads to end of
+        # line instead, trimmed (the event text can trail `\r`/padding).
+        app_m = re.search(r"Application Name:\s*(.+)", block)
         proto_m = re.search(r"Protocol:\s*(\S+)", block)
         dport_m = re.search(r"Destination Port:\s*(\S+)", block)
         dir_m = re.search(r"Direction:\s*(\S+)", block)
         print(
             "_p14_network_audit_check: attributed event: "
             f"pid={pid} "
-            f"application={app_m.group(1) if app_m else '?'} "
+            f"application={app_m.group(1).strip() if app_m else '?'} "
             f"protocol={proto_m.group(1) if proto_m else '?'} "
             f"dest_addr={addr} "
             f"dest_port={dport_m.group(1) if dport_m else '?'} "
