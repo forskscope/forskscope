@@ -4111,7 +4111,17 @@ def _p14_state_network(binary, scratch, break_mode):
     (started before launch, above) is never stopped and keeps running
     underneath, catching the click's own packet. Same timing, same
     three clicks as the normal run's own positive control; the only
-    difference is which capture the click's packet lands inside."""
+    difference is which capture the click's packet lands inside.
+
+    Round 17 (review 325): round 12's fix put the warm capture, the
+    clicks, and the idle-capture-stop-and-check all inside `if
+    break_mode: ... return None`, a second branch that returned success
+    whenever a packet showed up - the same inversion class as before,
+    just one level deeper. One path now: the warm settle capture runs
+    in both modes (so the timing stays identical either way); only the
+    *clicking*, under `--break`, is setup, read once; the idle check
+    below it is the same unconditional assertion both modes reach,
+    exactly like the positive control that follows it."""
     home = scratch / "home"
     home.mkdir()
     tcpdump_proc, tcpdump_log, listening = _p14_check_network_tcpdump_start(scratch)
@@ -4129,15 +4139,16 @@ def _p14_state_network(binary, scratch, break_mode):
         except TimeoutError as exc:
             return str(exc)
 
+        warm_proc, warm_log, warm_listening = _p14_check_network_tcpdump_start(scratch)
+        if warm_listening:
+            _p14_check_network_tcpdump_stop(warm_proc, warm_log, proc.pid)
+        else:
+            try:
+                warm_proc.terminate()
+            except Exception:  # noqa: BLE001
+                pass
+
         if break_mode:
-            warm_proc, warm_log, warm_listening = _p14_check_network_tcpdump_start(scratch)
-            if warm_listening:
-                _p14_check_network_tcpdump_stop(warm_proc, warm_log, proc.pid)
-            else:
-                try:
-                    warm_proc.terminate()
-                except Exception:  # noqa: BLE001
-                    pass
             control_err = _p14_check_network_positive_control()
             if control_err is not None:
                 return f"network positive control (during the idle capture, --break): {control_err}"
@@ -4147,13 +4158,6 @@ def _p14_state_network(binary, scratch, break_mode):
                 if attributed:
                     break
                 time.sleep(0.5)
-            idle_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log, proc.pid)
-            if not idle_bad:
-                return (
-                    "network while idle (--break): expected clicking Check for updates to "
-                    "register as a non-loopback packet during the idle capture, but it never did"
-                )
-            return None
 
         idle_bad = _p14_check_network_tcpdump_stop(tcpdump_proc, tcpdump_log, proc.pid)
         if idle_bad:
