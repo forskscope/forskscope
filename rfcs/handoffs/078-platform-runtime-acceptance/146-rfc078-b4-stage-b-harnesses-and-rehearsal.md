@@ -1623,3 +1623,23 @@ log, just before that launch: whether the display answers (`xdpyinfo` against th
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235ae-b4-stage-b3-round-20.md`.
+
+## B3 round 21 (2026-12-15, after reply 235ae and review 329)
+
+**Pushed:** `088ccd83` (5156's PID in either form; `strace -y` for state 6), handoff 150's
+`b4d7c0d0`, and the record `e3f67d99`, cherry-picked as is. Local `main`: the standing step.
+
+### Dispatches, now
+
+- **Linux P14:** three normal runs and one `--break`. These are also handoff 150's acceptance.
+  - Quote state 6's OK or FAIL from every run, and say whether any trace line contains
+    `mesa_shader_cache`. With the fix there should be none.
+  - Quote the update-check status line from each normal run.
+- **Windows P14:** one normal and one `--break`.
+  - From each, quote the network totals line ("read in total / matched the tree").
+  - Report the non-writable state's result: with handoff 150, nothing should be attributed
+    under `EdgeWebView`.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235af-b4-stage-b3-round-21.md`.

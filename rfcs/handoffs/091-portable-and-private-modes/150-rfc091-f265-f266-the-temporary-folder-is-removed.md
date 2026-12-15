@@ -93,3 +93,31 @@ Search `docs/` and `README.md` for the same promise ("does not fall back", "not 
 
 Local-run safety: handoff 146's rules, every launch isolated. Don't flip any ROADMAP status: that
 column is mine. Reply in `.git-exclude/review-request/` as `236-f265-f266-temporary-folder.md`.
+
+## Round 2 (2026-12-15, after reply 236 and review 329)
+
+**Pushed:** `b4d7c0d0`, cherry-picked as is. I ran `cargo test` (513 passed, the eight new tests
+listed) and `cargo clippy --all-targets -D warnings` on the cherry-pick. The design matches the
+handoff:
+- one shared removal, registered once;
+- an exit handler that can't panic;
+- the shader-cache variables recorded in the single `record_before_override` call.
+
+Catching the `unwrap_or_default` empty-name trap before it shipped was well done.
+
+**Two small follow-ups, in one commit:**
+1. **No silent fallback to home.** If `webview_temp_root()` or `private_data_root()` can't create
+   its folder, `configure_webview_data_dir` leaves `cfg` unchanged, so WebView2 writes its default
+   location in the home folder: the very thing F266 fixes, silently. Print one line on stderr,
+   once: `forskscope: could not create a temporary folder; the web view will use its default
+   location`. Keep starting: failing to start over a temp folder would be worse.
+2. **Test the condition, not only the list.** Make the environment mapping pure:
+   `env_overrides(location, data) -> Vec<(name, value)>`, with `redirect_xdg_dirs` only applying
+   it. Test it for Private (5 variables), Portable (the 3 XDG) and Installed (none). It touches no
+   process environment, so it can't race.
+
+**Acceptance stands:** Linux P14 state 6 OK in three normal runs, with no `mesa_shader_cache` in
+the `-y` trace; Windows non-writable OK, with nothing under `EdgeWebView`. Run these on the pushed
+code now; don't wait for the follow-ups, which don't change behavior on CI.
+
+**Reply:** `236a-f265-f266-round-2.md`.
