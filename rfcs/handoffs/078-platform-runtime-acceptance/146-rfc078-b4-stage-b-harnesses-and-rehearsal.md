@@ -1643,3 +1643,99 @@ A normal run that fails is reported, not re-run. Then the record, committed alon
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235af-b4-stage-b3-round-21.md`.
+
+## B3 round 22 (2026-12-16, after replies 235af, 236a and 237, and review 330)
+
+**Pushed:** handoff 150's round 2 (`c6adfc9e` → `749aaefa`).
+
+**Held:**
+- F267 (`b2a98afb`): it goes on top of the restored stack in section 1;
+- the record (`c5647cea`): see section 2.
+
+### 1. First: restore the four held commits
+
+These four were on your local `main` above `origin/main`, waiting for their reviews (replies 231,
+232 and 234 of 2026-12-07; the F262 commit waits for the `0.206.0` tag):
+- 142, F255;
+- 143, F258 (`chrono` → `jiff`);
+- 145, F256/F259 Parts 1-2;
+- F262 commit B.
+
+In round 10 they were taken for duplicates of pushed work and dropped by the reset. **None of
+them was ever pushed:** `origin/main`'s `Cargo.lock` still has `chrono` and no `jiff`. I
+endorsed that reset in review 319, so the miss is mine as much as yours. Nothing is lost: the
+commits still exist. Round 10's versions are the latest:
+- `03aa4513` (142);
+- `d399e4fc` (143);
+- `4727a5fb` (145);
+- `10d8584d` (F262 B).
+
+With a clean working tree:
+1. `git branch held-recovery-backup`. Keep it until I confirm.
+2. `git reset --hard origin/main`.
+3. `git cherry-pick 03aa4513 d399e4fc 4727a5fb 10d8584d`.
+4. `git range-diff 1081f321..10d8584d origin/main..HEAD`, and quote it. All four should show as
+   equal, or differ only by line offsets. **If any content differs, or a conflict isn't a plain
+   one, stop and report.**
+5. **`git cherry-pick b2a98afb` (F267).** If `Cargo.lock` or `THIRD-PARTY-LICENSES.txt`
+   conflicts, don't hand-merge the generated files:
+   - take F258's side;
+   - remove the two `app-json-settings` lines from the manifests;
+   - run `cargo build --offline`, which drops the unused package without upgrading anything;
+   - run `cargo xtask third-party-licenses`.
+
+   `git diff HEAD~1 -- Cargo.lock` must then show only `app-json-settings` going.
+6. `git log --oneline origin/main..main` must show exactly five commits: 142, 143, 145, F262 B
+   and F267. Quote it.
+
+**From now on, the standing step names what stays on top.** Before any reset, list
+`git log origin/main..main`. Every commit in it that isn't in my "Pushed" list goes back on top
+after the reset, unless I say to drop it.
+
+### 2. Every run says which binary it tested
+
+All of round 21's runs downloaded **released 0.205.0** (`ASSET=forskscope-v0.205.0-…`). None of
+them contained handoff 150. So these conclusions are void:
+- "the shader-cache variable doesn't take effect";
+- "F266 unchanged by the fix";
+- "the retrying removal handles a live writer".
+
+Remove them from the record. What the runs *do* show stands:
+- the `-y` trace works;
+- the Windows network audit works;
+- F268, below;
+- a state-6 quit timeout once, on 0.205.0.
+
+Handoff 150's acceptance never named the binary either; that part is mine.
+
+**Approved, a new input:** add `build_ref` to `m5-evidence-linux.yml` and
+`m5-evidence-windows.yml`.
+- Exactly one of `tag` and `build_ref` is given. Fail at once otherwise.
+- With `build_ref` (a full commit SHA that `origin/main` contains), check out that commit and build
+  the binary with the release workflow's own build steps, profile and features. Copy them; don't
+  invent them.
+- With `tag`, nothing changes: release evidence still uses `tag`.
+- **The first lines of every run's log** name the binary: the tag, or the commit SHA, plus the
+  binary's SHA-256.
+- **Every reply quotes that line for each run.**
+
+### 3. F268: what Windows connects to while idle
+
+Registered: on 0.205.0, the idle connections to `150.171.22.17` and `168.63.129.16` belong to
+the app's own process tree, and the docs promise no request but *Check for updates*. For each
+attributed event, log the executable (`Application Name`), `Process ID`, `Protocol`, the
+destination port and the direction. Don't fix anything: the fix, or the owner's decision if
+WebView2 can't be silenced, comes from me with the evidence.
+
+### 4. Dispatches
+
+After section 2's workflow change, which I review and push first:
+- **Linux P14, `build_ref` = the pushed handoff-150 commit (`749aaefa`):** three normal runs
+  and one `--break`, for handoff 150's acceptance;
+- **Windows P14, same `build_ref`:** one normal and one `--break`, for F266 and F268.
+
+**Before the dispatches, if you can:** handoff 150 round 3 asks for a local Linux check.
+
+A normal run that fails is reported, not re-run. Then the record, corrected, committed alone.
+
+**Reply:** `235ag-b4-stage-b3-round-22.md`.

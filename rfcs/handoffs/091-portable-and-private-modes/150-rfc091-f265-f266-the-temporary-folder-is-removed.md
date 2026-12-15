@@ -121,3 +121,31 @@ the `-y` trace; Windows non-writable OK, with nothing under `EdgeWebView`. Run t
 code now; don't wait for the follow-ups, which don't change behavior on CI.
 
 **Reply:** `236a-f265-f266-round-2.md`.
+
+## Round 3 (2026-12-16, after reply 236a and review 330)
+
+**Pushed:** `c6adfc9e` → `749aaefa`: the stderr warning on a failed temp folder, and the pure
+`env_overrides` with three tests. `cargo test` on the cherry-pick: 516 passed. Clippy's only
+warning is `app-json-settings`, which F267 removes.
+
+**Your round-2 acceptance findings are void,** and that's not your code's fault. Every run
+tested the **released 0.205.0** (`ASSET=forskscope-v0.205.0-…`), which has none of this
+handoff. So:
+- the "shader-cache variable doesn't take effect" finding is void;
+- the "F266 unchanged" finding is void.
+
+My acceptance didn't name the binary. It does now: handoff 146 round 22 adds a `build_ref`
+input, and the acceptance runs use `build_ref` = `749aaefa`.
+
+**First, a local check (cheapest):**
+- Build `749aaefa` locally.
+- Under `session.sh`, with Xwayland and `LIBGL_ALWAYS_SOFTWARE=1` as before, run P14's state 6
+  with the `-y` trace against that binary.
+- Expected: state 6 OK, and **no** trace line containing `mesa_shader_cache`.
+- If Mesa still writes there, report the Mesa version and the lines. Then the variable really
+  isn't honored, and I'll redesign.
+- Include the home listing before and after.
+
+**Then CI:** handoff 146, round 22, section 4.
+
+**Reply:** `236b-f265-f266-round-3.md`.
