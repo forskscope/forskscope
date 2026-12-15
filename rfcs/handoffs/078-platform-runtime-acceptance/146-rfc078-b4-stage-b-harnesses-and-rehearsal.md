@@ -1538,3 +1538,45 @@ Don't wait for the check to finish before quitting: that would hide the finding.
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235ac-b4-stage-b3-round-18.md`.
+
+## B3 round 19 (2026-12-15, after reply 235ac and review 327)
+
+**Pushed:**
+- `bf2e260c`: the F265 strace and the update-check status at quit;
+- the record `9fd82ffa`, with one phrase corrected by me in a separate commit. It said WebView2
+  writes to `EdgeWebView\User Data` "regardless of `--data-dir`". It does so only when the
+  folder isn't writable, since the writable states pass.
+
+Local `main`: the standing step.
+
+**macOS P14 is done:** normal `49525262724` passes in full, and `--break` `49525278586` fails
+all three states, each for its own reason.
+
+**The Windows WebView2 writes are a product defect: F266.** Your attribution settled it. The fix
+changes a documented promise, so it waits for the owner's decision. Don't touch product code.
+
+### 1. Windows network audit: the parser, not the policy
+
+`_p14_network_audit_check` matches `Application:\s*(\S+)`. In event 5156, the field is
+`Application Name:`, under an `Application Information:` header, so the pattern matches neither,
+and every event has been skipped since this was written. The field also holds the path in device
+form (`\device\harddiskvolumeN\…`), which `C:\…` never matches. So the "nothing while idle"
+results on Windows so far proved nothing. The positive control caught it.
+
+- **Match on `Process ID:`** against the process tree the file audit already builds from 4688,
+  not on the path.
+- **Read `Destination Address:`** as now.
+- **Log** how many 5156/5157 events were read in total, and how many matched the tree.
+- **Zero events in total** means the policy isn't firing: report that as an instrument failure.
+  Only then is the legacy-policy question worth looking at.
+
+### 2. Dispatches
+
+- **Now:** Linux P14, one normal and one `--break`. Quote the F265 strace lines raw, and the
+  update-check status line.
+- **After section 1:** Windows P14, one normal and one `--break`. Its non-writable state will
+  keep failing on F266 until the product fix lands. That's expected, and correct.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235ad-b4-stage-b3-round-19.md`.
