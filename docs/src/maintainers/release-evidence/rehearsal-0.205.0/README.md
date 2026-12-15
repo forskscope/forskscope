@@ -106,7 +106,7 @@ CI-environment rendering defect — `ROADMAP.md` already reflects this
   registered F266** (review 327, owner-decided): the non-writable
   `--data-dir` state's own `Microsoft\EdgeWebView\User Data` writes
   are attributed to this process tree (the app's own embedded WebView2
-  control) - a real product gap, fixed by moving WebView2's own data
+  control) - a real product gap, to be fixed (handoff 150) by moving WebView2's own data
   to a per-run temporary folder, removed on quit, when the configured
   folder isn't writable; the fix itself waits on F265's removal being
   made robust first. That same dispatch found a second problem, in the
