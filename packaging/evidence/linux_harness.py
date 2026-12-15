@@ -2918,7 +2918,7 @@ def p13(binary, break_mode=False):
 
 def _p14_launch_sandboxed(
     binary, home_upper, home_work, extra_args, run_seconds=6, strace_log=None,
-    strace_events="connect", strace_tt=False, need_atspi=False
+    strace_events="connect", strace_tt=False, strace_y=False, need_atspi=False
 ):
     """Launches `binary` with `$HOME` replaced by a bwrap writable overlay
     (project convention - see the "home-write capture via overlay" memory:
@@ -2980,7 +2980,15 @@ def _p14_launch_sandboxed(
         # captured when "Check for updates" is clicked, and none is
         # captured for an otherwise-identical idle launch).
         tt_flag = ["-tt"] if strace_tt else []
-        cmd = ["strace", "-f", *tt_flag, "-e", f"trace={strace_events}", "-o", str(strace_log), "--", *cmd]
+        # `-y`: prints the path behind a file descriptor on every call
+        # that takes one (round 20, handoff 146 §2) - `remove_dir_all`
+        # addresses each entry via a directory fd and a bare filename
+        # (e.g. `unlinkat(23, "marker", 0)`), which a path-substring
+        # filter on the raw call can't see; `-y` renders it as
+        # `unlinkat(23</tmp/forskscope-private-2/xdg/...>, "marker", 0)`
+        # instead, which the filter does see.
+        y_flag = ["-y"] if strace_y else []
+        cmd = ["strace", "-f", *tt_flag, *y_flag, "-e", f"trace={strace_events}", "-o", str(strace_log), "--", *cmd]
     # Its own process group: glycin (the webview's image-loader helper)
     # sandboxes its own plugin loaders in a *nested* bwrap, observed once
     # in local testing to survive a plain kill of the discovered PID as
@@ -3757,7 +3765,7 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
     proc, pid = _p14_launch_sandboxed(
         binary, upper, work, ["--private"], run_seconds=0, need_atspi=not break_mode,
         strace_log=strace_log, strace_events="unlinkat,rmdir,mkdir,mkdirat,openat,exit_group",
-        strace_tt=True,
+        strace_tt=True, strace_y=True,
     )
     try:
         new_dir = None

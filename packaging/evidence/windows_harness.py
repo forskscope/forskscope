@@ -4864,7 +4864,11 @@ def _p14_network_audit_check(process_tree, since):
     exposed it. `total` lets a caller tell that apart from a real
     "nothing non-loopback, but the instrument did see something"
     result - zero `total` is an instrument failure, not a network
-    finding, to be judged at the call site, not here."""
+    finding, to be judged at the call site, not here.
+
+    Round 20: 4688/4663 print `Process ID:` in hex (`0x...`), but 5156
+    prints it in decimal - the hex-only pattern here would have
+    matched nothing. Accepts either form now."""
     since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
     script = f"""
 $events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=5156,5157; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
@@ -4885,12 +4889,13 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     addrs = []
     matched = 0
     for block in r.stdout.split("---EVENT---")[1:]:
-        pid_m = re.search(r"Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        pid_m = re.search(r"Process ID:\s*(0x[0-9a-fA-F]+|\d+)", block)
         addr_m = re.search(r"Destination Address:\s*(\S+)", block)
         if not pid_m or not addr_m:
             continue
         try:
-            pid = int(pid_m.group(1), 16)
+            raw_pid = pid_m.group(1)
+            pid = int(raw_pid, 16) if raw_pid.lower().startswith("0x") else int(raw_pid)
         except ValueError:
             continue
         if pid not in process_tree:
