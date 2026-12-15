@@ -82,6 +82,99 @@ pub(crate) fn marker_exists(dir: &Path) -> bool {
     dir.join("forskscope-data").is_dir()
 }
 
+/// Retries removing `dir` up to `attempts` times (at least once), `delay`
+/// apart — RFC-091 handoff 150 §2/F265: a writer can still be mid-write
+/// when the `atexit` handler runs (the private root's own
+/// `.cache/mesa_shader_cache` lost exactly this race — P14 run
+/// `49514199349` — while `remove_dir_all`'s single try, its error
+/// silently dropped with `let _ =`, reported nothing). Treats `dir` not
+/// existing — before the first try, or after one that returns `Ok`
+/// without actually leaving it gone — as success; otherwise sleeps
+/// `delay` and tries again. Returns the last error once every attempt
+/// has left `dir` still there.
+///
+/// A small function taking only the path, the count and the delay, with
+/// no knowledge of *why* it is being called, so it can be tested
+/// directly against a real folder — including the one case production
+/// code can't easily exercise, a removal that never succeeds.
+pub(crate) fn remove_dir_retrying(
+    dir: &Path,
+    attempts: u32,
+    delay: std::time::Duration,
+) -> std::io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..attempts.max(1) {
+        if attempt > 0 {
+            std::thread::sleep(delay);
+        }
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => last_err = Some(err),
+        }
+        if !dir.exists() {
+            return Ok(());
+        }
+    }
+    Err(last_err.unwrap_or_else(|| {
+        std::io::Error::other("the temporary folder still exists after every removal attempt")
+    }))
+}
+
+/// Every temporary folder this process must remove before it exits —
+/// RFC-091's `--private` root and F266's Windows-only WebView2 folder
+/// (handoff 150 §3) both register here through
+/// [`register_temp_folder_for_removal`], one `atexit` dispatcher that
+/// walks every registered folder rather than one `libc::atexit` call per
+/// folder — `atexit` gives no ordering guarantee across repeated
+/// registrations, so one registration that owns the whole list is the
+/// simpler contract.
+static TEMP_FOLDERS_TO_REMOVE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+static TEMP_FOLDER_REMOVAL_REGISTERED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+fn register_temp_folder_for_removal(dir: PathBuf) {
+    if let Ok(mut folders) = TEMP_FOLDERS_TO_REMOVE.lock() {
+        folders.push(dir);
+    }
+    TEMP_FOLDER_REMOVAL_REGISTERED.get_or_init(|| {
+        // SAFETY: `remove_registered_temp_folders` takes no arguments and
+        // returns nothing, matching `atexit`'s required signature
+        // exactly; it only reads `TEMP_FOLDERS_TO_REMOVE`, a `Mutex` safe
+        // to touch from the single thread `atexit` handlers run on.
+        unsafe { libc::atexit(remove_registered_temp_folders) };
+    });
+}
+
+/// **Why `atexit`, not a `Drop` guard on a `main()` local.**
+/// `dioxus_desktop::launch::launch` returns `!`: on every platform this
+/// project targets, it hands the event loop to the OS toolkit and the
+/// process exits from inside that call, never returning control to `main`.
+/// A cleanup guard held in a local there would never run its `Drop`.
+/// `libc::atexit` is registered instead — every supported platform's C
+/// runtime still invokes `atexit` handlers on the same `exit()` the event
+/// loop ultimately calls to end the process.
+///
+/// RFC-091 handoff 150 §2: retries via [`remove_dir_retrying`] rather
+/// than one try with the error ignored, and — the promise can't be kept
+/// at that point, since the window is already gone, so there is no
+/// dialog to show it in — prints one line on stderr for whichever
+/// folder is still there after every attempt, instead of staying silent
+/// about a broken promise.
+extern "C" fn remove_registered_temp_folders() {
+    let folders = match TEMP_FOLDERS_TO_REMOVE.lock() {
+        Ok(guard) => guard.clone(),
+        Err(_) => return,
+    };
+    for dir in &folders {
+        if let Err(err) = remove_dir_retrying(dir, 5, std::time::Duration::from_millis(100)) {
+            eprintln!(
+                "forskscope: could not remove the temporary folder {}: {err}",
+                dir.display()
+            );
+        }
+    }
+}
+
 /// Private mode's one temporary data root —
 /// `<tmp>/forskscope-private-<pid>` — created lazily on first use and
 /// shared by [`redirect_xdg_dirs`] (Linux) and [`configure_webview_data_dir`]
@@ -97,13 +190,7 @@ fn private_data_root() -> Option<PathBuf> {
             let dir =
                 std::env::temp_dir().join(format!("forskscope-private-{}", std::process::id()));
             if std::fs::create_dir_all(&dir).is_ok() {
-                // SAFETY: `remove_private_data_root` takes no arguments and
-                // returns nothing, matching `atexit`'s required signature
-                // exactly; it only reads the `OnceLock` set immediately
-                // above (via `private_data_root`, the only caller that
-                // reaches this branch), never anything that could be
-                // mutated concurrently from elsewhere.
-                unsafe { libc::atexit(remove_private_data_root) };
+                register_temp_folder_for_removal(dir.clone());
                 Some(dir)
             } else {
                 None
@@ -112,18 +199,32 @@ fn private_data_root() -> Option<PathBuf> {
         .clone()
 }
 
-/// **Why `atexit`, not a `Drop` guard on a `main()` local.**
-/// `dioxus_desktop::launch::launch` returns `!`: on every platform this
-/// project targets, it hands the event loop to the OS toolkit and the
-/// process exits from inside that call, never returning control to `main`.
-/// A cleanup guard held in a local there would never run its `Drop`.
-/// `libc::atexit` is registered instead — every supported platform's C
-/// runtime still invokes `atexit` handlers on the same `exit()` the event
-/// loop ultimately calls to end the process.
-extern "C" fn remove_private_data_root() {
-    if let Some(Some(dir)) = PRIVATE_DATA_ROOT.get() {
-        let _ = std::fs::remove_dir_all(dir);
-    }
+/// F266's own temporary folder (handoff 150 §3): when a Portable data
+/// folder isn't writable, WebView2 on Windows can't be pointed at
+/// `<data>/webview` either — it gets this instead,
+/// `<tmp>/forskscope-webview-<pid>`, created lazily on first use and
+/// removed at exit by the exact same [`register_temp_folder_for_removal`]
+/// mechanism as the Private root: one temporary-folder cleanup, not a
+/// second copy of it. Not `cfg`-gated: harmless to compile everywhere,
+/// since [`resolve_webview_data_dir`] only ever chooses
+/// [`WebviewDataDir::WindowsTemporary`] when [`WebviewPlatform::Windows`]
+/// was actually passed in, which [`current_webview_platform`] only
+/// returns on a real Windows build.
+static WEBVIEW_TEMP_ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+fn webview_temp_root() -> Option<PathBuf> {
+    WEBVIEW_TEMP_ROOT
+        .get_or_init(|| {
+            let dir =
+                std::env::temp_dir().join(format!("forskscope-webview-{}", std::process::id()));
+            if std::fs::create_dir_all(&dir).is_ok() {
+                register_temp_folder_for_removal(dir.clone());
+                Some(dir)
+            } else {
+                None
+            }
+        })
+        .clone()
 }
 
 /// The `<data>` root RFC-091 §2's table and §3's temp folder both describe:
@@ -138,14 +239,95 @@ pub(crate) fn data_root(location: &DataLocation) -> Option<PathBuf> {
     }
 }
 
+/// Which web view [`resolve_webview_data_dir`] is deciding for — passed
+/// in rather than read internally, the same reason [`Platform`] is:
+/// [`current_webview_platform`] is the one impure read
+/// (`cfg!(target_os = "windows")`), kept outside the pure decision so a
+/// test can exercise the Windows branch from any machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WebviewPlatform {
+    /// WebView2: cannot run at all without somewhere writable (F266).
+    Windows,
+    /// WebKitGTK/WKWebView: unaffected by F266 — Linux keeps its own
+    /// promise there (P14 passes), and macOS never reaches this case at
+    /// all (`resolve_data_location` refuses Private/Portable on
+    /// macOS before `configure_webview_data_dir` is ever called).
+    Other,
+}
+
+pub(crate) fn current_webview_platform() -> WebviewPlatform {
+    if cfg!(target_os = "windows") {
+        WebviewPlatform::Windows
+    } else {
+        WebviewPlatform::Other
+    }
+}
+
+/// [`resolve_webview_data_dir`]'s own answer — kept distinct from a bare
+/// `Option<PathBuf>` because `None` would otherwise have to mean both
+/// "unchanged" and "the temporary folder, not yet created," two outcomes
+/// [`configure_webview_data_dir`] has to handle very differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WebviewDataDir {
+    /// Installed, or a Private/Portable folder that could not even be
+    /// created — today's behaviour, `dioxus_desktop` picks its own
+    /// platform default.
+    Unchanged,
+    /// Private, or a writable Portable folder: `<data>/webview`.
+    Fixed,
+    /// Portable, not writable, Windows only (F266): WebView2's own
+    /// temporary folder, [`webview_temp_root`], removed at exit by the
+    /// same mechanism as the Private root.
+    WindowsTemporary,
+}
+
+/// RFC-091 §3/F266 (handoff 150 §3): pure — never touches the
+/// filesystem, so every combination is testable without one. The actual
+/// folder (created, or found already unwritable) is
+/// [`configure_webview_data_dir`]'s own job, the one caller.
+pub(crate) fn resolve_webview_data_dir(
+    location: &DataLocation,
+    portable_writable: Option<bool>,
+    platform: WebviewPlatform,
+) -> WebviewDataDir {
+    match location {
+        DataLocation::Installed => WebviewDataDir::Unchanged,
+        DataLocation::Private => WebviewDataDir::Fixed,
+        DataLocation::Portable(_) => {
+            if portable_writable == Some(false) && platform == WebviewPlatform::Windows {
+                WebviewDataDir::WindowsTemporary
+            } else {
+                WebviewDataDir::Fixed
+            }
+        }
+    }
+}
+
 /// Points the web-view's own `with_data_directory` storage at `<data>/webview`
 /// for Portable/Private, or leaves `cfg` unchanged for `Installed`/a Private
 /// folder that could not be created — today's behaviour, where
-/// `dioxus_desktop` picks its own platform default.
-pub(crate) fn configure_webview_data_dir(cfg: Config, location: &DataLocation) -> Config {
-    match data_root(location) {
-        Some(dir) => cfg.with_data_directory(dir.join("webview")),
-        None => cfg,
+/// `dioxus_desktop` picks its own platform default. `portable_writable` is
+/// [`crate::startup_mode::PORTABLE_WRITABLE`]'s own value, read by the
+/// caller (`main()`) and passed in, the same way `location` already is.
+///
+/// F266 (handoff 150 §3): a Portable folder that failed its own write
+/// probe can't be handed to WebView2 on Windows either — [`webview_temp_root`]
+/// instead, so WebView2 always gets somewhere it can actually write.
+pub(crate) fn configure_webview_data_dir(
+    cfg: Config,
+    location: &DataLocation,
+    portable_writable: Option<bool>,
+) -> Config {
+    match resolve_webview_data_dir(location, portable_writable, current_webview_platform()) {
+        WebviewDataDir::Unchanged => cfg,
+        WebviewDataDir::Fixed => match data_root(location) {
+            Some(dir) => cfg.with_data_directory(dir.join("webview")),
+            None => cfg,
+        },
+        WebviewDataDir::WindowsTemporary => match webview_temp_root() {
+            Some(dir) => cfg.with_data_directory(dir),
+            None => cfg,
+        },
     }
 }
 
@@ -161,6 +343,23 @@ fn xdg_override_paths(data: &Path) -> [(&'static str, PathBuf); 3] {
         ("XDG_CACHE_HOME", data.join("xdg").join("cache")),
         ("XDG_DATA_HOME", data.join("xdg").join("data")),
         ("XDG_STATE_HOME", data.join("xdg").join("state")),
+    ]
+}
+
+/// Private mode's own two disk-shader-cache variables, Mesa's and
+/// NVIDIA's (RFC-091 handoff 150 §1/F265): a shader cache written into a
+/// folder this process is about to delete at quit is pure cost, and it
+/// was the one writer observed racing the removal (P14 run
+/// `49514199349`, `.cache/mesa_shader_cache/...`). Portable keeps its
+/// own cache — that's the point of portability — so this is Private
+/// only; Installed is untouched either way. Fixed values, no `data`
+/// dependency, pure like [`xdg_override_paths`] for the same reason:
+/// testable without touching the environment.
+#[cfg(target_os = "linux")]
+fn private_only_env_overrides() -> [(&'static str, &'static str); 2] {
+    [
+        ("MESA_SHADER_CACHE_DISABLE", "true"),
+        ("__GL_SHADER_DISK_CACHE", "0"),
     ]
 }
 
@@ -196,19 +395,27 @@ pub(crate) fn redirect_xdg_dirs(location: &DataLocation) {
     for (_, path) in &overrides {
         let _ = std::fs::create_dir_all(path);
     }
-    forskscope_desktop::env_passthrough::record_before_override(&[
-        "XDG_CACHE_HOME",
-        "XDG_DATA_HOME",
-        "XDG_STATE_HOME",
-    ]);
+    let private_overrides: Vec<(&'static str, &'static str)> =
+        if matches!(location, DataLocation::Private) {
+            private_only_env_overrides().to_vec()
+        } else {
+            Vec::new()
+        };
+    let mut names: Vec<&'static str> = vec!["XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"];
+    names.extend(private_overrides.iter().map(|(name, _)| *name));
+    forskscope_desktop::env_passthrough::record_before_override(&names);
     // SAFETY: called at the very start of main(), before dioxus_desktop,
     // tao or GTK initialize anything and before any other thread exists in
     // this process — the precondition std::env::set_var's edition-2024
     // unsafety exists to flag. No other code in this process reads or
-    // writes these three variables before this point.
+    // writes these three variables, or (Private only) the two shader-cache
+    // ones below, before this point.
     unsafe {
         for (name, path) in &overrides {
             std::env::set_var(name, path);
+        }
+        for (name, value) in &private_overrides {
+            std::env::set_var(name, value);
         }
     }
 }
@@ -543,5 +750,163 @@ mod tests {
         assert!(base.join("xdg/state").is_dir());
 
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    // ── Handoff 150 §1: Private disables the disk shader cache ─────────────
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn private_only_env_overrides_disables_both_shader_caches() {
+        let overrides = private_only_env_overrides();
+        assert_eq!(
+            overrides,
+            [
+                ("MESA_SHADER_CACHE_DISABLE", "true"),
+                ("__GL_SHADER_DISK_CACHE", "0"),
+            ]
+        );
+    }
+
+    // `redirect_xdg_dirs` itself is not re-exercised for Private here the
+    // way `redirect_xdg_dirs_points_all_three_variables_inside_the_data_folder`
+    // exercises it for Portable: both calls set the same real, process-global
+    // `XDG_*` variables, and `cargo test` runs tests from the same binary
+    // concurrently on separate threads - a second impure call racing the
+    // existing one would make either test flake depending on scheduling,
+    // not add real coverage over `private_only_env_overrides` (pure, tested
+    // above) plus a read of `redirect_xdg_dirs`'s own source.
+
+    // ── Handoff 150 §2: the removal retries ─────────────────────────────────
+
+    #[test]
+    fn remove_dir_retrying_removes_a_folder_with_nested_contents() {
+        let dir = std::env::temp_dir().join(format!(
+            "forskscope-startup-resolve-test-retry-nested-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::write(dir.join("a/b/file"), b"x").unwrap();
+
+        let result = remove_dir_retrying(&dir, 5, std::time::Duration::from_millis(1));
+
+        assert!(result.is_ok(), "{result:?}");
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn remove_dir_retrying_treats_an_already_gone_path_as_success() {
+        let dir = std::env::temp_dir().join(format!(
+            "forskscope-startup-resolve-test-retry-missing-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        assert!(!dir.exists(), "must start out missing");
+
+        let result = remove_dir_retrying(&dir, 5, std::time::Duration::from_millis(1));
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// RFC-091 handoff 150 §2: "the function returns the error after
+    /// exactly the given number of attempts." `base`'s own write
+    /// permission is removed, which blocks removing `target` *from* `base`
+    /// (the final `rmdir`, however many times it's retried) while leaving
+    /// `target` itself (and its own contents) fully writable, so every one
+    /// of the `attempts` tries genuinely runs `remove_dir_all` and genuinely
+    /// fails the same way, rather than failing once and short-circuiting.
+    /// `delay` is kept at 1ms so the test stays fast; the loop's own
+    /// structure — `attempts - 1` sleeps between `attempts` real tries — is
+    /// what's under test, not the real 100ms production delay.
+    #[cfg(unix)]
+    #[test]
+    fn remove_dir_retrying_returns_the_error_after_every_attempt_fails() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = std::env::temp_dir().join(format!(
+            "forskscope-startup-resolve-test-retry-parent-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let target = base.join("cannot-be-removed");
+        std::fs::create_dir_all(target.join("contents")).unwrap();
+        std::fs::write(target.join("contents/file"), b"x").unwrap();
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+        let attempts = 5;
+        let start = std::time::Instant::now();
+        let result = remove_dir_retrying(&target, attempts, std::time::Duration::from_millis(1));
+        let elapsed = start.elapsed();
+
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&base).ok();
+
+        assert!(
+            result.is_err(),
+            "removal from a read-only parent must never succeed"
+        );
+        assert!(
+            elapsed >= std::time::Duration::from_millis((attempts - 1) as u64),
+            "must sleep between every one of the {attempts} attempts, not give up early: {elapsed:?}"
+        );
+    }
+
+    // ── Handoff 150 §3: WebView2's own temporary folder on Windows ─────────
+
+    #[test]
+    fn resolve_webview_data_dir_is_unchanged_for_installed() {
+        assert_eq!(
+            resolve_webview_data_dir(&DataLocation::Installed, None, WebviewPlatform::Windows),
+            WebviewDataDir::Unchanged
+        );
+        assert_eq!(
+            resolve_webview_data_dir(&DataLocation::Installed, None, WebviewPlatform::Other),
+            WebviewDataDir::Unchanged
+        );
+    }
+
+    #[test]
+    fn resolve_webview_data_dir_is_fixed_for_private_on_every_platform() {
+        assert_eq!(
+            resolve_webview_data_dir(&DataLocation::Private, None, WebviewPlatform::Windows),
+            WebviewDataDir::Fixed
+        );
+        assert_eq!(
+            resolve_webview_data_dir(&DataLocation::Private, None, WebviewPlatform::Other),
+            WebviewDataDir::Fixed
+        );
+    }
+
+    #[test]
+    fn resolve_webview_data_dir_is_fixed_for_a_writable_portable_folder_on_every_platform() {
+        let dir = DataLocation::Portable(PathBuf::from("/mnt/usb/data"));
+        assert_eq!(
+            resolve_webview_data_dir(&dir, Some(true), WebviewPlatform::Windows),
+            WebviewDataDir::Fixed
+        );
+        assert_eq!(
+            resolve_webview_data_dir(&dir, Some(true), WebviewPlatform::Other),
+            WebviewDataDir::Fixed
+        );
+    }
+
+    /// F266: the one combination that changes — a non-writable Portable
+    /// folder gets WebView2 a temporary folder, but only on Windows;
+    /// elsewhere `configure_webview_data_dir` still hands WebView2/WebKitGTK
+    /// the unwritable `<data>/webview` unchanged (today's behaviour — Linux
+    /// keeps its own promise there, and macOS never reaches this function
+    /// at all).
+    #[test]
+    fn resolve_webview_data_dir_is_windows_temporary_only_for_a_non_writable_portable_folder_on_windows()
+     {
+        let dir = DataLocation::Portable(PathBuf::from("/mnt/usb/data"));
+        assert_eq!(
+            resolve_webview_data_dir(&dir, Some(false), WebviewPlatform::Windows),
+            WebviewDataDir::WindowsTemporary
+        );
+        assert_eq!(
+            resolve_webview_data_dir(&dir, Some(false), WebviewPlatform::Other),
+            WebviewDataDir::Fixed
+        );
     }
 }

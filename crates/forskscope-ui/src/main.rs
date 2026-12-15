@@ -405,6 +405,7 @@ fn main() {
     let config = startup_resolve::configure_webview_data_dir(
         Config::new().with_window(window).with_menu(None),
         &data_location,
+        startup_mode::PORTABLE_WRITABLE.get().copied(),
     );
 
     dioxus_desktop::launch::launch(App, Vec::new(), vec![Box::new(config)]);

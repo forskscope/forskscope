@@ -207,6 +207,9 @@ drive it is on) is not writable, ForskScope still starts with whatever
 settings it can read, and does not fall back to writing your home folder
 instead.
 
+On Windows, the system web view can't run without somewhere to write, so in
+that case it uses a temporary folder, which ForskScope removes when it quits.
+
 **Moving existing settings in:** copy your current `settings.json` into the
 new folder — see [Where your settings and session are
 stored](settings.md#where-your-settings-and-session-are-stored) for its
