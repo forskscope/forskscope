@@ -1580,3 +1580,46 @@ results on Windows so far proved nothing. The positive control caught it.
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235ad-b4-stage-b3-round-19.md`.
+
+## B3 round 20 (2026-12-15, after reply 235ad and review 328)
+
+**Pushed:**
+- `013305eb`: the Windows network audit matched on `Process ID:`, with the totals;
+- the record `a7d231a2`, with one phrase corrected by me in a separate commit. "Fixed by moving"
+  became "to be fixed (handoff 150) by moving": the fix isn't written yet.
+
+Local `main`: the standing step.
+
+**F265 and F266 are now handoff 150** (RFC-091), for `0.206.0`. That's product work, separate
+from this harness thread. Its acceptance relies on sections 1 and 2 below.
+
+### 1. Windows: event 5156's `Process ID:` is decimal
+
+4688 and 4663 print process IDs in hex (`0x1a2b`). Event 5156 prints `Process ID:` in decimal
+(`Process ID: 6700`). `013305eb`'s pattern requires `0x`, so it would match nothing. Accept both
+forms: parse `0x…` as hex and plain digits as decimal. Then dispatch Windows P14, one normal and
+one `--break`, and quote the "read in total / matched the tree" line from each run.
+
+### 2. Linux strace: add `-y`
+
+You're right that `remove_dir_all` works through directory handles and bare filenames, so the path
+filter can't see it. `strace -y` prints the path behind every handle
+(`unlinkat(23</tmp/forskscope-private-2/xdg/…>, "index", 0)`), so the existing filter then sees
+every call. Add `-y` to state 6's trace. Leave the filter as it is.
+
+### 3. GTK failed to start, once
+
+`49535023705`'s normal state: "Failed to initialize GTK". One occurrence. If it happens again,
+log, just before that launch: whether the display answers (`xdpyinfo` against the job's
+`DISPLAY`), and the app's full stderr. Don't retry the launch.
+
+### 4. Dispatches
+
+- **After sections 1 and 2:**
+  - Linux P14, one normal and one `--break`. Quote the update-check status line and, from
+    state 6, every trace line, raw;
+  - Windows P14, one normal and one `--break`.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235ae-b4-stage-b3-round-20.md`.

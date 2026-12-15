@@ -2,7 +2,7 @@
 
 **Status.** Implemented (`0.193.0`, `a4fb730`; reviews 170, 171).
 **Accepted.** 2026-10-15 by the project owner.
-**Amended.** 2026-10-17, by the owner's decision: on macOS the two modes refuse to start (§2a). The system web view's own storage on Linux is redirected through the XDG directories (§2). F200.
+**Amended.** 2026-10-17, by the owner's decision: on macOS the two modes refuse to start (§2a). The system web view's own storage on Linux is redirected through the XDG directories (§2). F200. Amended again 2026-12-15, by the owner's decision (F266): on Windows, when the data folder isn't writable, the system web view's data goes into a temporary folder removed on quit. Handoff 150.
 **Scheduling.** `0.193.0`. See `ROADMAP.md` §
 "Remaining proposed RFCs".
 **Tracks.** The owner's idea, 2026-10-15: improve portability, store settings
