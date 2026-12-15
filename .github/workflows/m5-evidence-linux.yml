@@ -16,12 +16,25 @@ name: M5 Evidence - Linux
 # demonstration (packaging/evidence/linux_harness.py's `--break` flag) -
 # each case asserts against a condition that cannot be satisfied, proving
 # the check is a real assertion and not vacuously green.
+# Round 22 (handoff 146, review 330): acceptance for a fix that is not
+# yet in any published release needs this job to test a binary *built*
+# from that fix's own commit, not a release tag - `tag` alone always
+# downloaded the latest *release*, which never contains work still
+# sitting on `main`. Exactly one of `tag`/`build_ref` is given; with
+# `build_ref`, the binary is built here with the release workflow's own
+# build steps (release.yml's Linux job), copied rather than reinvented,
+# so the binary under test is built the same way a real release would
+# build it.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Released tag to run the evidence case against, e.g. 0.205.0"
-        required: true
+        description: "Released tag to run the evidence case against, e.g. 0.205.0. Exactly one of tag/build_ref."
+        required: false
+        type: string
+      build_ref:
+        description: "Full commit SHA on origin/main to build and run instead of a released tag. Exactly one of tag/build_ref."
+        required: false
         type: string
       case:
         description: 'Which case to run'
@@ -43,10 +56,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Validate inputs
+        run: |
+          if [ -n "${{ inputs.tag }}" ] && [ -n "${{ inputs.build_ref }}" ]; then
+            echo "::error::give exactly one of tag/build_ref, not both"
+            exit 1
+          fi
+          if [ -z "${{ inputs.tag }}" ] && [ -z "${{ inputs.build_ref }}" ]; then
+            echo "::error::give exactly one of tag/build_ref"
+            exit 1
+          fi
+
       - name: Set asset name
+        if: inputs.tag != ''
         run: echo "ASSET=forskscope-v${{ inputs.tag }}-linux-x86_64.tar.gz" >> "$GITHUB_ENV"
 
       - name: Download published artifact and its SHA256SUMS
+        if: inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -61,10 +87,76 @@ jobs:
       # hand. `--ignore-missing` because SHA256SUMS lists all three
       # platform assets, not just this one.
       - name: Verify digest against SHA256SUMS
+        if: inputs.tag != ''
         run: sha256sum -c SHA256SUMS --ignore-missing
 
       - name: Extract
-        run: tar -xzf "$ASSET"
+        if: inputs.tag != ''
+        run: |
+          tar -xzf "$ASSET"
+          echo "BINARY=forskscope" >> "$GITHUB_ENV"
+
+      # `build_ref` must be a commit `origin/main` actually contains - a
+      # SHA from anywhere else (a dropped/rewritten commit, a fork) is
+      # not "the pushed fix," so this fails loudly rather than silently
+      # building whatever `build_ref` happens to resolve to in this
+      # checkout's own object database.
+      - name: Checkout build_ref
+        if: inputs.build_ref != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.build_ref }}
+          fetch-depth: 0
+          path: build-src
+
+      - name: Verify build_ref is on origin/main
+        if: inputs.build_ref != ''
+        run: |
+          cd build-src
+          git fetch origin main
+          if ! git merge-base --is-ancestor "${{ inputs.build_ref }}" FETCH_HEAD; then
+            echo "::error::${{ inputs.build_ref }} is not an ancestor of origin/main"
+            exit 1
+          fi
+
+      # Exactly release.yml's own Linux job: same system dependencies,
+      # same build command, same profile, no features. Copied, not
+      # reinvented, so the binary under test is built the way a real
+      # release build would build it.
+      - name: Install build dependencies
+        if: inputs.build_ref != ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            pkg-config libssl-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.build_ref != ''
+
+      - name: Build release binary from build_ref
+        if: inputs.build_ref != ''
+        working-directory: build-src
+        run: cargo build --release --locked -p forskscope
+
+      - name: Stage the built binary
+        if: inputs.build_ref != ''
+        run: |
+          cp build-src/target/release/forskscope forskscope
+          echo "BINARY=forskscope" >> "$GITHUB_ENV"
+
+      # Handoff 146 round 22 §2: every run names what it tested, early
+      # and in a fixed, greppable shape - a reply quotes this line, not
+      # a guess at which binary a run used.
+      - name: Record binary identity
+        run: |
+          SHA256=$(sha256sum "$BINARY" | cut -d' ' -f1)
+          if [ -n "${{ inputs.tag }}" ]; then
+            echo "BINARY-IDENTITY: tag=${{ inputs.tag }} sha256=$SHA256"
+          else
+            echo "BINARY-IDENTITY: build_ref=${{ inputs.build_ref }} sha256=$SHA256"
+          fi
+          chmod +x "$BINARY"
 
       # Exactly installation.md's documented Debian/Ubuntu runtime
       # prerequisites - nothing else - so the launch attempt below is

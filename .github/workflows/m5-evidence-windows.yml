@@ -33,12 +33,23 @@ name: M5 Evidence - Windows
 # runner, run `35171995087`) simulates a missing WebView2 Runtime, then
 # confirms the cold launch shows the message box, writes to stderr, and
 # exits 3 - the claim `installation.md:133-136` makes.
+#
+# Round 22 (handoff 146, review 330): mirrors m5-evidence-linux.yml's
+# own `build_ref` addition - acceptance for a fix not yet in any
+# published release needs a binary *built* from that fix's own commit,
+# not a release tag. Exactly one of `tag`/`build_ref` is given; with
+# `build_ref`, the binary is built here with release.yml's own Windows
+# job steps, copied rather than reinvented.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Released tag to run the evidence case against, e.g. 0.205.0"
-        required: true
+        description: "Released tag to run the evidence case against, e.g. 0.205.0. Exactly one of tag/build_ref."
+        required: false
+        type: string
+      build_ref:
+        description: "Full commit SHA on origin/main to build and run instead of a released tag. Exactly one of tag/build_ref."
+        required: false
         type: string
       case:
         description: 'Which case to run'
@@ -59,6 +70,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Validate inputs
+        shell: pwsh
+        run: |
+          if ("${{ inputs.tag }}" -and "${{ inputs.build_ref }}") {
+            Write-Error "give exactly one of tag/build_ref, not both"
+            exit 1
+          }
+          if (-not "${{ inputs.tag }}" -and -not "${{ inputs.build_ref }}") {
+            Write-Error "give exactly one of tag/build_ref"
+            exit 1
+          }
 
       # Record the resolved runner image, not just the rolling
       # `windows-latest` label - review 057 §4.3's caveat, same as
@@ -93,11 +116,13 @@ jobs:
         run: python -m pip install --disable-pip-version-check "jsonschema==4.26.0"
 
       - name: Set asset name
+        if: inputs.tag != ''
         shell: pwsh
         run: |
           echo "ASSET=forskscope-v${{ inputs.tag }}-windows-x64.zip" >> $env:GITHUB_ENV
 
       - name: Download published artifact and its SHA256SUMS
+        if: inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p "$env:ASSET" -p "SHA256SUMS"
@@ -110,6 +135,7 @@ jobs:
       # comparison (find the matching line, compare hashes) done in code
       # instead of by a person.
       - name: Verify digest against SHA256SUMS
+        if: inputs.tag != ''
         shell: pwsh
         run: |
           $line = Select-String -Path SHA256SUMS -Pattern ([regex]::Escape($env:ASSET))
@@ -126,11 +152,71 @@ jobs:
           Write-Host "digest OK: $actual"
 
       - name: Extract
+        if: inputs.tag != ''
         shell: pwsh
         run: |
           Expand-Archive -Path $env:ASSET -DestinationPath extracted
           $inner = (Get-ChildItem -Path extracted -Directory | Select-Object -First 1).Name
           echo "EXE=extracted/$inner/forskscope.exe" >> $env:GITHUB_ENV
+
+      # `build_ref` must be a commit `origin/main` actually contains - a
+      # SHA from anywhere else is not "the pushed fix," so this fails
+      # loudly rather than silently building whatever `build_ref`
+      # happens to resolve to in this checkout's own object database.
+      - name: Checkout build_ref
+        if: inputs.build_ref != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.build_ref }}
+          fetch-depth: 0
+          path: build-src
+
+      - name: Verify build_ref is on origin/main
+        if: inputs.build_ref != ''
+        shell: pwsh
+        working-directory: build-src
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "${{ inputs.build_ref }}" FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "${{ inputs.build_ref }} is not an ancestor of origin/main"
+            exit 1
+          }
+
+      # Exactly release.yml's own Windows job: same toolchain components,
+      # same build command, same profile, no features. Copied, not
+      # reinvented, so the binary under test is built the way a real
+      # release build would build it.
+      - uses: dtolnay/rust-toolchain@stable
+        if: inputs.build_ref != ''
+        with:
+          components: llvm-tools
+
+      - name: Build release binary from build_ref
+        if: inputs.build_ref != ''
+        shell: pwsh
+        working-directory: build-src
+        run: cargo build --release --locked -p forskscope
+
+      - name: Stage the built binary
+        if: inputs.build_ref != ''
+        shell: pwsh
+        run: |
+          Copy-Item build-src/target/release/forskscope.exe forskscope.exe
+          echo "EXE=forskscope.exe" >> $env:GITHUB_ENV
+
+      # Handoff 146 round 22 §2: every run names what it tested, early
+      # and in a fixed, greppable shape - a reply quotes this line, not
+      # a guess at which binary a run used.
+      - name: Record binary identity
+        shell: pwsh
+        run: |
+          $sha256 = (Get-FileHash -Algorithm SHA256 $env:EXE).Hash.ToLower()
+          if ("${{ inputs.tag }}") {
+            Write-Host "BINARY-IDENTITY: tag=${{ inputs.tag }} sha256=$sha256"
+          } else {
+            Write-Host "BINARY-IDENTITY: build_ref=${{ inputs.build_ref }} sha256=$sha256"
+          }
 
       - name: Run case
         shell: pwsh
