@@ -48,6 +48,20 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Review 331 §3: workflow_dispatch inputs are untrusted strings - every
+  # `${{ inputs.* }}` substitution below used to land straight inside a
+  # `run:` script body, before the shell ever parses it, which is a
+  # shell-injection shape (GitHub's own documented gotcha; also applied
+  # to `tag`, predating this round). Resolving them once here, through
+  # the Actions runtime's own templating (not a shell), and referencing
+  # only `$TAG`/`$BUILD_REF`/`$CASE`/`$BREAK_CASE` inside every script
+  # body below closes that off. `if:` conditions and `with:` fields
+  # (e.g. `ref:` on the build_ref checkout) were never shell-interpolated
+  # and are unchanged.
+  TAG: ${{ inputs.tag }}
+  BUILD_REF: ${{ inputs.build_ref }}
+  CASE: ${{ inputs.case }}
+  BREAK_CASE: ${{ inputs.break_case }}
 
 jobs:
   evidence:
@@ -58,25 +72,34 @@ jobs:
 
       - name: Validate inputs
         run: |
-          if [ -n "${{ inputs.tag }}" ] && [ -n "${{ inputs.build_ref }}" ]; then
+          if [ -n "$TAG" ] && [ -n "$BUILD_REF" ]; then
             echo "::error::give exactly one of tag/build_ref, not both"
             exit 1
           fi
-          if [ -z "${{ inputs.tag }}" ] && [ -z "${{ inputs.build_ref }}" ]; then
+          if [ -z "$TAG" ] && [ -z "$BUILD_REF" ]; then
             echo "::error::give exactly one of tag/build_ref"
+            exit 1
+          fi
+          # Review 331 §3: a branch name (e.g. "main") is also a valid
+          # commit-ish and would pass the ancestor check below, silently
+          # testing whatever that branch resolves to at dispatch time
+          # rather than the one reviewed commit this input is supposed to
+          # pin - require a full, 40-hex-character SHA.
+          if [ -n "$BUILD_REF" ] && ! [[ "$BUILD_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::build_ref must be a full 40-character commit SHA, got '$BUILD_REF'"
             exit 1
           fi
 
       - name: Set asset name
         if: inputs.tag != ''
-        run: echo "ASSET=forskscope-v${{ inputs.tag }}-linux-x86_64.tar.gz" >> "$GITHUB_ENV"
+        run: echo "ASSET=forskscope-v${TAG}-linux-x86_64.tar.gz" >> "$GITHUB_ENV"
 
       - name: Download published artifact and its SHA256SUMS
         if: inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" \
+          gh release download "$TAG" -R "${{ github.repository }}" \
             -p "$ASSET" -p "SHA256SUMS"
 
       # RFC-078 §5: verify after download, never trust the release page.
@@ -111,11 +134,15 @@ jobs:
 
       - name: Verify build_ref is on origin/main
         if: inputs.build_ref != ''
+        working-directory: build-src
         run: |
-          cd build-src
           git fetch origin main
-          if ! git merge-base --is-ancestor "${{ inputs.build_ref }}" FETCH_HEAD; then
-            echo "::error::${{ inputs.build_ref }} is not an ancestor of origin/main"
+          # Review 331 §3: confirms the checkout actually landed on the
+          # requested commit, not something the action's own ref
+          # resolution silently substituted.
+          echo "build_ref checkout HEAD: $(git rev-parse HEAD)"
+          if ! git merge-base --is-ancestor "$BUILD_REF" FETCH_HEAD; then
+            echo "::error::$BUILD_REF is not an ancestor of origin/main"
             exit 1
           fi
 
@@ -151,10 +178,10 @@ jobs:
       - name: Record binary identity
         run: |
           SHA256=$(sha256sum "$BINARY" | cut -d' ' -f1)
-          if [ -n "${{ inputs.tag }}" ]; then
-            echo "BINARY-IDENTITY: tag=${{ inputs.tag }} sha256=$SHA256"
+          if [ -n "$TAG" ]; then
+            echo "BINARY-IDENTITY: tag=$TAG sha256=$SHA256"
           else
-            echo "BINARY-IDENTITY: build_ref=${{ inputs.build_ref }} sha256=$SHA256"
+            echo "BINARY-IDENTITY: build_ref=$BUILD_REF sha256=$SHA256"
           fi
           chmod +x "$BINARY"
 
@@ -206,7 +233,7 @@ jobs:
           echo "line1" > /tmp/l.txt
           echo "line2" > /tmp/r.txt
           INSTALL_CMD="true"
-          if [ "${{ inputs.break_case }}" = "true" ]; then
+          if [ "$BREAK_CASE" = "true" ]; then
             INSTALL_CMD="apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-0 libgtk-3-0"
           fi
           OUT=$(docker run --rm \
@@ -272,9 +299,9 @@ jobs:
       - name: Run case
         run: |
           BREAK_FLAG=""
-          if [ "${{ inputs.break_case }}" = "true" ]; then
+          if [ "$BREAK_CASE" = "true" ]; then
             BREAK_FLAG="--break"
           fi
           xvfb-run --auto-servernum dbus-run-session -- \
             env NO_AT_BRIDGE=0 python3 packaging/evidence/linux_harness.py \
-              "${{ inputs.case }}" ./forskscope $BREAK_FLAG
+              "$CASE" ./forskscope $BREAK_FLAG

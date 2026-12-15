@@ -63,6 +63,15 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Review 331 §3: resolved once here, through the Actions runtime's own
+  # templating (not a shell), and referenced only as `$env:TAG`/
+  # `$env:BUILD_REF`/`$env:CASE`/`$env:BREAK_CASE` inside every script
+  # body below - see m5-evidence-linux.yml's own env block for the full
+  # reasoning. `if:` conditions and `with:` fields are unchanged.
+  TAG: ${{ inputs.tag }}
+  BUILD_REF: ${{ inputs.build_ref }}
+  CASE: ${{ inputs.case }}
+  BREAK_CASE: ${{ inputs.break_case }}
 
 jobs:
   evidence:
@@ -74,12 +83,21 @@ jobs:
       - name: Validate inputs
         shell: pwsh
         run: |
-          if ("${{ inputs.tag }}" -and "${{ inputs.build_ref }}") {
+          if ($env:TAG -and $env:BUILD_REF) {
             Write-Error "give exactly one of tag/build_ref, not both"
             exit 1
           }
-          if (-not "${{ inputs.tag }}" -and -not "${{ inputs.build_ref }}") {
+          if (-not $env:TAG -and -not $env:BUILD_REF) {
             Write-Error "give exactly one of tag/build_ref"
+            exit 1
+          }
+          # Review 331 §3: a branch name (e.g. "main") is also a valid
+          # commit-ish and would pass the ancestor check below, silently
+          # testing whatever that branch resolves to at dispatch time
+          # rather than the one reviewed commit this input is supposed to
+          # pin - require a full, 40-hex-character SHA.
+          if ($env:BUILD_REF -and $env:BUILD_REF -notmatch '^[0-9a-f]{40}$') {
+            Write-Error "build_ref must be a full 40-character commit SHA, got '$env:BUILD_REF'"
             exit 1
           }
 
@@ -119,13 +137,13 @@ jobs:
         if: inputs.tag != ''
         shell: pwsh
         run: |
-          echo "ASSET=forskscope-v${{ inputs.tag }}-windows-x64.zip" >> $env:GITHUB_ENV
+          echo "ASSET=forskscope-v$($env:TAG)-windows-x64.zip" >> $env:GITHUB_ENV
 
       - name: Download published artifact and its SHA256SUMS
         if: inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" -p "$env:ASSET" -p "SHA256SUMS"
+        run: gh release download "$env:TAG" -R "${{ github.repository }}" -p "$env:ASSET" -p "SHA256SUMS"
 
       # RFC-078 §5: verify after download, never trust the release page.
       # Against the release's own SHA256SUMS, not a literal digest - a
@@ -177,9 +195,13 @@ jobs:
         working-directory: build-src
         run: |
           git fetch origin main
-          git merge-base --is-ancestor "${{ inputs.build_ref }}" FETCH_HEAD
+          # Review 331 §3: confirms the checkout actually landed on the
+          # requested commit, not something the action's own ref
+          # resolution silently substituted.
+          Write-Host "build_ref checkout HEAD: $(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$env:BUILD_REF" FETCH_HEAD
           if ($LASTEXITCODE -ne 0) {
-            Write-Error "${{ inputs.build_ref }} is not an ancestor of origin/main"
+            Write-Error "$env:BUILD_REF is not an ancestor of origin/main"
             exit 1
           }
 
@@ -212,20 +234,20 @@ jobs:
         shell: pwsh
         run: |
           $sha256 = (Get-FileHash -Algorithm SHA256 $env:EXE).Hash.ToLower()
-          if ("${{ inputs.tag }}") {
-            Write-Host "BINARY-IDENTITY: tag=${{ inputs.tag }} sha256=$sha256"
+          if ($env:TAG) {
+            Write-Host "BINARY-IDENTITY: tag=$($env:TAG) sha256=$sha256"
           } else {
-            Write-Host "BINARY-IDENTITY: build_ref=${{ inputs.build_ref }} sha256=$sha256"
+            Write-Host "BINARY-IDENTITY: build_ref=$($env:BUILD_REF) sha256=$sha256"
           }
 
       - name: Run case
         shell: pwsh
         run: |
           $breakFlag = @()
-          if ("${{ inputs.break_case }}" -eq "true") {
+          if ($env:BREAK_CASE -eq "true") {
             $breakFlag = @("--break")
           }
           python packaging/evidence/windows_harness.py `
-            "${{ inputs.case }}" `
+            "$env:CASE" `
             "$env:EXE" `
             @breakFlag
