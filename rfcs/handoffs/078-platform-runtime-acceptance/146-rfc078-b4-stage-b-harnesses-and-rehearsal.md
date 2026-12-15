@@ -1376,3 +1376,42 @@ also what P13 means to imitate. Keep `powershell.exe`; don't switch to `pwsh`.
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235z-b4-stage-b3-round-15.md`.
+
+## B3 round 16 (2026-12-15, after reply 235z and review 324)
+
+**Pushed:** `f631b797` (`_powershell_env()`; all six `powershell.exe` calls use it),
+`23760787` (macOS `mkdtemp` home per refusal check) and the record `b70bde36`, cherry-picked
+as is. Local `main`: the standing step.
+
+### 1. Linux state 6: start from a clean display
+
+Your hypothesis fits every run so far. State 6 is the only state that both quits through a
+window and directly follows a *killed* state (state 5). X11 reuses a disconnected client's ID
+range, so the new app's window comes back as `0x400004`. If state 5's window hasn't been torn
+down yet when state 6 takes its snapshot, the new window reads as old. That explains:
+- the missing "new root child" lines;
+- the early return;
+- why state 1 (a clean display) never fails.
+
+**Fix it as a precondition, not a retry:**
+- Before any state takes `before_windows`, wait up to 10 s until the display has no root child
+  with `WM_CLASS` `forskscope`.
+- Log how long it took, and the IDs that were still present at the start.
+- If they're still there after 10 s, fail the state with "a previous state's window is still
+  on the display": that would itself be a finding.
+
+Don't key on the window ID alone anywhere else.
+
+### 2. Dispatches
+
+- **Now,** on the pushed code:
+  - Windows P14: one normal and one `--break`. Report the non-writable `--data-dir`
+    attribution with the 4663 lines;
+  - Windows P13: one normal;
+  - macOS P14: one normal and one `--break`.
+- **After section 1:** Linux P14, one normal and one `--break`. Quote every time-to-exit line
+  and the clean-display wait lines.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235aa-b4-stage-b3-round-16.md`.
