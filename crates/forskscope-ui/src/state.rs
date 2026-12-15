@@ -64,9 +64,10 @@ thread_local! {
 /// Resolves `settings.json`/`session.json`'s explicit path (RFC-076: the
 /// repositories never resolve a platform config directory themselves — that
 /// stays a UI/infrastructure concern). Falls back to the current directory
-/// if the platform config directory cannot be determined, matching
-/// `app-json-settings`'s previous behavior. Production resolution is
-/// unchanged by F95: [`CONFIG_ROOT_OVERRIDE`] is only ever set by
+/// if the platform config directory cannot be determined, matching the
+/// fallback this crate used before it dropped the `app-json-settings`
+/// dependency (F267) in favor of resolving the path itself. Production
+/// resolution is unchanged by F95: [`CONFIG_ROOT_OVERRIDE`] is only ever set by
 /// [`ConfigRootOverrideGuard`], a `#[cfg(test)]`-only type.
 ///
 /// RFC-091: in Portable mode the file sits directly in the chosen data

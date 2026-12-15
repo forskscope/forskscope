@@ -45,7 +45,6 @@ dioxus-desktop              = { workspace = true }
 dioxus-swdir-tree           = { workspace = true }
 wry                         = { workspace = true }
 
-app-json-settings           = { workspace = true }
 # F258: chrono -> jiff. `local_timestamp_display()` calls through to
 # forskscope_compare::time (RFC-092's own format, the comparison-report
 # export dialog's "generated at" timestamp); this crate's own direct use
