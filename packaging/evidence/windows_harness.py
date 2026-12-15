@@ -4844,20 +4844,33 @@ def _p14_network_audit_enable():
     )
 
 
-def _p14_network_audit_check(binary_path, since):
+def _p14_network_audit_check(process_tree, since):
     """Queries the Security event log for 5156/5157 events (allowed/
-    blocked connections) logged at or after `since`, naming
-    `binary_path`'s own `Application` field, and returns the list of
-    non-loopback destination addresses found - empty if none. Parses
-    `Get-WinEvent`'s formatted `.Message` text (`Destination Address:`/
-    `Application:` lines) rather than indexing `.Properties` by
-    position: the schema's field order was not independently
-    confirmed against a live event, and a wrong index would silently
-    read the wrong field instead of failing loudly the way a missing
-    text match does."""
+    blocked connections) logged at or after `since`, matching each
+    event's own `Process ID:` against `process_tree` (the same
+    4688-built set `_p14_fs_audit_check` already trusts), and returns
+    `(addrs, total, matched)`: the non-loopback destination addresses
+    attributed to `process_tree`, how many 5156/5157 events were read
+    in total, and how many of those matched the tree.
+
+    Round 19 (review 327): this used to match `Application:\\s*(\\S+)`
+    against `binary_path` - but 5156's own field is `Application
+    Name:`, under an `Application Information:` header, not the bare
+    `Application:` this looked for, and it holds a device path
+    (`\\device\\harddiskvolumeN\\...`), which a `C:\\...` path never
+    matches either way. Every event had been silently skipped since
+    this was first written - the idle check's own "nothing happened"
+    proved nothing, only the positive control's own zero `total`
+    exposed it. `total` lets a caller tell that apart from a real
+    "nothing non-loopback, but the instrument did see something"
+    result - zero `total` is an instrument failure, not a network
+    finding, to be judged at the call site, not here."""
     since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
     script = f"""
 $events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=5156,5157; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+$count = if ($null -eq $events) {{ 0 }} else {{ @($events).Count }}
+Write-Output "---COUNT---"
+Write-Output $count
 foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
 """
     r = subprocess.run(
@@ -4867,18 +4880,27 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
         timeout=30,
         env=_powershell_env(),
     )
+    count_m = re.search(r"---COUNT---\s*\r?\n\s*(\d+)", r.stdout)
+    total = int(count_m.group(1)) if count_m else 0
     addrs = []
-    for block in r.stdout.split("---EVENT---"):
-        app_m = re.search(r"Application:\s*(\S+)", block)
+    matched = 0
+    for block in r.stdout.split("---EVENT---")[1:]:
+        pid_m = re.search(r"Process ID:\s*(0x[0-9a-fA-F]+)", block)
         addr_m = re.search(r"Destination Address:\s*(\S+)", block)
-        if not app_m or not addr_m:
+        if not pid_m or not addr_m:
             continue
-        if binary_path.lower() not in app_m.group(1).lower():
+        try:
+            pid = int(pid_m.group(1), 16)
+        except ValueError:
             continue
+        if pid not in process_tree:
+            continue
+        matched += 1
         addr = addr_m.group(1)
         if addr not in ("127.0.0.1", "::1", "-"):
             addrs.append(addr)
-    return addrs
+    print(f"_p14_network_audit_check: {total} 5156/5157 event(s) read since {since_str}, {matched} matched the process tree")
+    return addrs, total, matched
 
 
 def _p14_fs_audit_enable(roots):
@@ -5126,9 +5148,10 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
             app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
         except RuntimeError as exc:
             return f"normal: {exc}"
-        idle_bad = _p14_network_audit_check(str(binary), since)
-        if idle_bad:
-            return f"normal, network while idle: {idle_bad!r}"
+        idle_tree = _p14_process_tree(proc.pid, since)
+        idle_addrs, _idle_total, _idle_matched = _p14_network_audit_check(idle_tree, since)
+        if idle_addrs:
+            return f"normal, network while idle: {idle_addrs!r}"
 
         if not break_mode:
             toggle_err = _p14_toggle_hide_dotfiles_checkbox(win)
@@ -5140,12 +5163,21 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
         if control_err is not None:
             return f"normal, network positive control: {control_err}"
         deadline = time.monotonic() + 12
-        control_bad = []
-        while time.monotonic() < deadline and not control_bad:
-            control_bad = _p14_network_audit_check(str(binary), since_control)
-            if not control_bad:
+        control_addrs = []
+        control_total_seen = 0
+        while time.monotonic() < deadline and not control_addrs:
+            control_tree = _p14_process_tree(proc.pid, since_control)
+            control_addrs, control_total, _control_matched = _p14_network_audit_check(control_tree, since_control)
+            control_total_seen = max(control_total_seen, control_total)
+            if not control_addrs:
                 time.sleep(0.5)
-        if not control_bad:
+        if not control_addrs:
+            if control_total_seen == 0:
+                return (
+                    "normal, network positive control: 0 5156/5157 events read in 12s - "
+                    "the Filtering Platform Connection audit is not firing "
+                    "(instrument failure, not a product finding)"
+                )
             return (
                 "normal, network positive control: clicking Check for updates produced "
                 "no logged non-loopback connection attempt"
