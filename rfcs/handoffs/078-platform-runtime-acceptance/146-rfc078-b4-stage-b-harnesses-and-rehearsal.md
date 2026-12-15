@@ -1415,3 +1415,74 @@ Don't key on the window ID alone anywhere else.
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235aa-b4-stage-b3-round-16.md`.
+
+## B3 round 17 (2026-12-15, after reply 235aa and review 325)
+
+**Pushed:** `8071cf29` (Linux clean-display precondition), cherry-picked as is.
+
+**Not pushed:** the record (`d0b80289`). It says macOS P14's `--break` failed "each for its own
+real reason" and closes the item. It doesn't, so the item isn't closed (section 1).
+
+Local `main`: the standing step.
+
+### 1. macOS network state: an inverted `--break` branch. My miss too.
+
+Run `49512008290` (`--break`) printed `OK (network)`. Under `--break`, every state must fail.
+The reason is in `_p14_state_network`:
+
+```
+if break_mode:
+    ...clicks, poll...
+    idle_bad = _p14_check_network_tcpdump_stop(...)
+    if not idle_bad:
+        return "...expected ... never did"
+    return None
+```
+
+A packet seen during "idle" makes the state **pass** under `--break`. That's the same inversion
+as before. It came in with round 12's timing fix, and I pushed it in round 13 without seeing it.
+
+**One path:**
+- **Before launch,** start the idle capture. Wait for the window.
+- **Both modes,** do the same settle work: the warm capture start and stop, so the timing is
+  identical.
+- **Setup only:** if `break_mode`, run the three clicks now, inside the idle capture, and poll
+  up to 15 s for an attributed packet.
+- **Both modes,** stop the idle capture. **Check:** no attributed non-loopback packet, or fail
+  "network while idle: …".
+- **Both modes,** the positive control: a new capture, the three clicks, the poll, then stop.
+  **Check:** at least one attributed packet.
+
+`break_mode` appears once, in setup. Under `--break` the state fails at "network while idle", for
+a real reason.
+
+### 2. Windows: my module-path diagnosis was wrong
+
+`_powershell_env()` reached that exact call (`env=_powershell_env()` in
+`_p14_fs_audit_enable`), and `Get-Acl` still failed the same way. I don't know the cause, so
+don't guess a third time. Take the dependency away instead:
+- **Use .NET directly, with no cmdlet module:** `$d = New-Object System.IO.DirectoryInfo($path)`,
+  `$acl = $d.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Audit)`,
+  then the same `FileSystemAuditRule`, `$acl.AddAuditRule($rule)` and
+  `$d.SetAccessControl($acl)`.
+- **Read it back:** fetch the audit section again and count the audit rules for `Everyone`. Zero
+  means an instrument failure.
+- **On any failure,** also print `$PSVersionTable.PSVersion`, `$env:PSModulePath`, and the error
+  from `Import-Module Microsoft.PowerShell.Security`, in the same call, so the old cause is on
+  record even though we no longer depend on it.
+
+Keep `_powershell_env()`. It's harmless, and P13's console check passed with it
+(`49511982639`).
+
+### 3. Dispatches
+
+- **Now:** Linux P14, one normal and one `--break`. Quote the clean-display and time-to-exit
+  lines.
+- **After section 1:** macOS P14, one normal and one `--break`.
+- **After section 2:** Windows P14, one normal and one `--break`, and the non-writable
+  `--data-dir` attribution.
+
+**Every `--break` run must print FAIL for every state.** Check that yourself before reporting.
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235ab-b4-stage-b3-round-17.md`.
