@@ -4868,7 +4868,15 @@ def _p14_network_audit_check(process_tree, since):
 
     Round 20: 4688/4663 print `Process ID:` in hex (`0x...`), but 5156
     prints it in decimal - the hex-only pattern here would have
-    matched nothing. Accepts either form now."""
+    matched nothing. Accepts either form now.
+
+    Round 22 (handoff 146, F268): logs each event matched to
+    `process_tree` - its own executable (`Application Name`),
+    `Protocol`, destination port, and direction, alongside the
+    `Process ID` already matched - so a finding like F268 names which
+    process made which connection, not just the destination address.
+    Logging only; `addrs`/`total`/`matched` and what they mean to a
+    caller are unchanged."""
     since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
     script = f"""
 $events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=5156,5157; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
@@ -4902,6 +4910,19 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
             continue
         matched += 1
         addr = addr_m.group(1)
+        app_m = re.search(r"Application Name:\s*(\S+)", block)
+        proto_m = re.search(r"Protocol:\s*(\S+)", block)
+        dport_m = re.search(r"Destination Port:\s*(\S+)", block)
+        dir_m = re.search(r"Direction:\s*(\S+)", block)
+        print(
+            "_p14_network_audit_check: attributed event: "
+            f"pid={pid} "
+            f"application={app_m.group(1) if app_m else '?'} "
+            f"protocol={proto_m.group(1) if proto_m else '?'} "
+            f"dest_addr={addr} "
+            f"dest_port={dport_m.group(1) if dport_m else '?'} "
+            f"direction={dir_m.group(1) if dir_m else '?'}"
+        )
         if addr not in ("127.0.0.1", "::1", "-"):
             addrs.append(addr)
     print(f"_p14_network_audit_check: {total} 5156/5157 event(s) read since {since_str}, {matched} matched the process tree")
