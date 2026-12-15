@@ -1486,3 +1486,55 @@ Keep `_powershell_env()`. It's harmless, and P13's console check passed with it
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235ab-b4-stage-b3-round-17.md`.
+
+## B3 round 18 (2026-12-15, after reply 235ab and review 326)
+
+**Pushed:**
+- `d99528ce`: macOS network state, one path. `break_mode` only decides whether the three
+  clicks run inside the idle capture; every check runs in both modes;
+- `efc8f41f`: Windows audit through .NET, with a read-back;
+- the record `27bdc8f2`, which states only what the runs showed.
+
+Local `main`: the standing step.
+
+### 1. The `--private` leftover is a product defect: F265
+
+Your dump settled it. After a clean quit (status 0), only `xdg/cache/mesa_shader_cache/…` was
+left, and everything else had been removed. So `remove_private_data_root` ran, and its
+`remove_dir_all` failed against something still writing; the error is ignored. The "written
+after exit" hypothesis is ruled out, as you said. Registered as **F265**. The product fix comes
+from me, after one more piece of evidence. Change no product code.
+
+**Evidence: who writes, and how does the removal fail.** In state 6 only, run the app under
+`strace -f -tt -e trace=unlinkat,rmdir,mkdir,mkdirat,openat,exit_group`, the same way the
+normal state already wraps it for `connect`.
+- **Keep only the lines** that name the private folder's path, plus every `exit_group`.
+- **Report them as raw lines,** with PIDs: which process last created anything under
+  `mesa_shader_cache`; whether it was the main process, a thread, or a WebKit child; and the
+  final `rmdir`'s result (expect `ENOTEMPTY`).
+
+State 6's pass or fail check doesn't change.
+
+### 2. Linux normal state: quit timeout, one diagnostic
+
+`49514199349`: "still running 10.006 s after the close action", on a clean display. In the
+normal state, the quit follows the positive control, so an update check may still be in flight.
+If quitting waits on that network request, that's a product finding: quitting must never wait
+for the network.
+- Just before the quit, log the About dialog's update-check status text: in progress, a
+  result, or an error.
+- Log time-to-exit, as now.
+
+Don't wait for the check to finish before quitting: that would hide the finding.
+
+### 3. Dispatches
+
+- **Now:**
+  - macOS P14: one normal and one `--break`. Every state must print FAIL under `--break`;
+  - Windows P14: one normal and one `--break`, plus the non-writable `--data-dir`
+    attribution with the 4663 lines.
+- **After sections 1 and 2:** Linux P14, one normal and one `--break`.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235ac-b4-stage-b3-round-18.md`.
