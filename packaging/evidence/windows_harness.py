@@ -4910,9 +4910,17 @@ def _p14_fs_audit_enable(roots):
     larger size was enough.
 
     Requires an elevated runner (GitHub-hosted `windows-*` runners run
-    as Administrator by default). Not independently confirmed to work
-    on the CI runner from this machine - no Windows host is available
-    here."""
+    as Administrator by default).
+
+    Round 13-15: `Get-Acl`/`Set-Acl` (the cmdlets) failed real CI with
+    `CouldNotAutoloadMatchingModule` on `Microsoft.PowerShell.Security`
+    - round 15's `PSModulePath`-inheritance diagnosis (`_powershell_env`)
+    didn't fix it, cause still unknown. Round 17: takes the module
+    dependency away instead - `System.IO.DirectoryInfo`'s own
+    `GetAccessControl`/`SetAccessControl` are .NET, not cmdlets, so
+    nothing needs to autoload. Reads the audit section back and counts
+    `Everyone`'s own rules; zero is reported as an instrument failure,
+    not silently accepted."""
     subprocess.run(
         ["auditpol", "/set", "/subcategory:File System", "/success:enable", "/failure:enable"],
         capture_output=True, text=True, check=True,
@@ -4926,18 +4934,51 @@ def _p14_fs_audit_enable(roots):
         capture_output=True, text=True, check=True,
     )
     for root in roots:
+        # Round 17 (review 325): `Get-Acl`/`Set-Acl` failed to autoload
+        # `Microsoft.PowerShell.Security` on real CI even with
+        # `PSModulePath` stripped (round 15's own wrong diagnosis) - the
+        # real cause is still unknown. Takes the module dependency away
+        # instead: `System.IO.DirectoryInfo.GetAccessControl`/
+        # `SetAccessControl` are .NET, not cmdlets, so no module needs
+        # to load at all. Reads the audit section back afterward and
+        # counts `Everyone`'s own rules - zero means this instrument
+        # itself didn't take, not "nothing to report." On any failure,
+        # also prints `$PSVersionTable.PSVersion`, `$env:PSModulePath`
+        # and `Import-Module Microsoft.PowerShell.Security`'s own error,
+        # so the old (still unexplained) cause stays on record even
+        # though nothing here depends on that module any more.
         script = f"""
 $ErrorActionPreference = 'Stop'
-$path = '{root}'
-$acl = Get-Acl -Path $path -Audit
-$identity = New-Object System.Security.Principal.NTAccount('Everyone')
-$rights = [System.Security.AccessControl.FileSystemRights]'Write, AppendData, CreateFiles, CreateDirectories, Delete'
-$inheritance = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-$propagation = [System.Security.AccessControl.PropagationFlags]::None
-$auditFlags = [System.Security.AccessControl.AuditFlags]::Success
-$rule = New-Object System.Security.AccessControl.FileSystemAuditRule($identity, $rights, $inheritance, $propagation, $auditFlags)
-$acl.AddAuditRule($rule)
-Set-Acl -Path $path -AclObject $acl
+try {{
+    $path = '{root}'
+    $d = New-Object System.IO.DirectoryInfo($path)
+    $acl = $d.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Audit)
+    $identity = New-Object System.Security.Principal.NTAccount('Everyone')
+    $rights = [System.Security.AccessControl.FileSystemRights]'Write, AppendData, CreateFiles, CreateDirectories, Delete'
+    $inheritance = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $propagation = [System.Security.AccessControl.PropagationFlags]::None
+    $auditFlags = [System.Security.AccessControl.AuditFlags]::Success
+    $rule = New-Object System.Security.AccessControl.FileSystemAuditRule($identity, $rights, $inheritance, $propagation, $auditFlags)
+    $acl.AddAuditRule($rule)
+    $d.SetAccessControl($acl)
+    $readBack = $d.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Audit)
+    $rules = $readBack.GetAuditRules($true, $true, [System.Security.Principal.NTAccount])
+    $everyoneCount = ($rules | Where-Object {{ $_.IdentityReference.Value -eq 'Everyone' }} | Measure-Object).Count
+    if ($everyoneCount -eq 0) {{
+        throw "no audit rule for Everyone found on $path after SetAccessControl and a read-back - instrument failure"
+    }}
+    Write-Output "OK: $everyoneCount audit rule(s) for Everyone on $path"
+}} catch {{
+    Write-Output "PSVersion: $($PSVersionTable.PSVersion)"
+    Write-Output "PSModulePath: $env:PSModulePath"
+    try {{
+        Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+        Write-Output "Import-Module Microsoft.PowerShell.Security: succeeded"
+    }} catch {{
+        Write-Output "Import-Module Microsoft.PowerShell.Security failed: $($_.Exception.Message)"
+    }}
+    throw
+}}
 """
         subprocess.run(
             ["powershell.exe", "-NoProfile", "-Command", script],
