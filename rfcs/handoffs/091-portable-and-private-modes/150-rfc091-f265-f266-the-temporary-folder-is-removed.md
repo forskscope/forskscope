@@ -149,3 +149,16 @@ input, and the acceptance runs use `build_ref` = `749aaefa`.
 **Then CI:** handoff 146, round 22, section 4.
 
 **Reply:** `236b-f265-f266-round-3.md`.
+
+## Round 4 (2026-12-16, after reply 236b and review 331)
+
+**The local check is accepted.** On `749aaefa`, under software rendering, state 6 was OK twice,
+and the full 2638-line trace contained no `mesa_shader_cache` line. So the variable works where
+Mesa runs as on CI. Round 2's contrary finding came from the wrong binary.
+
+**CI acceptance:** handoff 146 round 23.
+- Linux: section 1, now.
+- Windows: after section 2's commit.
+
+F265 and F266 are marked fixed in the ROADMAP when both pass. Your reply for this handoff can be
+part of `235ah`.

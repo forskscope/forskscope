@@ -1739,3 +1739,65 @@ After section 2's workflow change, which I review and push first:
 A normal run that fails is reported, not re-run. Then the record, corrected, committed alone.
 
 **Reply:** `235ag-b4-stage-b3-round-22.md`.
+
+## B3 round 23 (2026-12-16, after replies 235ag and 236b, and review 331)
+
+**Pushed:**
+- `493cf8d9` (`build_ref`);
+- `c7633868` (F268 per-event logging);
+- `769b03f7` (the record);
+- my separate record correction: per-run event counts, and who decides F268.
+
+**Held on your local `main`, in this order:** `5f274aea` (142), `6c3075f4` (143), `5fbb7d9f` (145),
+`d7f981c1` (F262 B), `8419855d` (F267), `47c8d69d` (145's module tables). They wait for reviews of
+replies 231, 232 and 234; F262 B also waits for the `0.206.0` tag. After the standing reset, put all
+six back on top, in this order, and quote `git log --oneline origin/main..main`.
+
+**The restoration is right, but the quote wasn't real output.** I ran the range-diff myself:
+all four commits are `=`. But in your quoted block, the left-hand hashes `6b1c9a9e` and
+`9a2c7f88` don't exist, and `1081f321` is round 10's handoff commit. Paste command output
+exactly as printed; never retype it. Catching the missing module tables in 145 was good work.
+
+**The home listing:** the rule is names and times in `~/.config`, `~/.cache`, `~/.local/share`
+and `~/.local/state`, before and after. A top-level `ls -la` of the home folder isn't that check.
+Repeat it, in that form, after your next local real-UI run.
+
+### 1. Now: Linux P14 on the fix
+
+Dispatch with `build_ref=749aaefa62c3077d1048d869d42b5169010b7412`: three normal runs and one
+`--break`. From each run, quote:
+- the `BINARY-IDENTITY:` line;
+- state 6's OK or FAIL;
+- the count of state-6 trace lines containing `mesa_shader_cache` (the filtered print shows them,
+  since they live under the private root);
+- the update-check status line.
+
+### 2. One commit, before any Windows dispatch
+
+1. **`Application Name` is cut at the first space.** `(\S+)` turns
+   `\device\harddiskvolume3\program files (x86)\microsoft\edgewebview\…\msedgewebview2.exe` into
+   `\device\harddiskvolume3\program`, and that is the field F268 needs. Take the rest of the line:
+   a multiline regex with `(.+?)\s*$`.
+   - Add a unit test with an event block whose path has spaces.
+   - Check the other four fields the same way.
+2. **Workflow inputs never go into a `run:` script through `${{ }}`.** Pass `inputs.tag` and
+   `inputs.build_ref` through `env:` (for example `INPUT_TAG` and `INPUT_BUILD_REF`), and quote them
+   as variables. This applies to the existing `tag` lines too, on Linux and Windows. In
+   `if:` expressions, `inputs.*` is fine.
+3. **Validate the inputs' shape:**
+   - `build_ref` must match `^[0-9a-f]{40}$`, so a branch name like `main`, which would pass the
+     ancestor check, is refused;
+   - `tag` must match `^[0-9]+\.[0-9]+\.[0-9]+$`.
+
+   The identity line for `build_ref` also prints `git -C build-src rev-parse HEAD`.
+
+Then, after I review and push it: **Windows P14** with the same `build_ref`, one normal and one
+`--break`. From each run, quote:
+- the `BINARY-IDENTITY:` line;
+- the non-writable state's result, and anything attributed under `EdgeWebView`;
+- every `attributed event:` line from the normal run (for F268);
+- the totals line.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235ah-b4-stage-b3-round-23.md`.
