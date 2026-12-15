@@ -3188,6 +3188,54 @@ def _p14_x11_root_children():
         d.close()
 
 
+def _p14_wait_for_clean_display(timeout=10):
+    """Precondition for every state that both quits through a window and
+    follows a just-killed one (review 324/round 15's own diagnosis of
+    state 6): X11 reuses a disconnected client's own resource-ID range,
+    so a brand new `forskscope` window can come back with the exact
+    same ID a prior state's window had. If that prior window hasn't
+    been torn down yet when this state takes its own `before_windows`
+    snapshot, its own new window - same ID - reads as "not new": the
+    missing "new root child" lines and early return seen on real CI.
+
+    Waits up to `timeout`s for no root child whose `WM_CLASS` names
+    `forskscope` (the same identity every other check in this file
+    uses - round 16: never key on the specific window ID alone), logs
+    how long it took and which IDs were present at the start, and
+    fails loudly - itself a finding, not something to paper over by
+    retrying - if one is still there after the wait."""
+    from Xlib import display as xlib_display
+
+    d = xlib_display.Display()
+    try:
+        start = time.monotonic()
+        initial = None
+        while True:
+            stale = []
+            for w in d.screen().root.query_tree().children:
+                try:
+                    wm_class = w.get_wm_class()
+                except Exception:
+                    continue
+                if wm_class and any(c and c.lower() == "forskscope" for c in wm_class):
+                    stale.append(w.id)
+            if initial is None:
+                initial = stale
+            if not stale:
+                elapsed = time.monotonic() - start
+                print(
+                    f"_p14_wait_for_clean_display: clean after {elapsed:.3f}s "
+                    f"(present at start: {[hex(i) for i in initial]})"
+                )
+                return None
+            if time.monotonic() - start >= timeout:
+                print(f"_p14_wait_for_clean_display: still present after {timeout}s: {[hex(i) for i in stale]}")
+                return f"a previous state's window is still on the display after {timeout}s: {[hex(i) for i in stale]}"
+            time.sleep(0.2)
+    finally:
+        d.close()
+
+
 def _p14_describe_window(d, w):
     """One diagnostic line for a root child: ID, `map_state`, geometry,
     `WM_CLASS`, `WM_NAME` and `WM_PROTOCOLS` - round 11 (handoff 146
@@ -3409,6 +3457,9 @@ def _p14_state_normal(binary, scratch, break_mode):
     upper.mkdir()
     work.mkdir()
     strace_log = scratch / "normal-strace.log"
+    clean_err = _p14_wait_for_clean_display()
+    if clean_err is not None:
+        return f"normal: {clean_err}"
     before_windows = _p14_x11_root_children()
     proc, pid = _p14_launch_sandboxed(binary, upper, work, [], run_seconds=0, strace_log=strace_log, need_atspi=True)
     try:
@@ -3655,6 +3706,9 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
     if stale.exists():
         shutil.rmtree(stale, ignore_errors=True)
     before = {p.name for p in tmp_root.glob("forskscope-private-*")}
+    clean_err = _p14_wait_for_clean_display()
+    if clean_err is not None:
+        return f"--private: {clean_err}"
     before_windows = _p14_x11_root_children()
 
     proc, pid = _p14_launch_sandboxed(
