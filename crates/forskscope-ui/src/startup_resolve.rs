@@ -193,10 +193,25 @@ fn private_data_root() -> Option<PathBuf> {
                 register_temp_folder_for_removal(dir.clone());
                 Some(dir)
             } else {
+                warn_could_not_create_temp_folder();
                 None
             }
         })
         .clone()
+}
+
+/// Handoff 150 round 2 §1: [`private_data_root`]/[`webview_temp_root`]
+/// failing to create their folder must not leave the web view falling
+/// back to its own default location — inside the user's home folder,
+/// the very thing F266 fixes — without a trace. Still prefers starting
+/// over refusing: failing to launch over a temporary folder would be
+/// worse. `OnceLock::get_or_init`'s own closure runs at most once per
+/// process for each of the two callers, so this already prints at most
+/// once per folder, with no separate "already warned" flag needed.
+fn warn_could_not_create_temp_folder() {
+    eprintln!(
+        "forskscope: could not create a temporary folder; the web view will use its default location"
+    );
 }
 
 /// F266's own temporary folder (handoff 150 §3): when a Portable data
@@ -221,6 +236,7 @@ fn webview_temp_root() -> Option<PathBuf> {
                 register_temp_folder_for_removal(dir.clone());
                 Some(dir)
             } else {
+                warn_could_not_create_temp_folder();
                 None
             }
         })
@@ -363,6 +379,36 @@ fn private_only_env_overrides() -> [(&'static str, &'static str); 2] {
     ]
 }
 
+/// Handoff 150 round 2 §2: the full environment mapping for a
+/// `DataLocation`, pure like [`xdg_override_paths`] and
+/// [`private_only_env_overrides`] — [`redirect_xdg_dirs`] only applies
+/// it, so every one of its three branches (0 variables for Installed, 3
+/// for Portable, 5 for Private) is testable without touching the real
+/// environment. `data` is only read for Portable/Private; Installed's
+/// own branch ignores it, since [`redirect_xdg_dirs`]'s early return
+/// never calls this with `data_root(location)` empty-handed in the
+/// first place, but the condition — not just the override list's own
+/// shape — is what this function itself tests.
+#[cfg(target_os = "linux")]
+fn env_overrides(location: &DataLocation, data: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
+    match location {
+        DataLocation::Installed => Vec::new(),
+        DataLocation::Portable(_) => xdg_override_paths(data)
+            .into_iter()
+            .map(|(name, path)| (name, path.into_os_string()))
+            .collect(),
+        DataLocation::Private => xdg_override_paths(data)
+            .into_iter()
+            .map(|(name, path)| (name, path.into_os_string()))
+            .chain(
+                private_only_env_overrides()
+                    .into_iter()
+                    .map(|(name, value)| (name, std::ffi::OsString::from(value))),
+            )
+            .collect(),
+    }
+}
+
 /// RFC-091 §2 (review 167): `with_data_directory` alone leaves WebKitGTK's
 /// cache and HSTS storage behind — confirmed live (request 156a/157): `wry`
 /// 0.53.5's `WebContextImpl::new` only wires `with_data_directory` through
@@ -391,30 +437,19 @@ pub(crate) fn redirect_xdg_dirs(location: &DataLocation) {
     let Some(data) = data_root(location) else {
         return;
     };
-    let overrides = xdg_override_paths(&data);
-    for (_, path) in &overrides {
+    for (_, path) in xdg_override_paths(&data) {
         let _ = std::fs::create_dir_all(path);
     }
-    let private_overrides: Vec<(&'static str, &'static str)> =
-        if matches!(location, DataLocation::Private) {
-            private_only_env_overrides().to_vec()
-        } else {
-            Vec::new()
-        };
-    let mut names: Vec<&'static str> = vec!["XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"];
-    names.extend(private_overrides.iter().map(|(name, _)| *name));
+    let overrides = env_overrides(location, &data);
+    let names: Vec<&'static str> = overrides.iter().map(|(name, _)| *name).collect();
     forskscope_desktop::env_passthrough::record_before_override(&names);
     // SAFETY: called at the very start of main(), before dioxus_desktop,
     // tao or GTK initialize anything and before any other thread exists in
     // this process — the precondition std::env::set_var's edition-2024
     // unsafety exists to flag. No other code in this process reads or
-    // writes these three variables, or (Private only) the two shader-cache
-    // ones below, before this point.
+    // writes any of these variables before this point.
     unsafe {
-        for (name, path) in &overrides {
-            std::env::set_var(name, path);
-        }
-        for (name, value) in &private_overrides {
+        for (name, value) in &overrides {
             std::env::set_var(name, value);
         }
     }
@@ -767,14 +802,45 @@ mod tests {
         );
     }
 
-    // `redirect_xdg_dirs` itself is not re-exercised for Private here the
-    // way `redirect_xdg_dirs_points_all_three_variables_inside_the_data_folder`
-    // exercises it for Portable: both calls set the same real, process-global
-    // `XDG_*` variables, and `cargo test` runs tests from the same binary
-    // concurrently on separate threads - a second impure call racing the
-    // existing one would make either test flake depending on scheduling,
-    // not add real coverage over `private_only_env_overrides` (pure, tested
-    // above) plus a read of `redirect_xdg_dirs`'s own source.
+    /// Handoff 150 round 2 §2: `env_overrides` is pure, so the Private
+    /// condition - not just the override list's own shape - is testable
+    /// without racing `redirect_xdg_dirs_points_all_three_variables_inside_the_data_folder`'s
+    /// own real `XDG_*` mutation (both would otherwise touch the same
+    /// process-global variables from separate test threads).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn env_overrides_is_empty_for_installed() {
+        let data = PathBuf::from("/does/not/matter");
+        assert_eq!(env_overrides(&DataLocation::Installed, &data), Vec::new());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn env_overrides_is_the_three_xdg_variables_for_portable() {
+        let data = PathBuf::from("/mnt/usb/data");
+        let overrides = env_overrides(&DataLocation::Portable(data.clone()), &data);
+        let names: Vec<&str> = overrides.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, ["XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"]);
+        assert_eq!(overrides[0].1, data.join("xdg/cache").into_os_string());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn env_overrides_is_the_three_xdg_variables_plus_both_shader_caches_for_private() {
+        let data = PathBuf::from("/tmp/forskscope-private-0");
+        let overrides = env_overrides(&DataLocation::Private, &data);
+        let names: Vec<&str> = overrides.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                "XDG_CACHE_HOME",
+                "XDG_DATA_HOME",
+                "XDG_STATE_HOME",
+                "MESA_SHADER_CACHE_DISABLE",
+                "__GL_SHADER_DISK_CACHE",
+            ]
+        );
+    }
 
     // ── Handoff 150 §2: the removal retries ─────────────────────────────────
 
