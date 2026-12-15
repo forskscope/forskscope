@@ -202,6 +202,24 @@ def find_by_role_and_name_containing(node, role_name, substring, depth=0, max_de
     return None
 
 
+def find_by_role(node, role_name, depth=0, max_depth=60):
+    """Like `find_by_role_and_name_containing`, but with no name to match -
+    for a diagnostic read of whatever text a role renders (round 18,
+    handoff 146 §2: the About dialog's own update-check status line has
+    no fixed name, only a role, and nothing to click)."""
+    if depth > max_depth:
+        return None
+    if _role_name_or_empty(node) == role_name:
+        return node
+    for i in range(_child_count_or_zero(node)):
+        child = _child_at_or_none(node, i)
+        if child is not None:
+            found = find_by_role(child, role_name, depth + 1, max_depth)
+            if found is not None:
+                return found
+    return None
+
+
 def click(node):
     """Invoke a button's primary action via AT-SPI's Action interface -
     directly triggers the same Dioxus `onclick` handler a real mouse click
@@ -2899,7 +2917,8 @@ def p13(binary, break_mode=False):
 
 
 def _p14_launch_sandboxed(
-    binary, home_upper, home_work, extra_args, run_seconds=6, strace_log=None, need_atspi=False
+    binary, home_upper, home_work, extra_args, run_seconds=6, strace_log=None,
+    strace_events="connect", strace_tt=False, need_atspi=False
 ):
     """Launches `binary` with `$HOME` replaced by a bwrap writable overlay
     (project convention - see the "home-write capture via overlay" memory:
@@ -2960,7 +2979,8 @@ def _p14_launch_sandboxed(
         # locally: a real `connect()` to a non-loopback address is
         # captured when "Check for updates" is clicked, and none is
         # captured for an otherwise-identical idle launch).
-        cmd = ["strace", "-f", "-e", "trace=connect", "-o", str(strace_log), "--", *cmd]
+        tt_flag = ["-tt"] if strace_tt else []
+        cmd = ["strace", "-f", *tt_flag, "-e", f"trace={strace_events}", "-o", str(strace_log), "--", *cmd]
     # Its own process group: glycin (the webview's image-loader helper)
     # sandboxes its own plugin loaders in a *nested* bwrap, observed once
     # in local testing to survive a plain kill of the discovered PID as
@@ -3479,6 +3499,23 @@ def _p14_state_normal(binary, scratch, break_mode):
         if control_err is not None:
             return f"normal, network positive control: {control_err}"
 
+        # Round 18 (handoff 146 §2): a diagnostic only, not an assertion -
+        # whatever the About dialog's own update-check status shows right
+        # before quitting, read once, not waited for (waiting for it to
+        # settle would hide the very timing this is meant to show, and
+        # the quit itself must never wait for it either).
+        check_btn = find_by_role_and_name_containing(app, "button", "Check")
+        button_label = _name_or_empty(check_btn) if check_btn is not None else None
+        message_node = find_by_role(app, "paragraph")
+        message_text = None
+        if message_node is not None:
+            try:
+                if "Text" in (Atspi.Accessible.get_interfaces(message_node) or []):
+                    message_text = Atspi.Text.get_text(message_node, 0, -1)
+            except GLib.GError:
+                message_text = None
+        print(f"normal: update-check status at quit time - button={button_label!r} message={message_text!r}")
+
         quit_ok = _p14_quit_via_close_button(app, proc, before_windows, real_pid=pid)
         if not quit_ok:
             return "normal: clicking Close did not make the process exit within 10s - not falling back to a kill silently"
@@ -3711,8 +3748,16 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
         return f"--private: {clean_err}"
     before_windows = _p14_x11_root_children()
 
+    # Round 18 (handoff 146 §1, F265): who last writes under the private
+    # root, and how the removal fails - traced in both modes, same as
+    # `normal`'s own `connect` trace, since the trace flags themselves
+    # never depend on `break_mode` (only this state's setup may read
+    # that flag, and this isn't a pass/fail branch).
+    strace_log = scratch / "private-temp-strace.log"
     proc, pid = _p14_launch_sandboxed(
-        binary, upper, work, ["--private"], run_seconds=0, need_atspi=not break_mode
+        binary, upper, work, ["--private"], run_seconds=0, need_atspi=not break_mode,
+        strace_log=strace_log, strace_events="unlinkat,rmdir,mkdir,mkdirat,openat,exit_group",
+        strace_tt=True,
     )
     try:
         new_dir = None
@@ -3759,6 +3804,21 @@ def _p14_state_private_temp_folder(binary, scratch, break_mode):
                 print(f"_p14_state_private_temp_folder:   {rel} size={st.st_size} mtime={st.st_mtime - exit_time_wall:+.3f}s-from-exit")
             else:
                 print(f"_p14_state_private_temp_folder:   {rel}/ (directory)")
+
+    # Round 18 (handoff 146 §1, F265): report the filtered raw lines
+    # regardless of exists_after - evidence for who writes and how the
+    # removal fails, not a pass/fail signal of its own.
+    if strace_log.exists():
+        text = strace_log.read_text(errors="replace")
+        relevant = [
+            line for line in text.splitlines()
+            if str(new_dir) in line or "exit_group" in line
+        ]
+        if relevant:
+            print(f"_p14_state_private_temp_folder: strace lines for {new_dir} and exit_group:")
+            for line in relevant:
+                print(f"_p14_state_private_temp_folder:   {line}")
+
     if exists_after:
         return f"--private: {new_dir} still exists after quitting - atexit cleanup did not run or did not remove it"
     return None
