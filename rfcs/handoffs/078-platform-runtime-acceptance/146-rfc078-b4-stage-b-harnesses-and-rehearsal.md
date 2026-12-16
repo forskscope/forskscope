@@ -1847,3 +1847,89 @@ both fixes. One normal run and one `--break`. From each run, quote:
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235ai-b4-stage-b3-round-24.md`.
+
+## B3 round 25 (2026-12-16, after reply 235ai and review 333)
+
+**Pushed:** `a7fd46a1` (the `tag` check, and `-cnotmatch`).
+
+**Local `main`:** the reset and the six restored commits are right. I checked the range-diff:
+all six are `=`. Keep them on top.
+
+**Three corrections to the reply:**
+1. **"Inside the very roots this state watches" is wrong.** `_p14_fs_audit_check` leaves the
+   resolved `%TEMP%` out (round 10, review 318). So `forskscope-webview-` could never have appeared
+   in the log. That makes the check's gap bigger than the reply says, not smaller: nothing yet
+   shows the web view used the temporary folder, or that it's gone after quit.
+2. **The `forskscope.exe` event isn't the update check.** It is loopback: the web view
+   (pid 4232) connects to `forskscope.exe` on `127.0.0.1:61898`, the app's own channel to its
+   window. Nothing in the idle state clicks *Check for updates*.
+3. **The record wasn't committed, and the reply doesn't say so.** That's the third step this
+   stage dropped without a word. Every step the handoff names appears in the reply: done, or
+   not done and why.
+
+The two Windows hashes differing is fine to note, but "most likely build path, PDB or timestamp"
+is a guess. Call it unverified.
+
+### 1. F266: show the temporary folder's whole life (one commit)
+
+In `_p14_state_data_dir_not_writable`, with the same checks in both modes:
+- **While the app runs** (after the window is found, before quitting):
+  `<TEMP>\forskscope-webview-<pid>` exists and holds at least one file.
+  - `<pid>` is the `forskscope.exe` process's own PID. Confirm `proc.pid` is that process and not
+    a wrapper; the audit's `Process ID` for `forskscope.exe` is the cross-check.
+  - Print the folder's top-level names.
+- **After a clean quit** (the close action, never a kill): the folder no longer exists.
+  - If it still exists, print what's left, and the app's stderr (the
+    `could not remove the temporary folder` line, if any).
+  - Check once the process has exited; don't poll for the folder to disappear later. The removal
+    runs inside the process, so a later disappearance isn't ForskScope's doing.
+
+`--break` keeps omitting `--data-dir` as now. The folder then never exists, so the first check
+fails.
+
+### 2. F268: which hosts, and can they be silenced (a measurement, not a fix)
+
+**A new workflow input,** `f268_arm`: a choice of `none` (the default), `observe` or `quiet`.
+It's passed to the harness through `env:`. With `observe` or `quiet`, the identity line ends with
+`MEASUREMENT f268_arm=<arm>`, and the run is never used for acceptance.
+
+With an arm set, launch the **normal** state only with
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` set to:
+- **`observe`:**
+  `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --log-net-log=<RUNNER_TEMP>\f268-netlog.json --net-log-capture-mode=Default`.
+  The first part is wry's own default; keep it, because this variable may replace the app's
+  arguments.
+- **`quiet`:** `observe`'s arguments, plus
+  `--disable-background-networking --disable-component-update --no-pings`.
+
+Print:
+- **The arguments' arrival:** the `CommandLine` of every `msedgewebview2.exe` in the tree
+  (`Win32_Process`). If the arguments aren't there, say so and stop. Then the variable doesn't
+  apply, and the run measured nothing.
+- **From the net-log:** each distinct host, with the URL's scheme, host and path (no query
+  string), skipping loopback and the app's own scheme. The idle state's 5156 lines as now.
+
+Dispatch, on `build_ref=749aaefa…`: one run with `f268_arm=observe` and one with `quiet`.
+
+**Expected:**
+- `observe` names the host behind `150.171.22.17:443`;
+- `quiet` shows whether the idle connections stop.
+
+If `observe`'s net-log has no host for that connection, report it. Don't widen the capture on
+your own.
+
+### 3. Small, same commit as section 2
+
+- **Windows:** end both patterns with `\z`, not `$`. In .NET, `$` also matches just before a
+  trailing newline.
+- **macOS:** `m5-evidence-macos.yml` still puts `${{ inputs.tag }}`, `inputs.case` and
+  `inputs.break_case` into `run:` scripts. Give it the same job-level `env:` and the same `tag`
+  check.
+
+### 4. Then
+
+1. After I review and push sections 1–3: Windows P14 normal and `--break` on
+   `build_ref=749aaefa…` (F266), and the two F268 arms.
+2. The record, committed alone.
+
+**Reply:** `235aj-b4-stage-b3-round-25.md`.

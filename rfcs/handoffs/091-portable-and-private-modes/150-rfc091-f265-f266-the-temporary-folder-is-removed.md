@@ -169,3 +169,18 @@ part of `235ah`.
 normal runs, the printed trace had no `mesa_shader_cache` line, and `--break` fails.
 
 **F266:** the Windows run is in handoff 146, round 24. It runs now, on the same build.
+
+## Round 6 (2026-12-16, after reply 235ai and review 333)
+
+**F266, half proven.** On a build of `749aaefa`, the non-writable state is OK (`49685809001`):
+nothing was written to the default location. Under `--break` (`49685821082`) the default
+`%LOCALAPPDATA%\forskscope\EBWebView` is written, as expected.
+
+**Still to show,** since the audit leaves `%TEMP%` out:
+- the web view used `<temp>\forskscope-webview-<pid>`;
+- the folder is gone after a clean quit.
+
+The second half matters on Windows: if a web-view child process still holds a file when the exit
+handler runs, 5 × 100 ms may not be enough. Handoff 146, round 25, section 1 adds both checks. If
+the folder survives a clean quit, report what's left and the stderr line. The fix is then mine to
+design.
