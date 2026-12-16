@@ -162,3 +162,10 @@ Mesa runs as on CI. Round 2's contrary finding came from the wrong binary.
 
 F265 and F266 are marked fixed in the ROADMAP when both pass. Your reply for this handoff can be
 part of `235ah`.
+
+## Round 5 (2026-12-16, after reply 235ah and review 332)
+
+**F265 is accepted and fixed.** On a build of `749aaefa`, Linux P14 state 6 was OK in three
+normal runs, the printed trace had no `mesa_shader_cache` line, and `--break` fails.
+
+**F266:** the Windows run is in handoff 146, round 24. It runs now, on the same build.

@@ -1801,3 +1801,49 @@ Then, after I review and push it: **Windows P14** with the same `build_ref`, one
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235ah-b4-stage-b3-round-23.md`.
+
+## B3 round 24 (2026-12-16, after reply 235ah and review 332)
+
+**Pushed:** `c4cdf412` (`Application Name` to end of line) and `da94d9b3` (inputs through
+`env:`, and `build_ref` shape-checked).
+
+**Linux P14 on the fix is accepted.** I checked all four logs myself:
+- every run names `build_ref=749aaefa…` and sha256 `03328469…`;
+- the three normal runs are 6/6 OK;
+- the state-6 trace prints the folder's removal and has no `mesa_shader_cache` line;
+- `--break` fails 6/6.
+
+F265 is marked fixed.
+
+**Two asks were dropped without a word:**
+- the `tag` shape check;
+- the test for a path with spaces.
+
+The harness has no test suite, so skipping the test is fine, but say so: a skipped step is
+reported, never left out. The `tag` check still matters. `TAG` goes into `$GITHUB_ENV` as
+`ASSET=forskscope-v${TAG}…`, so a tag holding a newline could set other variables. One commit,
+both workflows: refuse a `tag` that doesn't match `^[0-9]+\.[0-9]+\.[0-9]+$` in "Validate inputs".
+On Windows use `-cnotmatch` for both patterns; `-notmatch` ignores case.
+
+**Local `main`:** round 23's standing reset wasn't done. `493cf8d9`, `c7633868` and `769b03f7`
+are still on top, but they're pushed under other hashes. Reset to `origin/main`, then put back,
+in this order:
+1. `5f274aea`, `6c3075f4`, `5fbb7d9f`, `d7f981c1`, `8419855d`, `47c8d69d` (held, unchanged);
+2. the `tag` commit.
+
+Quote `git log --oneline origin/main..main`.
+
+### Windows P14, now
+
+Use `build_ref=749aaefa62c3077d1048d869d42b5169010b7412`; the pushed workflow and harness carry
+both fixes. One normal run and one `--break`. From each run, quote:
+- the `BINARY-IDENTITY:` line;
+- the non-writable `--data-dir` state's result, and every path attributed under `EdgeWebView` or
+  `forskscope-webview-` (with the fix, the second is where the web view should write, and it
+  should be gone after quit);
+- every `attributed event:` line from the normal run (for F268);
+- the totals line.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235ai-b4-stage-b3-round-24.md`.
