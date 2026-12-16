@@ -95,9 +95,19 @@ jobs:
           # commit-ish and would pass the ancestor check below, silently
           # testing whatever that branch resolves to at dispatch time
           # rather than the one reviewed commit this input is supposed to
-          # pin - require a full, 40-hex-character SHA.
-          if ($env:BUILD_REF -and $env:BUILD_REF -notmatch '^[0-9a-f]{40}$') {
+          # pin - require a full, 40-hex-character SHA. `-cnotmatch`, not
+          # `-notmatch` (review 332): PowerShell's `-notmatch` ignores case,
+          # so it would accept uppercase hex too.
+          if ($env:BUILD_REF -and $env:BUILD_REF -cnotmatch '^[0-9a-f]{40}$') {
             Write-Error "build_ref must be a full 40-character commit SHA, got '$env:BUILD_REF'"
+            exit 1
+          }
+          # Review 332: TAG lands in "Set asset name"'s own `echo "ASSET=…" >>
+          # $env:GITHUB_ENV` - an unvalidated tag holding a newline could
+          # define an arbitrary extra environment variable there (GITHUB_ENV's
+          # own line-based format), not just a malformed asset name.
+          if ($env:TAG -and $env:TAG -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+            Write-Error "tag must look like 0.205.0, got '$env:TAG'"
             exit 1
           }
 
