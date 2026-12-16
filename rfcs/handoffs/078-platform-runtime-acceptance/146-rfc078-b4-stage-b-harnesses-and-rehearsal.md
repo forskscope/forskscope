@@ -1976,3 +1976,18 @@ A normal run that fails is reported, not re-run. Then the record, committed alon
 named here appears in the reply: done, or not done and why.
 
 **Reply:** `235ak-b4-stage-b3-round-26.md`.
+
+## B3 round 27 (2026-12-16, after reply 235ak and review 335)
+
+**Pushed:** `e6939ea4`, with all four findings fixed: the `--log-net-log` marker, a non-empty
+folder, stderr to a file, and net-log `params.host` with the cut-off repair. Labeling the
+raw-text fallback when it's used is right. Your local `main`: the six held commits stay on top.
+
+**Dispatch now:** round 26's list, unchanged, on
+`build_ref=749aaefa62c3077d1048d869d42b5169010b7412`:
+- Windows P14, normal and `--break` (F266);
+- `f268_arm=observe` and `f268_arm=quiet` (F268).
+
+Quote what round 26 names. Then the record, committed alone.
+
+**Reply:** `235al-b4-stage-b3-round-27.md`.
