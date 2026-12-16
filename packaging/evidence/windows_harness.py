@@ -5318,26 +5318,58 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     """`--data-dir` to a folder that exists but is not writable.
     `--break` (an input, not a writable folder - review 311/312): the
     flag is omitted entirely, so home receives the normal-launch write
-    and the unconditional check below fails for that real reason."""
+    and the unconditional check below fails for that real reason.
+
+    Round 25 (handoff 146, F266, review 333): `_p14_fs_audit_check`
+    excludes the resolved `%TEMP%` folder by design (review 318 §2) -
+    it is where `--private`'s own data legitimately lives, the same as
+    this fix's own `forskscope-webview-<pid>` folder
+    (`startup_resolve.rs`), so neither could ever show up there. That
+    folder is checked directly instead, not through the audit: it must
+    exist and hold something while the app runs, and a real
+    window-close (not `terminate()`, so exit-time cleanup actually
+    runs) must remove it. `--break` never creates it at all (no
+    `--data-dir` is given), so this is the first check to fail there."""
     data_dir = scratch / "datadir-ro"
     data_dir.mkdir()
     subprocess.run(["icacls", str(data_dir), "/deny", "Everyone:(W,WD)"], capture_output=True, text=True)
+    proc = None
+    quit_ok = False
+    webview_dir = None
+    during_exists = False
+    during_names = []
     try:
         since = datetime.now(timezone.utc)
         args = [] if break_mode else ["--data-dir", str(data_dir)]
-        proc = launch(binary, args, scratch)
-        time.sleep(6)
-        still_alive = proc.poll() is None
-        terminate(proc)
+        proc = subprocess.Popen(
+            [str(binary), *[str(a) for a in args]],
+            cwd=str(scratch), env=dict(os.environ),
+            stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+        except RuntimeError as exc:
+            return f"--data-dir (non-writable): {exc}"
+        webview_dir = Path(tempfile.gettempdir()) / f"forskscope-webview-{proc.pid}"
+        time.sleep(3)
+        during_exists = webview_dir.is_dir()
+        if during_exists:
+            during_names = sorted(p.name for p in webview_dir.iterdir())
+        quit_ok = _p14_quit_app(win, proc)
         log_covered = _p14_security_log_covers(since)
         process_tree = _p14_process_tree(proc.pid, since)
         attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     finally:
         subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
-    if not still_alive:
-        return "--data-dir (non-writable): the process was not alive during the launch window - did it start at all?"
+        if not quit_ok and proc is not None:
+            terminate(proc)
+    if not quit_ok:
+        return "--data-dir (non-writable): closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
     if not log_covered:
         return "--data-dir (non-writable): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
+    if not during_exists:
+        return f"--data-dir (non-writable): {webview_dir} did not exist (or held nothing) while the app was running"
+    print(f"--data-dir (non-writable): {webview_dir} existed while running, top-level: {during_names!r}")
     if foreign:
         print(f"--data-dir (non-writable): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
     # Round 10 (review 318 §2): the EdgeWebView2-default-folder write
@@ -5347,6 +5379,16 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     # process's own WebView2 runtime, not this one's.
     if attributed:
         return f"--data-dir (non-writable): %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
+    if webview_dir.is_dir():
+        leftover = sorted(p.name for p in webview_dir.iterdir())
+        try:
+            stderr_tail = proc.stderr.read()
+        except Exception:  # noqa: BLE001 - report the leftover either way
+            stderr_tail = ""
+        return (
+            f"--data-dir (non-writable): {webview_dir} still exists after a clean quit, "
+            f"left: {leftover!r}; stderr: {stderr_tail!r}"
+        )
     return None
 
 
@@ -5407,7 +5449,9 @@ def p14(binary, break_mode=False):
     - **`--data-dir` to a not-yet-existing folder:** it gets created;
       `%APPDATA%`/`%LOCALAPPDATA%` get nothing.
     - **`--data-dir` to a non-writable folder:** still starts;
-      `%APPDATA%`/`%LOCALAPPDATA%` get nothing.
+      `%APPDATA%`/`%LOCALAPPDATA%` get nothing; WebView2's own
+      `forskscope-webview-<pid>` temporary folder (F266, round 25) is
+      used while running and gone after a clean quit.
     - **`--private`:** nothing changes under `%APPDATA%`/
       `%LOCALAPPDATA%`; a settings file seeded there beforehand is
       never read (the English "Settings" label is found, not a
