@@ -5185,12 +5185,17 @@ def _p14_f268_commandline_check(process_tree, arm):
     process is itself something to confirm, not assume, before a
     net-log read is taken as meaning anything. Prints every
     `msedgewebview2.exe` process's own command line in `process_tree`
-    (`psutil.Process.cmdline()`); returns whether the known marker from
-    `_p14_f268_arm_env`'s own argument string (`msWebOOUI`, present in
-    both arms) shows up in any of them."""
+    (`psutil.Process.cmdline()`); returns whether `--log-net-log` (from
+    `_p14_f268_arm_env`'s own argument string) shows up in any of them.
+
+    Review 334 finding 1: the first version of this check used
+    `msWebOOUI` as the marker - also present in wry's own default
+    arguments, which the app passes either way, so the check could
+    never fail regardless of whether this variable arrived at all.
+    `--log-net-log` is unique to this harness's own arguments."""
     import psutil  # noqa: PLC0415 - Windows-only, lazily imported like pywinauto
 
-    marker = "msWebOOUI"
+    marker = "--log-net-log"
     found = False
     for pid in process_tree:
         if not psutil.pid_exists(pid):
@@ -5213,30 +5218,59 @@ def _p14_f268_commandline_check(process_tree, arm):
 def _p14_f268_netlog_report(netlog_path):
     """Round 25 §2: Chromium's own net-log format's event *types* drift
     across milestones, so rather than match one, this scans every
-    event's own `params.url` - the field every URL-bearing event
-    carries regardless of its type. Prints each distinct (scheme, host,
-    path) once (no query string), skipping loopback and `dioxus://`
-    (the app's own scheme for its bundled UI, never evidence about
-    F268's idle network behavior). Does not widen the capture on its
-    own - an empty result is reported as exactly that, for whoever
-    reviews this measurement to judge."""
+    event's own `params.url` and `params.host` - the fields a
+    URL-bearing or a host-resolution event carries regardless of its
+    own type (review 334 finding 4: `params.host` alone, e.g. a DNS
+    resolution event, was missed by a `url`-only scan). Prints each
+    distinct URL host (scheme, host, path, no query string) and each
+    distinct bare host once, skipping loopback and `dioxus://` (the
+    app's own scheme for its bundled UI, never evidence about F268's
+    idle network behavior). Does not widen the capture on its own - an
+    empty result is reported as exactly that, for whoever reviews this
+    measurement to judge.
+
+    Review 334 finding 4: a browser process can exit (even via a clean
+    quit) before `--log-net-log`'s own file is given a final, complete
+    close - tried as-is first, then with a trailing comma stripped and
+    `]}` appended (the common shape of a list cut off mid-entry), and
+    only if both fail does this fall back to a plain regex scan of the
+    raw text for `"url"`/`"host"` string values, which needs no valid
+    JSON at all, just complete key/value pairs before the cut."""
     if not netlog_path.exists():
         print(f"_p14_f268_netlog_report: {netlog_path} does not exist - the browser process may not have written it")
         return
-    try:
-        data = json.loads(netlog_path.read_text(encoding="utf-8", errors="replace"))
-    except (json.JSONDecodeError, OSError) as exc:
-        print(f"_p14_f268_netlog_report: could not parse {netlog_path}: {exc}")
-        return
-    events = data.get("events", [])
+    raw = netlog_path.read_text(encoding="utf-8", errors="replace")
+    data = None
+    truncated = False
+    for truncated, candidate in ((False, raw), (True, raw.rstrip().rstrip(",") + "]}")):
+        try:
+            data = json.loads(candidate)
+            break
+        except json.JSONDecodeError:
+            continue
+    urls = []
+    bare_hosts = []
+    if data is not None:
+        if truncated:
+            print(f"_p14_f268_netlog_report: {netlog_path} was cut short (the browser process exited before closing it) - parsed after appending `]}}`")
+        for event in data.get("events", []):
+            params = event.get("params")
+            if not isinstance(params, dict):
+                continue
+            url = params.get("url")
+            if isinstance(url, str):
+                urls.append(url)
+            host = params.get("host")
+            if isinstance(host, str):
+                bare_hosts.append(host)
+        print(f"_p14_f268_netlog_report: {netlog_path} parsed as JSON, {len(data.get('events', []))} event(s)")
+    else:
+        print(f"_p14_f268_netlog_report: {netlog_path} did not parse as JSON even after a trailing-comma/`]}}` repair attempt - falling back to a raw-text scan")
+        urls = re.findall(r'"url"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
+        bare_hosts = re.findall(r'"host"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
+
     hosts = set()
-    for event in events:
-        params = event.get("params")
-        if not isinstance(params, dict):
-            continue
-        url = params.get("url")
-        if not isinstance(url, str):
-            continue
+    for url in urls:
         parsed = urllib.parse.urlsplit(url)
         if not parsed.scheme or not parsed.hostname:
             continue
@@ -5245,11 +5279,15 @@ def _p14_f268_netlog_report(netlog_path):
         if parsed.hostname in ("127.0.0.1", "::1", "localhost"):
             continue
         hosts.add((parsed.scheme, parsed.hostname, parsed.path))
-    if not hosts:
-        print(f"_p14_f268_netlog_report: {netlog_path} - no non-loopback, non-app-scheme host found in {len(events)} event(s)")
+    bare = {h for h in bare_hosts if h not in ("127.0.0.1", "::1", "localhost")}
+
+    if not hosts and not bare:
+        print(f"_p14_f268_netlog_report: {netlog_path} - no non-loopback, non-app-scheme host found")
         return
     for scheme, host, path in sorted(hosts):
         print(f"_p14_f268_netlog_report: {scheme}://{host}{path}")
+    for host in sorted(bare):
+        print(f"_p14_f268_netlog_report: host:{host}")
 
 
 def _p14_state_normal(binary, scratch, break_mode, roots):
@@ -5448,10 +5486,17 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     this fix's own `forskscope-webview-<pid>` folder
     (`startup_resolve.rs`), so neither could ever show up there. That
     folder is checked directly instead, not through the audit: it must
-    exist and hold something while the app runs, and a real
+    exist and hold at least one file while the app runs (review 334
+    finding 2: the first version checked `is_dir()` alone, which an
+    empty, just-created folder also satisfies), and a real
     window-close (not `terminate()`, so exit-time cleanup actually
     runs) must remove it. `--break` never creates it at all (no
-    `--data-dir` is given), so this is the first check to fail there."""
+    `--data-dir` is given), so this is the first check to fail there.
+
+    Review 334 finding 3: the app's own stderr is captured to a file,
+    not a `subprocess.PIPE` - a pipe nobody drains while the process
+    runs can fill its own OS buffer and block the app on a write,
+    which a file never does."""
     data_dir = scratch / "datadir-ro"
     data_dir.mkdir()
     subprocess.run(["icacls", str(data_dir), "/deny", "Everyone:(W,WD)"], capture_output=True, text=True)
@@ -5460,27 +5505,29 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     webview_dir = None
     during_exists = False
     during_names = []
+    stderr_path = scratch / "stderr.log"
     try:
         since = datetime.now(timezone.utc)
         args = [] if break_mode else ["--data-dir", str(data_dir)]
-        proc = subprocess.Popen(
-            [str(binary), *[str(a) for a in args]],
-            cwd=str(scratch), env=dict(os.environ),
-            stderr=subprocess.PIPE, text=True,
-        )
-        try:
-            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
-        except RuntimeError as exc:
-            return f"--data-dir (non-writable): {exc}"
-        webview_dir = Path(tempfile.gettempdir()) / f"forskscope-webview-{proc.pid}"
-        time.sleep(3)
-        during_exists = webview_dir.is_dir()
-        if during_exists:
-            during_names = sorted(p.name for p in webview_dir.iterdir())
-        quit_ok = _p14_quit_app(win, proc)
-        log_covered = _p14_security_log_covers(since)
-        process_tree = _p14_process_tree(proc.pid, since)
-        attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+        with open(stderr_path, "w", encoding="utf-8") as stderr_file:
+            proc = subprocess.Popen(
+                [str(binary), *[str(a) for a in args]],
+                cwd=str(scratch), env=dict(os.environ),
+                stderr=stderr_file,
+            )
+            try:
+                app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+            except RuntimeError as exc:
+                return f"--data-dir (non-writable): {exc}"
+            webview_dir = Path(tempfile.gettempdir()) / f"forskscope-webview-{proc.pid}"
+            time.sleep(3)
+            during_exists = webview_dir.is_dir()
+            if during_exists:
+                during_names = sorted(p.name for p in webview_dir.iterdir())
+            quit_ok = _p14_quit_app(win, proc)
+            log_covered = _p14_security_log_covers(since)
+            process_tree = _p14_process_tree(proc.pid, since)
+            attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     finally:
         subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
         if not quit_ok and proc is not None:
@@ -5489,8 +5536,8 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
         return "--data-dir (non-writable): closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
     if not log_covered:
         return "--data-dir (non-writable): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    if not during_exists:
-        return f"--data-dir (non-writable): {webview_dir} did not exist (or held nothing) while the app was running"
+    if not during_exists or not during_names:
+        return f"--data-dir (non-writable): {webview_dir} did not exist, or held nothing, while the app was running"
     print(f"--data-dir (non-writable): {webview_dir} existed while running, top-level: {during_names!r}")
     if foreign:
         print(f"--data-dir (non-writable): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
@@ -5504,8 +5551,8 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     if webview_dir.is_dir():
         leftover = sorted(p.name for p in webview_dir.iterdir())
         try:
-            stderr_tail = proc.stderr.read()
-        except Exception:  # noqa: BLE001 - report the leftover either way
+            stderr_tail = stderr_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
             stderr_tail = ""
         return (
             f"--data-dir (non-writable): {webview_dir} still exists after a clean quit, "
