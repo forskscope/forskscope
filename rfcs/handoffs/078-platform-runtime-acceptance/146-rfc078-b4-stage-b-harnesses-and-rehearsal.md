@@ -1991,3 +1991,46 @@ raw-text fallback when it's used is right. Your local `main`: the six held commi
 Quote what round 26 names. Then the record, committed alone.
 
 **Reply:** `235al-b4-stage-b3-round-27.md`.
+
+## B3 round 28 (2026-12-16, after reply 235al and review 336)
+
+**Pushed:** the record, `735a0877`. Your local `main`: the six held commits stay on top.
+
+**What round 27 found, and why:**
+- **F266, the folder survives with stderr empty: the removal never ran.** `tao` ends the program
+  with `std::process::exit`, and on Windows that is `ExitProcess`, which skips `atexit` handlers.
+  The fix is an RFC-091 amendment I've proposed (a watcher process). It waits for the owner, then
+  becomes a handoff.
+- **F269 (new): `--private` on Windows uses the same handler.** So it probably never removes its
+  folder.
+- **F268: `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` lost to the app's own arguments.** The
+  measurement moves into the app: handoff 151.
+
+### 1. One commit
+
+1. **Windows `--private` state: the same lifecycle check as the non-writable state.**
+   - While running, `<TEMP>\forskscope-private-<pid>` exists and isn't empty. Print its top-level
+     names.
+   - After a clean quit (the close action), it's gone. Otherwise print what's left and the app's
+     stderr (to a file, as in the non-writable state).
+   - Keep the seeded-settings check.
+   - `--break` keeps its present change. Say in the reply whether that change means the folder
+     never exists, so the new check fails too.
+2. **Remove the F268 arms:** the `f268_arm` input, `_p14_f268_arm_env` and
+   `_p14_f268_netlog_report`. They can't work while the app sets its own arguments.
+   - **Keep the command-line print** as a plain diagnostic in the `normal` state, with no pass or
+     fail: every `msedgewebview2.exe` in the tree, after `connect()`. Handoff 151's acceptance
+     quotes it.
+   - The record keeps what the arms found.
+
+### 2. Dispatch, after I push it
+
+Windows P14, normal and `--break`, on `build_ref=749aaefa62c3077d1048d869d42b5169010b7412`.
+With today's binary, the normal run should fail `--private`'s new check: that is F269's
+confirmation. Quote:
+- the `--private` and non-writable lines (during, after, leftovers, stderr);
+- the identity lines.
+
+Then the record, committed alone.
+
+**Reply:** `235am-b4-stage-b3-round-28.md`. Handoff 151 has its own reply.

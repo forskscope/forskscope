@@ -3,6 +3,7 @@
 **Status.** Implemented (`0.193.0`, `a4fb730`; reviews 170, 171).
 **Accepted.** 2026-10-15 by the project owner.
 **Amended.** 2026-10-17, by the owner's decision: on macOS the two modes refuse to start (§2a). The system web view's own storage on Linux is redirected through the XDG directories (§2). F200. Amended again 2026-12-15, by the owner's decision (F266): on Windows, when the data folder isn't writable, the system web view's data goes into a temporary folder removed on quit. Handoff 150.
+**Amendment proposed 2026-12-16** (F266, F269, at the end): the temporary folder is removed by a small watcher, because on Windows the exit-time removal never runs. Awaiting the owner.
 **Scheduling.** `0.193.0`. See `ROADMAP.md` §
 "Remaining proposed RFCs".
 **Tracks.** The owner's idea, 2026-10-15: improve portability, store settings
@@ -281,3 +282,69 @@ whole.
 ## Open questions
 
 None.
+
+## Amendment, 2026-12-16: remove the temporary folder from outside the app (F266, F269), proposed
+
+**Status: proposed by the architect, awaiting the owner's acceptance.** For `0.206.0`. It
+changes how §3's promise is kept, not the promise: "removed when ForskScope exits".
+
+**The gap.** Today the app registers the removal with the C runtime's `atexit`. On Windows that
+never runs:
+- `tao`, the window library under Dioxus, ends the program with `std::process::exit`
+  (`tao` 0.34.8, `platform_impl/windows/event_loop.rs`, `run`);
+- on Windows, Rust's `process::exit` calls `ExitProcess` (`std/src/sys/exit.rs`), which skips
+  `atexit` handlers.
+
+On CI, a build of `749aaefa` showed this: the web view's temporary folder survived a clean quit,
+and no "could not remove" line appeared on stderr, because the removal never ran (F266, handoff
+146 round 27, `49696287160`). The same path removes `--private`'s folder. So on Windows,
+`--private` almost certainly leaves its folder, with the web view's data, in the temporary
+directory, and has done since `0.193.0` (F269, being confirmed).
+
+**Why the app can't remove it itself.** Calling the removal before the exit wouldn't help. The
+web view's processes keep their files open until the app's own process has ended. So the folder
+can only be removed from outside, after the app's process is gone.
+
+**The design.**
+1. **When ForskScope creates a temporary folder,** it starts one copy of itself as a watcher.
+   That happens with `--private` on Linux and Windows, and with Portable and a non-writable folder
+   on Windows. The watcher has no window, reads no settings, and opens no network connection.
+2. **The watcher takes only the app's process ID.** It works out the folder paths itself:
+   `<temp>/forskscope-private-<pid>` and `<temp>/forskscope-webview-<pid>`. It never accepts a
+   path, so it can't be pointed at any other folder.
+3. **It holds the app's process from the start:** a process handle on Windows, a `pidfd` on
+   Linux. So a reused process ID can't fool it. It also checks that the process ID is its parent's.
+4. **When the app's process ends,** for any reason, it removes the folders. It retries for up to
+   30 seconds, because the web view's own processes end shortly after the app. Then it exits. If
+   the folder still exists after the last try, it writes one stderr line, as today:
+   `forskscope: could not remove the temporary folder <path>: <error>`.
+5. **One mechanism:** the watcher replaces the `atexit` removal on both platforms.
+6. **macOS** is unchanged: both modes refuse to start there.
+
+**The watcher is not a subcommand** (RFC-096 §1). It is one internal option, checked before
+anything else and not listed in `--help`. It's in the maintainers' docs. It writes nothing but
+the removal.
+
+**What users see:**
+- **Task Manager or `ps` shows a second, small `forskscope` process** while a temporary folder is
+  in use.
+- The guide's private-mode paragraph gets one sentence: "While it runs, a second, small
+  ForskScope process waits to remove that folder after it quits."
+
+**No promise is added.** If the whole process tree is killed, the watcher goes too, and the
+guide doesn't claim otherwise.
+
+**Alternatives rejected:**
+- the `atexit` removal: it doesn't run on Windows;
+- removing the folder just before exit: the web view still holds its files;
+- clearing old folders at the next launch: the data would stay until then, maybe forever, which
+  breaks "nothing is kept after it closes".
+
+**Acceptance:**
+- **Unit tests:** the path derivation from a process ID; refusing any argument but one
+  process ID; on Linux, the wait-then-remove loop against a child process that ends.
+- **P14 on a build of the fix:**
+  - Windows: the `--private` and non-writable states show the folder used during the run and
+    gone after a clean quit;
+  - Linux: state 6 still OK;
+  - `--break` fails the same checks.

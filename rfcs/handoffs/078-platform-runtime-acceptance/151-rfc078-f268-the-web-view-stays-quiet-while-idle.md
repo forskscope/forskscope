@@ -1,0 +1,54 @@
+# Handoff 151: F268, the web view stays quiet while idle (Windows)
+
+**RFC:** RFC-078 (P14 found it). The promise is README's ("The only network request is the one
+you make by clicking *Check for updates*"), `installation.md`'s and RFC-094's ("the app's posture
+stays whole").
+**From:** the architect, 2026-12-16 (review 336). **For:** `0.206.0`.
+**Reply:** `.git-exclude/review-request/239-f268-quiet-web-view.md`.
+
+## The finding
+
+On Windows, while ForskScope sits idle, its web view (`msedgewebview2.exe`, WebView2 158) makes
+connections on its own:
+- DNS over UDP to the runner's resolver;
+- HTTPS to a Microsoft address.
+
+`forskscope.exe` itself makes none (P14, `49685809001`).
+
+The harness's attempt to pass Chromium switches through `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`
+never reached the web view. The app sets its own arguments, and they took precedence
+(`49696310802`). So the switches have to come from the app.
+
+## The change (Windows only)
+
+1. **A pure function, `windows_browser_args() -> &'static str`.** It returns:
+   - today's arguments, unchanged: `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection
+     --autoplay-policy=no-user-gesture-required`. That is wry 0.53.5's default plus the autoplay
+     switch it adds because Dioxus enables autoplay; P14's command lines show both. Setting our
+     own arguments replaces wry's, so they have to be repeated;
+   - then `--disable-background-networking --disable-component-update --no-pings`.
+2. **Pass it with Dioxus's `Config::with_windows_browser_args`,** for every data location, where
+   the desktop `Config` is built. Comment that wry's default is repeated on purpose, and name the
+   wry version.
+3. **Tests:**
+   - the string holds each of today's two arguments verbatim and each of the three new switches;
+   - the string has no other switch.
+4. **Nothing else changes:** no guide text, no setting, nothing on Linux or macOS.
+
+## Acceptance
+
+Windows P14 on `build_ref=<the pushed commit>`, normal and `--break`:
+- **Normal:** the `normal` state's network-while-idle check is OK, and the positive control
+  still sees the *Check for updates* connection. Quote the browser process's command line (the
+  harness's command-line print, kept in round 28), showing the three switches.
+- **`--break`:** fails as today.
+- **If idle connections remain:** quote each `attributed event:` line and stop. Don't add more
+  switches on your own. The next step is mine, or the owner's call on the promise.
+
+**Gates:**
+- `cargo test`;
+- `cargo clippy --all-targets -D warnings`, native and `--target x86_64-pc-windows-gnu`;
+- `cargo fmt --all --check`;
+- the `cargo xtask` gates.
+
+Don't flip the ROADMAP status.
