@@ -1933,3 +1933,46 @@ your own.
 2. The record, committed alone.
 
 **Reply:** `235aj-b4-stage-b3-round-25.md`.
+
+## B3 round 26 (2026-12-16, after reply 235aj and review 334)
+
+**Pushed:** `3e2907b6` (F266, the temporary folder's life) and `dafe7950` (F268 arms, macOS
+inputs, `\z`). No run uses them until the commit below is pushed. Your local `main`: the six held
+commits stay on top.
+
+The three corrections are taken, and so is the plan for the record. Waiting to commit it until
+after the runs is right.
+
+### One commit, then the dispatches
+
+1. **The F268 "the arguments arrived" check passes even when they didn't.** `msWebOOUI` is in wry's
+   own default arguments, which the app passes whether or not the variable applies. So it is in
+   the command line either way. Check for `--log-net-log` instead: only the variable puts it
+   there. Print the whole command line as now.
+2. **F266, "holds something" isn't checked.** `during_exists = webview_dir.is_dir()` passes an
+   empty folder. Require at least one entry, as the failure message already says.
+3. **F266, the app's stderr is `PIPE`d and never read while the app runs.** A full pipe would
+   block the app. Write it to a file in `scratch`, and read that file in the leftover report.
+4. **The net-log:**
+   - Also collect `params.host` (the host resolver's events). The idle DNS lookups may never
+     become a URL request.
+   - Print host-only entries as `host:<name>`.
+   - If the JSON doesn't parse because the file was cut short (the web view exits after the app),
+     retry once with `]}` appended. Print that it was truncated, then report as usual.
+
+### Dispatch after I push it, all on `build_ref=749aaefa62c3077d1048d869d42b5169010b7412`
+
+- **Windows P14, normal and `--break`:** F266.
+  - Quote the non-writable state's result and the "existed while running, top-level:" line.
+  - Quote any leftover or stderr line.
+  - Quote the identity lines.
+- **Windows P14, `f268_arm=observe` and `f268_arm=quiet`:**
+  - quote every `_p14_f268_commandline_check` line, the net-log report lines and the idle state's
+    5156 `attributed event:` lines;
+  - the totals line;
+  - the identity lines.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone. Every step
+named here appears in the reply: done, or not done and why.
+
+**Reply:** `235ak-b4-stage-b3-round-26.md`.
