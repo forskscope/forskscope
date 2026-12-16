@@ -119,6 +119,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -5155,6 +5156,102 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     return attributed, foreign
 
 
+def _p14_f268_arm_env(arm):
+    """Round 25 §2: builds the environment for an F268 measurement run
+    (`arm` is `"observe"` or `"quiet"`, never `"none"`). wry's own
+    default (`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`)
+    stays first in the string, kept rather than omitted, because
+    `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` may replace the app's own
+    arguments instead of adding to them - the product route, if one
+    is adopted from this measurement, is Dioxus's own
+    `Config::with_windows_browser_args` for the same reason."""
+    run_env = dict(os.environ)
+    netlog_dir = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir()))
+    netlog_path = netlog_dir / "f268-netlog.json"
+    args = (
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection "
+        f'--log-net-log="{netlog_path}" --net-log-capture-mode=Default'
+    )
+    if arm == "quiet":
+        args += " --disable-background-networking --disable-component-update --no-pings"
+    run_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = args
+    return run_env, netlog_path
+
+
+def _p14_f268_commandline_check(process_tree, arm):
+    """Round 25 §2: `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` is an
+    environment variable this harness sets, not a command-line flag it
+    passes directly - so whether it actually reached the browser
+    process is itself something to confirm, not assume, before a
+    net-log read is taken as meaning anything. Prints every
+    `msedgewebview2.exe` process's own command line in `process_tree`
+    (`psutil.Process.cmdline()`); returns whether the known marker from
+    `_p14_f268_arm_env`'s own argument string (`msWebOOUI`, present in
+    both arms) shows up in any of them."""
+    import psutil  # noqa: PLC0415 - Windows-only, lazily imported like pywinauto
+
+    marker = "msWebOOUI"
+    found = False
+    for pid in process_tree:
+        if not psutil.pid_exists(pid):
+            continue
+        try:
+            p = psutil.Process(pid)
+            name = p.name()
+            cmdline = p.cmdline()
+        except psutil.Error:
+            continue
+        if name.lower() != "msedgewebview2.exe":
+            continue
+        cmdline_str = " ".join(cmdline)
+        print(f"_p14_f268_commandline_check: pid={pid} arm={arm} cmdline={cmdline_str!r}")
+        if marker in cmdline_str:
+            found = True
+    return found
+
+
+def _p14_f268_netlog_report(netlog_path):
+    """Round 25 §2: Chromium's own net-log format's event *types* drift
+    across milestones, so rather than match one, this scans every
+    event's own `params.url` - the field every URL-bearing event
+    carries regardless of its type. Prints each distinct (scheme, host,
+    path) once (no query string), skipping loopback and `dioxus://`
+    (the app's own scheme for its bundled UI, never evidence about
+    F268's idle network behavior). Does not widen the capture on its
+    own - an empty result is reported as exactly that, for whoever
+    reviews this measurement to judge."""
+    if not netlog_path.exists():
+        print(f"_p14_f268_netlog_report: {netlog_path} does not exist - the browser process may not have written it")
+        return
+    try:
+        data = json.loads(netlog_path.read_text(encoding="utf-8", errors="replace"))
+    except (json.JSONDecodeError, OSError) as exc:
+        print(f"_p14_f268_netlog_report: could not parse {netlog_path}: {exc}")
+        return
+    events = data.get("events", [])
+    hosts = set()
+    for event in events:
+        params = event.get("params")
+        if not isinstance(params, dict):
+            continue
+        url = params.get("url")
+        if not isinstance(url, str):
+            continue
+        parsed = urllib.parse.urlsplit(url)
+        if not parsed.scheme or not parsed.hostname:
+            continue
+        if parsed.scheme == "dioxus":
+            continue
+        if parsed.hostname in ("127.0.0.1", "::1", "localhost"):
+            continue
+        hosts.add((parsed.scheme, parsed.hostname, parsed.path))
+    if not hosts:
+        print(f"_p14_f268_netlog_report: {netlog_path} - no non-loopback, non-app-scheme host found in {len(events)} event(s)")
+        return
+    for scheme, host, path in sorted(hosts):
+        print(f"_p14_f268_netlog_report: {scheme}://{host}{path}")
+
+
 def _p14_state_normal(binary, scratch, break_mode, roots):
     """Normal launch: a real Settings change (the *Hide hidden files*
     checkbox, via UIA's Toggle pattern) is made and quit through a real
@@ -5167,17 +5264,38 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     `--break` (an input, not the expected value): the checkbox is
     never clicked, so `hide_dotfiles` stays unset/false and the
     unconditional check below (it never reads `break_mode` - only the
-    setup above does) fails for a real reason."""
+    setup above does) fails for a real reason.
+
+    Round 25 §2: `F268_ARM` (`observe`/`quiet`, from the workflow's own
+    `f268_arm` input) launches this state only with
+    `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` set, to measure F268, not
+    to fix it - a run with an arm set is never used for acceptance."""
+    f268_arm = os.environ.get("F268_ARM", "none")
+    run_env = None
+    netlog_path = None
+    if f268_arm in ("observe", "quiet"):
+        run_env, netlog_path = _p14_f268_arm_env(f268_arm)
+
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
-    proc = launch(binary, [], scratch)
+    proc = launch(binary, [], scratch, env=run_env)
     quit_ok = False
     try:
         try:
             app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
         except RuntimeError as exc:
             return f"normal: {exc}"
+
+        if f268_arm in ("observe", "quiet"):
+            arm_tree = _p14_process_tree(proc.pid, since)
+            if not _p14_f268_commandline_check(arm_tree, f268_arm):
+                return (
+                    f"normal, f268 {f268_arm}: WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS did not "
+                    "arrive in any msedgewebview2.exe command line - the variable did not apply, "
+                    "this run measured nothing"
+                )
+
         idle_tree = _p14_process_tree(proc.pid, since)
         idle_addrs, _idle_total, _idle_matched = _p14_network_audit_check(idle_tree, since)
         if idle_addrs:
@@ -5219,6 +5337,10 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     finally:
         if not quit_ok:
             terminate(proc)
+    if f268_arm in ("observe", "quiet"):
+        # After quit_ok, not during - the net-log is only reliably
+        # flushed and closed once the browser process has exited.
+        _p14_f268_netlog_report(netlog_path)
     after = _p14_snapshot(roots)
     if not _p14_changed(before, after):
         return "normal: no writes observed at all - the capture itself may be broken"
@@ -5462,6 +5584,13 @@ def p14(binary, break_mode=False):
     `p14()` runs every state regardless of an earlier failure, printing
     each one's own OK/FAIL line, so a `--break` run is evidence from
     all five states, not just the first.
+
+    Round 25 §2 (F268): `F268_ARM` (`env`, not an argument - set by the
+    workflow's own `f268_arm` input) launches the **normal** state
+    only with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` set, to measure
+    which hosts WebView2's idle connections go to and whether the
+    `quiet` arm's own Chromium flags silence them - never a fix, and
+    never acceptance evidence for F268 either way.
     """
     appdata = os.environ.get("APPDATA")
     localappdata = os.environ.get("LOCALAPPDATA")

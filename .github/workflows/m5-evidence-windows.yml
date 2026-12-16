@@ -60,6 +60,11 @@ on:
         description: 'Run in --break mode (falsifiability demonstration)'
         type: boolean
         default: false
+      f268_arm:
+        description: 'F268 measurement arm for the normal state (none = no measurement; never used for acceptance)'
+        type: choice
+        options: [none, observe, quiet]
+        default: none
 
 env:
   CARGO_TERM_COLOR: always
@@ -72,6 +77,7 @@ env:
   BUILD_REF: ${{ inputs.build_ref }}
   CASE: ${{ inputs.case }}
   BREAK_CASE: ${{ inputs.break_case }}
+  F268_ARM: ${{ inputs.f268_arm }}
 
 jobs:
   evidence:
@@ -97,8 +103,10 @@ jobs:
           # rather than the one reviewed commit this input is supposed to
           # pin - require a full, 40-hex-character SHA. `-cnotmatch`, not
           # `-notmatch` (review 332): PowerShell's `-notmatch` ignores case,
-          # so it would accept uppercase hex too.
-          if ($env:BUILD_REF -and $env:BUILD_REF -cnotmatch '^[0-9a-f]{40}$') {
+          # so it would accept uppercase hex too. `\z`, not `$` (review
+          # 333): in .NET regex, `$` also matches just before a trailing
+          # newline, so it is not a true end-of-string anchor.
+          if ($env:BUILD_REF -and $env:BUILD_REF -cnotmatch '^[0-9a-f]{40}\z') {
             Write-Error "build_ref must be a full 40-character commit SHA, got '$env:BUILD_REF'"
             exit 1
           }
@@ -106,7 +114,7 @@ jobs:
           # $env:GITHUB_ENV` - an unvalidated tag holding a newline could
           # define an arbitrary extra environment variable there (GITHUB_ENV's
           # own line-based format), not just a malformed asset name.
-          if ($env:TAG -and $env:TAG -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+          if ($env:TAG -and $env:TAG -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+\z') {
             Write-Error "tag must look like 0.205.0, got '$env:TAG'"
             exit 1
           }
@@ -245,10 +253,17 @@ jobs:
         run: |
           $sha256 = (Get-FileHash -Algorithm SHA256 $env:EXE).Hash.ToLower()
           if ($env:TAG) {
-            Write-Host "BINARY-IDENTITY: tag=$($env:TAG) sha256=$sha256"
+            $line = "BINARY-IDENTITY: tag=$($env:TAG) sha256=$sha256"
           } else {
-            Write-Host "BINARY-IDENTITY: build_ref=$($env:BUILD_REF) sha256=$sha256"
+            $line = "BINARY-IDENTITY: build_ref=$($env:BUILD_REF) sha256=$sha256"
           }
+          # Round 25 §2: an arm'd run is a measurement, never acceptance
+          # evidence - marked on the same identity line a reply quotes,
+          # not a separate line that could be left out.
+          if ($env:F268_ARM -and $env:F268_ARM -ne 'none') {
+            $line = "$line MEASUREMENT f268_arm=$($env:F268_ARM)"
+          }
+          Write-Host $line
 
       - name: Run case
         shell: pwsh

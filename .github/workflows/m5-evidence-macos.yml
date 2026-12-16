@@ -45,6 +45,15 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Review 333: the same reasoning as m5-evidence-linux.yml/
+  # m5-evidence-windows.yml's own env blocks - resolved once here,
+  # through the Actions runtime's own templating (not a shell), and
+  # referenced only as `$TAG`/`$CASE`/`$BREAK_CASE` inside every script
+  # body below, instead of substituting `${{ inputs.* }}` into the
+  # script text directly.
+  TAG: ${{ inputs.tag }}
+  CASE: ${{ inputs.case }}
+  BREAK_CASE: ${{ inputs.break_case }}
 
 jobs:
   evidence:
@@ -52,6 +61,18 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Validate inputs
+        run: |
+          # Review 332's reasoning (m5-evidence-linux.yml/
+          # m5-evidence-windows.yml): TAG lands in "Set asset name"'s own
+          # `echo "ASSET=…" >> "$GITHUB_ENV"` - an unvalidated tag holding
+          # a newline could define an arbitrary extra environment
+          # variable there, not just a malformed asset name.
+          if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag must look like 0.205.0, got '$TAG'"
+            exit 1
+          fi
 
       # Rolling-label caveat (matrix-plan.md, review 057 §4.3): `macos-latest`
       # is not itself reproducible - record what it actually resolved to.
@@ -63,13 +84,13 @@ jobs:
           uname -a
 
       - name: Set asset name
-        run: echo "ASSET=forskscope-v${{ inputs.tag }}-macos-aarch64.dmg" >> "$GITHUB_ENV"
+        run: echo "ASSET=forskscope-v${TAG}-macos-aarch64.dmg" >> "$GITHUB_ENV"
 
       - name: Download published artifact and its SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "${{ inputs.tag }}" -R "${{ github.repository }}" \
+          gh release download "$TAG" -R "${{ github.repository }}" \
             -p "$ASSET" -p "SHA256SUMS"
 
       # RFC-078 §5: verify after download, never trust the release page.
@@ -135,11 +156,11 @@ jobs:
       - name: Run case
         run: |
           BREAK_FLAG=""
-          if [ "${{ inputs.break_case }}" = "true" ]; then
+          if [ "$BREAK_CASE" = "true" ]; then
             BREAK_FLAG="--break"
           fi
           python3 packaging/evidence/macos_harness.py \
-            "${{ inputs.case }}" "$binary" $BREAK_FLAG
+            "$CASE" "$binary" $BREAK_FLAG
 
       # recon_gatekeeper (round 4, handoff 146): the only case that
       # writes screenshots - every other case leaves this directory
