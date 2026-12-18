@@ -63,6 +63,7 @@ mod linux_portal;
 mod startup_mode;
 mod startup_resolve;
 mod state;
+mod temp_watcher;
 #[cfg(test)]
 mod test_support;
 mod ui;
@@ -258,6 +259,24 @@ fn apply_flatpak_startup_changes() {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // RFC-091's amendment (handoff 152): the watcher dispatch comes
+    // before anything else in main, including RFC-096 §1's own
+    // subcommand dispatch just below - no argument parsing, logging,
+    // environment work or anything else may run first. `parse_watcher_args`
+    // itself is pure and runs on every platform so it can be tested on
+    // Linux, but acting on its own invocation (`run_watcher`) only ever
+    // happens on Windows - elsewhere the option falls through as an
+    // unknown argument, exactly as today.
+    if let Some(pid) = temp_watcher::parse_watcher_args(&args) {
+        #[cfg(target_os = "windows")]
+        {
+            temp_watcher::run_watcher(pid);
+            return;
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = pid;
+    }
 
     // RFC-096 §1: the first argument decides, before anything else in
     // `main` — see this module's own doc comment for what "before

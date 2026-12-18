@@ -153,6 +153,7 @@ never built either. The count below dropped from 29 to 27.
 | `keyboard` | Global keyboard ownership, testable: `global_key_action` (pure state-in/action-out), `ControlZone`, `swallow_when_typing` (RFC-060). |
 | `update_check` | Update-check network adapter: one bounded HTTPS GET, off the UI thread; the decision logic lives in `forskscope-ui-logic` (F180). |
 | `webview2` | Windows-only WebView2 Runtime presence check, since `wry` panics with no console to explain why if it's missing (F109). |
+| `temp_watcher` | RFC-091's amendment (F266, F269): on Windows, `--internal-remove-temp-folders <pid>` - checked in `main()` before anything else, including RFC-096 §1's own `compare`/`mcp` dispatch - starts a second copy of this same binary as a watcher, which waits for the app process `<pid>` to end, then removes its temporary folders. It is not a subcommand: not in `--help`, and no other shape of this option (a path, a second argument, anything malformed) is recognized as it. |
 | `ui/layout/tabs` | Tab bar: Explorer tab + file/directory comparison tabs (a WAI-ARIA tabs pattern, RFC-087), plus the *Settings* and *?* buttons moved here when the header was removed (RFC-089). |
 | `ui/layout/statusbar` | Passive context: file names, encoding, diff stats, local-only marker. |
 | `ui/view/explorer` | Two `DirectoryTreeView` panes; one tree component for both layouts (row pairs from `compute_aligned_rows` or `pair_by_index`); digest status; pick and compare. |

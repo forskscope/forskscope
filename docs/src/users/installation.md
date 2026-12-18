@@ -228,9 +228,11 @@ No settings file and no session file are read or written — a run under
 `--private` starts the same way whether or not a settings file already
 exists anywhere. Changes made in Settings apply for that run only. The web
 view still needs somewhere to write while it runs; that is a temporary
-folder removed when ForskScope exits. The files you compare and save are
-still your own files, read and written exactly as normal — `--private` is
-about ForskScope's own records, not about your documents.
+folder removed when ForskScope exits. On Windows, while it runs, a second,
+small ForskScope process waits to remove that folder after it quits. The
+files you compare and save are still your own files, read and written
+exactly as normal — `--private` is about ForskScope's own records, not
+about your documents.
 
 `--private` and `--data-dir` cannot be combined — see [CLI
 reference](../intermediate/cli.md) for the exact error and exit code.

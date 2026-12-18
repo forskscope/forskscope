@@ -123,15 +123,29 @@ pub(crate) fn remove_dir_retrying(
 
 /// Every temporary folder this process must remove before it exits —
 /// RFC-091's `--private` root and F266's Windows-only WebView2 folder
-/// (handoff 150 §3) both register here through
-/// [`register_temp_folder_for_removal`], one `atexit` dispatcher that
+/// (handoff 150 §3) both register here. On Linux and macOS, through
+/// [`register_temp_folder_for_removal`]'s `atexit` dispatcher, which
 /// walks every registered folder rather than one `libc::atexit` call per
 /// folder — `atexit` gives no ordering guarantee across repeated
 /// registrations, so one registration that owns the whole list is the
-/// simpler contract.
+/// simpler contract. **On Windows, this list is never read at all**
+/// (RFC-091's amendment, handoff 152): `tao` ends the program with
+/// `std::process::exit`, which is `ExitProcess` there, and that skips
+/// every `atexit` handler — [`register_temp_folder_for_removal`] starts
+/// [`temp_watcher`]'s own watcher process instead, which rebuilds both
+/// folders' names from the pid alone ([`temp_watcher::temp_folders_for`])
+/// rather than reading anything registered here.
+#[cfg(not(target_os = "windows"))]
 static TEMP_FOLDERS_TO_REMOVE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+#[cfg(not(target_os = "windows"))]
 static TEMP_FOLDER_REMOVAL_REGISTERED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
+#[cfg(target_os = "windows")]
+fn register_temp_folder_for_removal(dir: PathBuf) {
+    crate::temp_watcher::ensure_started(&dir);
+}
+
+#[cfg(not(target_os = "windows"))]
 fn register_temp_folder_for_removal(dir: PathBuf) {
     if let Ok(mut folders) = TEMP_FOLDERS_TO_REMOVE.lock() {
         folders.push(dir);
@@ -160,6 +174,7 @@ fn register_temp_folder_for_removal(dir: PathBuf) {
 /// dialog to show it in — prints one line on stderr for whichever
 /// folder is still there after every attempt, instead of staying silent
 /// about a broken promise.
+#[cfg(not(target_os = "windows"))]
 extern "C" fn remove_registered_temp_folders() {
     let folders = match TEMP_FOLDERS_TO_REMOVE.lock() {
         Ok(guard) => guard.clone(),
@@ -187,8 +202,8 @@ static PRIVATE_DATA_ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::Once
 fn private_data_root() -> Option<PathBuf> {
     PRIVATE_DATA_ROOT
         .get_or_init(|| {
-            let dir =
-                std::env::temp_dir().join(format!("forskscope-private-{}", std::process::id()));
+            let [dir, _] =
+                crate::temp_watcher::temp_folders_for(std::process::id(), &std::env::temp_dir());
             if std::fs::create_dir_all(&dir).is_ok() {
                 register_temp_folder_for_removal(dir.clone());
                 Some(dir)
@@ -230,8 +245,8 @@ static WEBVIEW_TEMP_ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::Once
 fn webview_temp_root() -> Option<PathBuf> {
     WEBVIEW_TEMP_ROOT
         .get_or_init(|| {
-            let dir =
-                std::env::temp_dir().join(format!("forskscope-webview-{}", std::process::id()));
+            let [_, dir] =
+                crate::temp_watcher::temp_folders_for(std::process::id(), &std::env::temp_dir());
             if std::fs::create_dir_all(&dir).is_ok() {
                 register_temp_folder_for_removal(dir.clone());
                 Some(dir)

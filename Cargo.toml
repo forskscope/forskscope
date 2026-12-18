@@ -66,7 +66,11 @@ sha2                        = "0.10"
 # Windows-only console attach for a subcommand run from a terminal
 # (AttachConsole/GetStdHandle/GetFileType) - no new Windows API surface
 # in the dependency tree, only a new edge to one already there.
-windows-sys                 = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console"] }
+# RFC-091 amendment/handoff 152 (F266, F269): Win32_System_Threading and
+# Win32_System_Diagnostics_ToolHelp added for the Windows temp-folder
+# watcher (OpenProcess/WaitForSingleObject/GetProcessTimes/the
+# Toolhelp32 process snapshot that finds the watcher's own real parent).
+windows-sys                 = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 # RFC-095 §4.7: already resolved transitively (gtk/webkit2gtk -> wry's
 # Linux build) at 0.18.x; its first direct, declared use is
 # forskscope-ui's own Flatpak-only `glib::set_prgname` (the program name
