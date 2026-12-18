@@ -52,3 +52,17 @@ Windows P14 on `build_ref=<the pushed commit>`, normal and `--break`:
 - the `cargo xtask` gates.
 
 Don't flip the ROADMAP status.
+
+## Round 2 (2026-12-19, after reply 239 and review 337)
+
+**Pushed:** `8b7b8187` → `9a5e36cc`, exactly as asked. The test pins all five tokens.
+
+**Acceptance:** the Windows normal run in handoff 146, B3 round 29 (`build_ref=feacf0058c52045cc95e271426e741fc06c673c5`, which
+includes this commit). Quote:
+- the `normal` state's network-while-idle result;
+- the positive control;
+- the browser process's command line.
+
+If connections remain, quote every `attributed event:` line and stop.
+
+**Reply:** part of `235an`.

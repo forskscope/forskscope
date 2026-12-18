@@ -2034,3 +2034,31 @@ confirmation. Quote:
 Then the record, committed alone.
 
 **Reply:** `235am-b4-stage-b3-round-28.md`. Handoff 151 has its own reply.
+
+## B3 round 29 (2026-12-19, after replies 235am, 239 and 240, and review 337)
+
+**Pushed:** `40d3f2ff` → `bc61a628` and `836bcb10` → `72ed694a` (harness), with handoffs 151
+and 152's product commits. Your local `main`: the six held commits stay on top, then the
+working-directory commit from handoff 152 round 2.
+
+Holding back round 28's dispatch until the push was right. The gate was mine.
+
+### Dispatch now
+
+1. **F269 on the released product:** Windows P14, normal only, `tag=0.205.0`.
+   - Expected: `--private` fails, with the folder still there at 35 s.
+   - Quote the `--private` and non-writable lines.
+   - This is what users have today; the changelog's wording depends on it.
+2. **The fix:** Windows P14, normal and `--break`, `build_ref=feacf0058c52045cc95e271426e741fc06c673c5`. Quote:
+   - the identity lines;
+   - every state's OK or FAIL;
+   - for `--private` and the non-writable state: "existed while running", the time to removal,
+     and the watcher's exit;
+   - for `normal`: the network-while-idle result, the positive control, the browser command line
+     and the totals line (handoff 151).
+3. **Linux unchanged:** Linux P14, normal and `--break`, same `build_ref`. Quote state 6 and the
+   identity lines.
+
+A normal run that fails is reported, not re-run. Then the record, committed alone.
+
+**Reply:** `235an-b4-stage-b3-round-29.md`. It covers handoff 151's acceptance too.
