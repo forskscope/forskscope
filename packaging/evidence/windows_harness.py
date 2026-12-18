@@ -119,7 +119,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -5156,47 +5155,18 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     return attributed, foreign
 
 
-def _p14_f268_arm_env(arm):
-    """Round 25 §2: builds the environment for an F268 measurement run
-    (`arm` is `"observe"` or `"quiet"`, never `"none"`). wry's own
-    default (`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`)
-    stays first in the string, kept rather than omitted, because
-    `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` may replace the app's own
-    arguments instead of adding to them - the product route, if one
-    is adopted from this measurement, is Dioxus's own
-    `Config::with_windows_browser_args` for the same reason."""
-    run_env = dict(os.environ)
-    netlog_dir = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir()))
-    netlog_path = netlog_dir / "f268-netlog.json"
-    args = (
-        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection "
-        f'--log-net-log="{netlog_path}" --net-log-capture-mode=Default'
-    )
-    if arm == "quiet":
-        args += " --disable-background-networking --disable-component-update --no-pings"
-    run_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = args
-    return run_env, netlog_path
-
-
-def _p14_f268_commandline_check(process_tree, arm):
-    """Round 25 §2: `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` is an
-    environment variable this harness sets, not a command-line flag it
-    passes directly - so whether it actually reached the browser
-    process is itself something to confirm, not assume, before a
-    net-log read is taken as meaning anything. Prints every
+def _p14_f268_commandline_check(process_tree):
+    """Round 28 (handoff 146/151): a plain diagnostic now, not a
+    pass/fail check - the F268 measurement arms (rounds 25-27) never
+    got `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` past the app's own
+    arguments (review 336, `49696310802`), so the fix moved into the
+    app itself (handoff 151: `windows_browser_args`/
+    `Config::with_windows_browser_args`). Prints every
     `msedgewebview2.exe` process's own command line in `process_tree`
-    (`psutil.Process.cmdline()`); returns whether `--log-net-log` (from
-    `_p14_f268_arm_env`'s own argument string) shows up in any of them.
-
-    Review 334 finding 1: the first version of this check used
-    `msWebOOUI` as the marker - also present in wry's own default
-    arguments, which the app passes either way, so the check could
-    never fail regardless of whether this variable arrived at all.
-    `--log-net-log` is unique to this harness's own arguments."""
+    (`psutil.Process.cmdline()`) - handoff 151's own acceptance quotes
+    these lines to show its three new switches arrived."""
     import psutil  # noqa: PLC0415 - Windows-only, lazily imported like pywinauto
 
-    marker = "--log-net-log"
-    found = False
     for pid in process_tree:
         if not psutil.pid_exists(pid):
             continue
@@ -5208,86 +5178,7 @@ def _p14_f268_commandline_check(process_tree, arm):
             continue
         if name.lower() != "msedgewebview2.exe":
             continue
-        cmdline_str = " ".join(cmdline)
-        print(f"_p14_f268_commandline_check: pid={pid} arm={arm} cmdline={cmdline_str!r}")
-        if marker in cmdline_str:
-            found = True
-    return found
-
-
-def _p14_f268_netlog_report(netlog_path):
-    """Round 25 §2: Chromium's own net-log format's event *types* drift
-    across milestones, so rather than match one, this scans every
-    event's own `params.url` and `params.host` - the fields a
-    URL-bearing or a host-resolution event carries regardless of its
-    own type (review 334 finding 4: `params.host` alone, e.g. a DNS
-    resolution event, was missed by a `url`-only scan). Prints each
-    distinct URL host (scheme, host, path, no query string) and each
-    distinct bare host once, skipping loopback and `dioxus://` (the
-    app's own scheme for its bundled UI, never evidence about F268's
-    idle network behavior). Does not widen the capture on its own - an
-    empty result is reported as exactly that, for whoever reviews this
-    measurement to judge.
-
-    Review 334 finding 4: a browser process can exit (even via a clean
-    quit) before `--log-net-log`'s own file is given a final, complete
-    close - tried as-is first, then with a trailing comma stripped and
-    `]}` appended (the common shape of a list cut off mid-entry), and
-    only if both fail does this fall back to a plain regex scan of the
-    raw text for `"url"`/`"host"` string values, which needs no valid
-    JSON at all, just complete key/value pairs before the cut."""
-    if not netlog_path.exists():
-        print(f"_p14_f268_netlog_report: {netlog_path} does not exist - the browser process may not have written it")
-        return
-    raw = netlog_path.read_text(encoding="utf-8", errors="replace")
-    data = None
-    truncated = False
-    for truncated, candidate in ((False, raw), (True, raw.rstrip().rstrip(",") + "]}")):
-        try:
-            data = json.loads(candidate)
-            break
-        except json.JSONDecodeError:
-            continue
-    urls = []
-    bare_hosts = []
-    if data is not None:
-        if truncated:
-            print(f"_p14_f268_netlog_report: {netlog_path} was cut short (the browser process exited before closing it) - parsed after appending `]}}`")
-        for event in data.get("events", []):
-            params = event.get("params")
-            if not isinstance(params, dict):
-                continue
-            url = params.get("url")
-            if isinstance(url, str):
-                urls.append(url)
-            host = params.get("host")
-            if isinstance(host, str):
-                bare_hosts.append(host)
-        print(f"_p14_f268_netlog_report: {netlog_path} parsed as JSON, {len(data.get('events', []))} event(s)")
-    else:
-        print(f"_p14_f268_netlog_report: {netlog_path} did not parse as JSON even after a trailing-comma/`]}}` repair attempt - falling back to a raw-text scan")
-        urls = re.findall(r'"url"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
-        bare_hosts = re.findall(r'"host"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
-
-    hosts = set()
-    for url in urls:
-        parsed = urllib.parse.urlsplit(url)
-        if not parsed.scheme or not parsed.hostname:
-            continue
-        if parsed.scheme == "dioxus":
-            continue
-        if parsed.hostname in ("127.0.0.1", "::1", "localhost"):
-            continue
-        hosts.add((parsed.scheme, parsed.hostname, parsed.path))
-    bare = {h for h in bare_hosts if h not in ("127.0.0.1", "::1", "localhost")}
-
-    if not hosts and not bare:
-        print(f"_p14_f268_netlog_report: {netlog_path} - no non-loopback, non-app-scheme host found")
-        return
-    for scheme, host, path in sorted(hosts):
-        print(f"_p14_f268_netlog_report: {scheme}://{host}{path}")
-    for host in sorted(bare):
-        print(f"_p14_f268_netlog_report: host:{host}")
+        print(f"_p14_f268_commandline_check: pid={pid} cmdline={' '.join(cmdline)!r}")
 
 
 def _p14_state_normal(binary, scratch, break_mode, roots):
@@ -5304,20 +5195,16 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     unconditional check below (it never reads `break_mode` - only the
     setup above does) fails for a real reason.
 
-    Round 25 §2: `F268_ARM` (`observe`/`quiet`, from the workflow's own
-    `f268_arm` input) launches this state only with
-    `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` set, to measure F268, not
-    to fix it - a run with an arm set is never used for acceptance."""
-    f268_arm = os.environ.get("F268_ARM", "none")
-    run_env = None
-    netlog_path = None
-    if f268_arm in ("observe", "quiet"):
-        run_env, netlog_path = _p14_f268_arm_env(f268_arm)
-
+    Round 28 (handoff 146/151): the F268 measurement arms (rounds
+    25-27) are gone - `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` never
+    reached the browser process, so they measured nothing
+    (`49696310802`). `_p14_f268_commandline_check` stays as a plain,
+    always-on diagnostic print, no pass/fail - handoff 151's own
+    acceptance quotes it to show its three new switches arrived."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
-    proc = launch(binary, [], scratch, env=run_env)
+    proc = launch(binary, [], scratch)
     quit_ok = False
     try:
         try:
@@ -5325,16 +5212,8 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
         except RuntimeError as exc:
             return f"normal: {exc}"
 
-        if f268_arm in ("observe", "quiet"):
-            arm_tree = _p14_process_tree(proc.pid, since)
-            if not _p14_f268_commandline_check(arm_tree, f268_arm):
-                return (
-                    f"normal, f268 {f268_arm}: WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS did not "
-                    "arrive in any msedgewebview2.exe command line - the variable did not apply, "
-                    "this run measured nothing"
-                )
-
         idle_tree = _p14_process_tree(proc.pid, since)
+        _p14_f268_commandline_check(idle_tree)
         idle_addrs, _idle_total, _idle_matched = _p14_network_audit_check(idle_tree, since)
         if idle_addrs:
             return f"normal, network while idle: {idle_addrs!r}"
@@ -5375,10 +5254,6 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     finally:
         if not quit_ok:
             terminate(proc)
-    if f268_arm in ("observe", "quiet"):
-        # After quit_ok, not during - the net-log is only reliably
-        # flushed and closed once the browser process has exited.
-        _p14_f268_netlog_report(netlog_path)
     after = _p14_snapshot(roots)
     if not _p14_changed(before, after):
         return "normal: no writes observed at all - the capture itself may be broken"
@@ -5564,8 +5439,18 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
 def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, roots, appdata):
     """`--private` with a seeded settings file (`language: ja`).
     `--break` (an input): `--private` is omitted, so the seeded file
-    *is* read and the unconditional check below fails for that real
-    reason - the English label is never found."""
+    *is* read and the english_found check below fails for that real
+    reason - the English label is never found.
+
+    Round 28 (handoff 146, F269): the same lifecycle check as
+    `--data-dir (non-writable)` - `forskscope-private-<pid>` must exist
+    and hold at least one file while the app runs, and be gone after a
+    real window close (not `terminate()`, so exit-time cleanup
+    actually runs). `--break` omits `--private` entirely, so the
+    folder is never created at all - the during-run check fails there
+    first, before the english_found check ever runs, the same way
+    `--data-dir (non-writable)`'s own `--break` fails at its own
+    during-run check first."""
     settings_path = _p14_settings_path(appdata)
     clear_config_dir(resolve_config_dir())
     settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -5574,25 +5459,44 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
     settings_path.write_text(json.dumps(settings_v2))
     since = datetime.now(timezone.utc)
     args = [] if break_mode else ["--private"]
-    proc = launch(binary, args, scratch)
+    proc = None
+    quit_ok = False
+    private_dir = None
+    during_exists = False
+    during_names = []
+    english_found = False
+    japanese_found = False
+    stderr_path = scratch / "private-stderr.log"
     try:
-        try:
-            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
-        except RuntimeError as exc:
-            return f"--private: {exc}"
-        english_found = False
-        japanese_found = False
-        deadline = time.monotonic() + LAUNCH_TIMEOUT_S
-        while time.monotonic() < deadline:
-            if find_by_text_containing(win, "Settings") is not None:
-                english_found = True
-                break
-            if find_by_text_containing(win, "設定") is not None:
-                japanese_found = True
-                break
-            time.sleep(POLL_INTERVAL_S)
+        with open(stderr_path, "w", encoding="utf-8") as stderr_file:
+            proc = subprocess.Popen(
+                [str(binary), *args],
+                cwd=str(scratch), env=dict(os.environ),
+                stderr=stderr_file,
+            )
+            try:
+                app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+            except RuntimeError as exc:
+                return f"--private: {exc}"
+            private_dir = Path(tempfile.gettempdir()) / f"forskscope-private-{proc.pid}"
+            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
+            while time.monotonic() < deadline:
+                if find_by_text_containing(win, "Settings") is not None:
+                    english_found = True
+                    break
+                if find_by_text_containing(win, "設定") is not None:
+                    japanese_found = True
+                    break
+                time.sleep(POLL_INTERVAL_S)
+            during_exists = private_dir.is_dir()
+            if during_exists:
+                during_names = sorted(p.name for p in private_dir.iterdir())
+            quit_ok = _p14_quit_app(win, proc)
     finally:
-        terminate(proc)
+        if not quit_ok and proc is not None:
+            terminate(proc)
+    if not quit_ok:
+        return "--private: closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
     if not _p14_security_log_covers(since):
         return "--private: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
@@ -5600,10 +5504,23 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
     if foreign:
         print(f"--private: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
-    if not english_found:
-        return f"--private: expected the English 'Settings' label (seeded file ignored); japanese_found={japanese_found}"
+    if not during_exists or not during_names:
+        return f"--private: {private_dir} did not exist, or held nothing, while the app was running"
+    print(f"--private: {private_dir} existed while running, top-level: {during_names!r}")
     if attributed:
         return f"--private: %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
+    if not english_found:
+        return f"--private: expected the English 'Settings' label (seeded file ignored); japanese_found={japanese_found}"
+    if private_dir.is_dir():
+        leftover = sorted(p.name for p in private_dir.iterdir())
+        try:
+            stderr_tail = stderr_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            stderr_tail = ""
+        return (
+            f"--private: {private_dir} still exists after a clean quit, "
+            f"left: {leftover!r}; stderr: {stderr_tail!r}"
+        )
     return None
 
 
@@ -5624,7 +5541,11 @@ def p14(binary, break_mode=False):
     - **`--private`:** nothing changes under `%APPDATA%`/
       `%LOCALAPPDATA%`; a settings file seeded there beforehand is
       never read (the English "Settings" label is found, not a
-      seeded-in marker).
+      seeded-in marker); round 28 (handoff 146, F269) adds the same
+      lifecycle check `--data-dir (non-writable)` already has for its
+      own temporary folder: `forskscope-private-<pid>` must exist and
+      hold something while the app runs, and be gone after a clean
+      quit.
 
     Review 313/round 5: each state's own `check` never reads
     `break_mode` - only the setup that builds its inputs does - and
@@ -5632,12 +5553,13 @@ def p14(binary, break_mode=False):
     each one's own OK/FAIL line, so a `--break` run is evidence from
     all five states, not just the first.
 
-    Round 25 §2 (F268): `F268_ARM` (`env`, not an argument - set by the
-    workflow's own `f268_arm` input) launches the **normal** state
-    only with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` set, to measure
-    which hosts WebView2's idle connections go to and whether the
-    `quiet` arm's own Chromium flags silence them - never a fix, and
-    never acceptance evidence for F268 either way.
+    Round 28 (handoff 146/151): the F268 measurement arms (rounds
+    25-27, `F268_ARM`/`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`) are
+    gone - the variable never reached the browser process, so they
+    measured nothing. The **normal** state still prints every
+    `msedgewebview2.exe` process's own command line
+    (`_p14_f268_commandline_check`), now as a plain diagnostic with no
+    pass/fail, quoted by handoff 151's own acceptance instead.
     """
     appdata = os.environ.get("APPDATA")
     localappdata = os.environ.get("LOCALAPPDATA")
