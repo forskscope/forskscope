@@ -3,7 +3,7 @@
 **Status.** Implemented (`0.193.0`, `a4fb730`; reviews 170, 171).
 **Accepted.** 2026-10-15 by the project owner.
 **Amended.** 2026-10-17, by the owner's decision: on macOS the two modes refuse to start (§2a). The system web view's own storage on Linux is redirected through the XDG directories (§2). F200. Amended again 2026-12-15, by the owner's decision (F266): on Windows, when the data folder isn't writable, the system web view's data goes into a temporary folder removed on quit. Handoff 150.
-**Amendment proposed 2026-12-16** (F266, F269, at the end): the temporary folder is removed by a small watcher, because on Windows the exit-time removal never runs. Awaiting the owner.
+**Amended 2026-12-19** (F266, F269, at the end), by the owner's acceptance: the temporary folder is removed on Windows by a small watcher process, because there the exit-time removal never runs (Linux keeps it). Handoff 152.
 **Scheduling.** `0.193.0`. See `ROADMAP.md` §
 "Remaining proposed RFCs".
 **Tracks.** The owner's idea, 2026-10-15: improve portability, store settings
@@ -283,9 +283,9 @@ whole.
 
 None.
 
-## Amendment, 2026-12-16: remove the temporary folder from outside the app (F266, F269), proposed
+## Amendment, 2026-12-16: remove the temporary folder from outside the app (F266, F269)
 
-**Status: proposed by the architect, awaiting the owner's acceptance.** For `0.206.0`. It
+**Status: accepted by the owner, 2026-12-19.** For `0.206.0`. Implemented by handoff 152. It
 changes how §3's promise is kept, not the promise: "removed when ForskScope exits".
 
 **The gap.** Today the app registers the removal with the C runtime's `atexit`. On Windows that
@@ -306,19 +306,24 @@ web view's processes keep their files open until the app's own process has ended
 can only be removed from outside, after the app's process is gone.
 
 **The design.**
-1. **When ForskScope creates a temporary folder,** it starts one copy of itself as a watcher.
-   That happens with `--private` on Linux and Windows, and with Portable and a non-writable folder
-   on Windows. The watcher has no window, reads no settings, and opens no network connection.
+1. **On Windows, when ForskScope creates a temporary folder,** it starts one copy of itself as a
+   watcher. That happens with `--private`, and with Portable and a non-writable folder. The watcher has no window, reads no settings, and opens no network connection.
 2. **The watcher takes only the app's process ID.** It works out the folder paths itself:
    `<temp>/forskscope-private-<pid>` and `<temp>/forskscope-webview-<pid>`. It never accepts a
    path, so it can't be pointed at any other folder.
-3. **It holds the app's process from the start:** a process handle on Windows, a `pidfd` on
-   Linux. So a reused process ID can't fool it. It also checks that the process ID is its parent's.
+3. **It holds the app's process from the start,** through a process handle, so a reused process
+   ID can't fool it. It also checks that the process ID is its parent's.
 4. **When the app's process ends,** for any reason, it removes the folders. It retries for up to
    30 seconds, because the web view's own processes end shortly after the app. Then it exits. If
    the folder still exists after the last try, it writes one stderr line, as today:
    `forskscope: could not remove the temporary folder <path>: <error>`.
-5. **One mechanism:** the watcher replaces the `atexit` removal on both platforms.
+5. **Linux keeps the removal at exit.** It works there (F265, proven on CI): Linux lets a folder
+   be deleted while files in it are still open, and `process::exit` runs `atexit` handlers. A
+   watcher would also fail on Linux in exactly the setups that matter: inside a sandbox with its
+   own process space (Flatpak, and P14's `bwrap --unshare-pid`), every process left when the app
+   exits is killed, the watcher included. *Corrected by the architect 2026-12-19, before any code,
+   from "the watcher replaces the `atexit` removal on both platforms": the same promise, the
+   mechanism that works on each platform.*
 6. **macOS** is unchanged: both modes refuse to start there.
 
 **The watcher is not a subcommand** (RFC-096 §1). It is one internal option, checked before
@@ -326,10 +331,10 @@ anything else and not listed in `--help`. It's in the maintainers' docs. It writ
 the removal.
 
 **What users see:**
-- **Task Manager or `ps` shows a second, small `forskscope` process** while a temporary folder is
-  in use.
-- The guide's private-mode paragraph gets one sentence: "While it runs, a second, small
-  ForskScope process waits to remove that folder after it quits."
+- **On Windows, Task Manager shows a second, small `forskscope` process** while a temporary
+  folder is in use.
+- The guide's private-mode paragraph gets one sentence: "On Windows, while it runs, a second,
+  small ForskScope process waits to remove that folder after it quits."
 
 **No promise is added.** If the whole process tree is killed, the watcher goes too, and the
 guide doesn't claim otherwise.
@@ -342,7 +347,7 @@ guide doesn't claim otherwise.
 
 **Acceptance:**
 - **Unit tests:** the path derivation from a process ID; refusing any argument but one
-  process ID; on Linux, the wait-then-remove loop against a child process that ends.
+  process ID; the remove-with-retries loop, with the wait kept separate.
 - **P14 on a build of the fix:**
   - Windows: the `--private` and non-writable states show the folder used during the run and
     gone after a clean quit;

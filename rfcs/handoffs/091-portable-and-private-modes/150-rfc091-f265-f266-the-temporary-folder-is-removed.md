@@ -184,3 +184,9 @@ The second half matters on Windows: if a web-view child process still holds a fi
 handler runs, 5 × 100 ms may not be enough. Handoff 146, round 25, section 1 adds both checks. If
 the folder survives a clean quit, report what's left and the stderr line. The fix is then mine to
 design.
+
+## Round 7 (2026-12-19): F266's removal moves to handoff 152
+
+F265 is done. F266's remaining half, removing the temporary folder on Windows, can't work
+through `atexit` (see RFC-091's 2026-12-16 amendment, accepted 2026-12-19). It continues in
+handoff 152, together with F269. This handoff is closed.

@@ -1,6 +1,7 @@
 # RFC 096: One Program — the App and Its Commands
 
 **Status.** Implemented (`0.196.0`, `1845c02`; reviews 187, 188, 190).
+**Note 2026-12-19:** RFC-091's amendment (F266, F269) adds one internal option on Windows, `--internal-remove-temp-folders <pid>`, checked before §1's dispatch. It is not a subcommand and not listed in `--help`; see RFC-091.
 **Proposed.** 2026-10-22 by the architect. The owner approved the design in
 discussion the same day.
 **Accepted.** 2026-10-22 by the project owner.
