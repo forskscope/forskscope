@@ -82,6 +82,7 @@ fn start_watcher(first_folder: &Path) {
         Command::new(&exe)
             .arg("--internal-remove-temp-folders")
             .arg(&pid)
+            .current_dir(std::env::temp_dir())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .creation_flags(flags)
