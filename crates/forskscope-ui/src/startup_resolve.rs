@@ -279,6 +279,24 @@ pub(crate) fn current_webview_platform() -> WebviewPlatform {
     }
 }
 
+/// Handoff 151/F268: WebView2's own Chromium process made DNS/HTTPS
+/// connections on its own while idle, unrelated to the app's own *Check
+/// for updates* (P14, `49685809001`). The harness's own attempt to pass
+/// switches through `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` never reached
+/// the browser process - the app sets its own arguments, and they took
+/// precedence (`49696310802`) - so the switches have to come from here
+/// instead. wry 0.53.5's own `WebViewBuilderExtWindows::with_additional_browser_args`
+/// doc comment: setting this replaces its default argument string rather
+/// than adding to it, so today's two defaults (the ones wry passes on its
+/// own, plus the autoplay switch Dioxus's own autoplay setting adds) are
+/// repeated here, verbatim, before the three that keep the web view quiet
+/// while idle.
+pub(crate) fn windows_browser_args() -> &'static str {
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+     --autoplay-policy=no-user-gesture-required \
+     --disable-background-networking --disable-component-update --no-pings"
+}
+
 /// [`resolve_webview_data_dir`]'s own answer — kept distinct from a bare
 /// `Option<PathBuf>` because `None` would otherwise have to mean both
 /// "unchanged" and "the temporary folder, not yet created," two outcomes
@@ -953,6 +971,25 @@ mod tests {
         assert_eq!(
             resolve_webview_data_dir(&dir, Some(true), WebviewPlatform::Other),
             WebviewDataDir::Fixed
+        );
+    }
+
+    // ── Handoff 151: F268's quieting switches ──────────────────────────────
+
+    #[test]
+    fn windows_browser_args_repeats_wrys_default_then_adds_the_three_quieting_switches() {
+        let tokens: Vec<&str> = windows_browser_args().split_whitespace().collect();
+        assert_eq!(
+            tokens,
+            [
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
+                "--autoplay-policy=no-user-gesture-required",
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--no-pings",
+            ],
+            "must hold today's two arguments verbatim, then exactly the three F268 switches - \
+             nothing else"
         );
     }
 

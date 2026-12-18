@@ -402,8 +402,17 @@ fn main() {
         .with_title("ForskScope")
         .with_inner_size(LogicalSize::new(1180.0, 760.0));
 
+    // F268 (handoff 151): wry 0.53.5's own `with_additional_browser_args`
+    // replaces its default argument string instead of adding to it, so
+    // `windows_browser_args()` repeats wry's own two defaults before
+    // adding the three switches that keep WebView2 quiet while idle. A
+    // no-op outside Windows - `dioxus_desktop` only reads
+    // `additional_windows_args` under `cfg(target_os = "windows")`.
     let config = startup_resolve::configure_webview_data_dir(
-        Config::new().with_window(window).with_menu(None),
+        Config::new()
+            .with_window(window)
+            .with_menu(None)
+            .with_windows_browser_args(startup_resolve::windows_browser_args()),
         &data_location,
         startup_mode::PORTABLE_WRITABLE.get().copied(),
     );
