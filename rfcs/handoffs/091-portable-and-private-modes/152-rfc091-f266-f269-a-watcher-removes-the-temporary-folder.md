@@ -93,3 +93,30 @@ On `build_ref=<the pushed commit>`:
 - py_compile on the harness.
 
 Don't flip the ROADMAP status.
+
+## Round 2 (2026-12-19, after reply 240 and review 337)
+
+**Pushed:** `497be75c` → `feacf005` (Part A) and `836bcb10` → `72ed694a` (Part B), cherry-picked
+alone onto `origin/main`. On the cherry-pick:
+- `cargo test`: 529 passed;
+- clippy, native and `x86_64-pc-windows-gnu`: clean, apart from the `app-json-settings` warning,
+  which F267 (held) removes;
+- fmt, py_compile and YAML: clean.
+
+The design is followed: one dispatch first, a pure parser, paths derived from the process ID,
+the parent and creation-time checks, the breakaway retry, and Linux unchanged.
+
+**One false claim, one fix.** The reply says the watcher's working directory is the folder's
+parent. The code sets none, so the watcher inherits the app's: the user's folder, or the program's
+folder on a USB stick, kept busy for up to 30 s after quit. Add `.current_dir(std::env::temp_dir())`
+to the spawn. Commit it alone, and don't describe code you haven't written.
+
+**The MSIX question is honestly unsettled. Thank you for saying so.** It goes into F269's record
+as open: the packaged build's watcher survival must be measured, not assumed, when B4 runs the
+MSIX build.
+
+**Acceptance:** handoff 146, B3 round 29, on
+`build_ref=feacf0058c52045cc95e271426e741fc06c673c5` now. After the working-directory commit is
+pushed: one more Windows normal run on that commit.
+
+**Reply:** `240a-f266-f269-round-2.md`.
