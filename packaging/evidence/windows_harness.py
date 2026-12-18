@@ -4818,6 +4818,47 @@ def _p14_quit_app(win, proc, timeout_s=LAUNCH_TIMEOUT_S):
     return False
 
 
+def _p14_poll_temp_folder_removed(dir_path, timeout_s=35, poll_s=0.5):
+    """Handoff 152 Part B (RFC-091's amendment): the watcher removes a
+    temporary folder from a second process, started only after the app
+    itself has already exited - so removal is no longer instant once
+    `_p14_quit_app` returns, and the old immediate `dir_path.is_dir()`
+    check (round 25-28's own shape) would now see the folder before the
+    watcher gets to it even on a working build. Polls for up to 35 s
+    (matching the watcher's own up-to-30 s retry budget, plus margin),
+    every 500 ms. Returns `(removed, elapsed_seconds)`."""
+    start = time.monotonic()
+    deadline = start + timeout_s
+    while time.monotonic() < deadline:
+        if not dir_path.exists():
+            return True, time.monotonic() - start
+        time.sleep(poll_s)
+    return not dir_path.exists(), time.monotonic() - start
+
+
+def _p14_watcher_still_running(app_pid):
+    """Handoff 152 Part B: the watcher re-uses `forskscope.exe` itself,
+    started as the app's own child process - so a `forskscope.exe`
+    whose reported parent was `app_pid`, still alive after the 35 s
+    removal poll gives up, means the watcher itself did not finish (or
+    never started). `psutil`'s own `ppid()` is a best-effort diagnostic
+    here, not a proof: Windows can reuse a process ID, and the OS-
+    reported parent field reflects the creating process at creation
+    time, which is exactly why the watcher itself (not this check)
+    verifies its parent through a process snapshot and creation-time
+    comparison before it ever removes anything."""
+    import psutil  # noqa: PLC0415
+
+    lingering = []
+    for p in psutil.process_iter(["pid", "name", "ppid"]):
+        try:
+            if p.info["ppid"] == app_pid and p.info["name"] and p.info["name"].lower() == "forskscope.exe":
+                lingering.append(p.info["pid"])
+        except psutil.Error:
+            continue
+    return lingering
+
+
 def _p14_network_audit_enable():
     """Enables the "Filtering Platform Connection" audit subcategory
     (`auditpol`) - handoff 146 B3 round 3 §4's exact mechanism for
@@ -5365,8 +5406,11 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     finding 2: the first version checked `is_dir()` alone, which an
     empty, just-created folder also satisfies), and a real
     window-close (not `terminate()`, so exit-time cleanup actually
-    runs) must remove it. `--break` never creates it at all (no
-    `--data-dir` is given), so this is the first check to fail there.
+    runs) must remove it within 35 s (handoff 152 Part B: the watcher's
+    own removal happens in a second process started only after this
+    one has already exited, so it is polled for, not checked once
+    immediately). `--break` never creates it at all (no `--data-dir` is
+    given), so this is the first check to fail there.
 
     Review 334 finding 3: the app's own stderr is captured to a file,
     not a `subprocess.PIPE` - a pipe nobody drains while the process
@@ -5423,16 +5467,20 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     # process's own WebView2 runtime, not this one's.
     if attributed:
         return f"--data-dir (non-writable): %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
-    if webview_dir.is_dir():
+    removed, elapsed = _p14_poll_temp_folder_removed(webview_dir)
+    if not removed:
         leftover = sorted(p.name for p in webview_dir.iterdir())
         try:
             stderr_tail = stderr_path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             stderr_tail = ""
+        watcher_pids = _p14_watcher_still_running(proc.pid)
         return (
-            f"--data-dir (non-writable): {webview_dir} still exists after a clean quit, "
-            f"left: {leftover!r}; stderr: {stderr_tail!r}"
+            f"--data-dir (non-writable): {webview_dir} still exists after {elapsed:.1f}s polling "
+            f"since a clean quit, left: {leftover!r}; stderr: {stderr_tail!r}; forskscope.exe "
+            f"pid(s) whose parent was this app, still running: {watcher_pids!r}"
         )
+    print(f"--data-dir (non-writable): {webview_dir} removed {elapsed:.1f}s after a clean quit")
     return None
 
 
@@ -5442,14 +5490,17 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
     *is* read and the english_found check below fails for that real
     reason - the English label is never found.
 
-    Round 28 (handoff 146, F269): the same lifecycle check as
-    `--data-dir (non-writable)` - `forskscope-private-<pid>` must exist
-    and hold at least one file while the app runs, and be gone after a
-    real window close (not `terminate()`, so exit-time cleanup
-    actually runs). `--break` omits `--private` entirely, so the
-    folder is never created at all - the during-run check fails there
-    first, before the english_found check ever runs, the same way
-    `--data-dir (non-writable)`'s own `--break` fails at its own
+    Round 28 (handoff 146, F269) / handoff 152 Part B: the same
+    lifecycle check as `--data-dir (non-writable)` -
+    `forskscope-private-<pid>` must exist and hold at least one file
+    while the app runs, and be gone within 35 s of a real window close
+    (not `terminate()`, so exit-time cleanup actually runs) - the
+    watcher's own removal happens in a second process started only
+    after this one has already exited, so it is polled for, not
+    checked once immediately. `--break` omits `--private` entirely, so
+    the folder is never created at all - the during-run check fails
+    there first, before the english_found check ever runs, the same
+    way `--data-dir (non-writable)`'s own `--break` fails at its own
     during-run check first."""
     settings_path = _p14_settings_path(appdata)
     clear_config_dir(resolve_config_dir())
@@ -5511,16 +5562,20 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
         return f"--private: %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     if not english_found:
         return f"--private: expected the English 'Settings' label (seeded file ignored); japanese_found={japanese_found}"
-    if private_dir.is_dir():
+    removed, elapsed = _p14_poll_temp_folder_removed(private_dir)
+    if not removed:
         leftover = sorted(p.name for p in private_dir.iterdir())
         try:
             stderr_tail = stderr_path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             stderr_tail = ""
+        watcher_pids = _p14_watcher_still_running(proc.pid)
         return (
-            f"--private: {private_dir} still exists after a clean quit, "
-            f"left: {leftover!r}; stderr: {stderr_tail!r}"
+            f"--private: {private_dir} still exists after {elapsed:.1f}s polling since a clean "
+            f"quit, left: {leftover!r}; stderr: {stderr_tail!r}; forskscope.exe pid(s) whose "
+            f"parent was this app, still running: {watcher_pids!r}"
         )
+    print(f"--private: {private_dir} removed {elapsed:.1f}s after a clean quit")
     return None
 
 
@@ -5537,15 +5592,17 @@ def p14(binary, break_mode=False):
     - **`--data-dir` to a non-writable folder:** still starts;
       `%APPDATA%`/`%LOCALAPPDATA%` get nothing; WebView2's own
       `forskscope-webview-<pid>` temporary folder (F266, round 25) is
-      used while running and gone after a clean quit.
+      used while running and gone within 35 s of a clean quit (handoff
+      152 Part B: the watcher removes it from a second process, so
+      removal is polled for rather than checked once immediately).
     - **`--private`:** nothing changes under `%APPDATA%`/
       `%LOCALAPPDATA%`; a settings file seeded there beforehand is
       never read (the English "Settings" label is found, not a
-      seeded-in marker); round 28 (handoff 146, F269) adds the same
-      lifecycle check `--data-dir (non-writable)` already has for its
-      own temporary folder: `forskscope-private-<pid>` must exist and
-      hold something while the app runs, and be gone after a clean
-      quit.
+      seeded-in marker); round 28 (handoff 146, F269)/handoff 152 Part
+      B add the same lifecycle check `--data-dir (non-writable)`
+      already has for its own temporary folder: `forskscope-private-
+      <pid>` must exist and hold something while the app runs, and be
+      gone within 35 s of a clean quit.
 
     Review 313/round 5: each state's own `check` never reads
     `break_mode` - only the setup that builds its inputs does - and
