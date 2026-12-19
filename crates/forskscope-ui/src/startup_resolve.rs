@@ -304,12 +304,27 @@ pub(crate) fn current_webview_platform() -> WebviewPlatform {
 /// doc comment: setting this replaces its default argument string rather
 /// than adding to it, so today's two defaults (the ones wry passes on its
 /// own, plus the autoplay switch Dioxus's own autoplay setting adds) are
-/// repeated here, verbatim, before the three that keep the web view quiet
+/// repeated here, verbatim, before the four that keep the web view quiet
 /// while idle.
+///
+/// Round 3 (handoff 151, F268's own last two queries, root-caused by
+/// handoff 146 round 31's DNS capture via source-port attribution): the
+/// three switches above stopped WebView2's own background traffic, but
+/// the web view still resolved `dioxus.index.html` - the host of the page
+/// address `dioxus-desktop` 0.7.9 hard-codes on Windows
+/// (`src/protocol.rs:19`) - because Chromium resolves a URL's host before
+/// wry's own request interception ever serves it. The web view has no
+/// network role of its own: its page is served in-process, and its one
+/// live channel is to `127.0.0.1`; *Check for updates* is made by
+/// `forskscope.exe`, not the web view. So the sixth switch tells
+/// Chromium's own resolver to answer every lookup itself, with
+/// `127.0.0.1`/`localhost` carved out for the one channel that's real:
+/// `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"`.
 pub(crate) fn windows_browser_args() -> &'static str {
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
      --autoplay-policy=no-user-gesture-required \
-     --disable-background-networking --disable-component-update --no-pings"
+     --disable-background-networking --disable-component-update --no-pings \
+     --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost\""
 }
 
 /// [`resolve_webview_data_dir`]'s own answer — kept distinct from a bare
@@ -991,9 +1006,35 @@ mod tests {
 
     // ── Handoff 151: F268's quieting switches ──────────────────────────────
 
+    /// A double quote toggles whether whitespace splits the current token,
+    /// without itself appearing in the result - the same basic rule
+    /// `CommandLineToArgvW` (and so WebView2's own command-line parser)
+    /// applies. `split_whitespace` alone would cut the sixth switch's own
+    /// `host-resolver-rules` value in the middle of its spaces.
+    fn split_windows_command_line(s: &str) -> Vec<String> {
+        let mut tokens = Vec::new();
+        let mut current = String::new();
+        let mut in_quotes = false;
+        for c in s.chars() {
+            match c {
+                '"' => in_quotes = !in_quotes,
+                c if c.is_whitespace() && !in_quotes => {
+                    if !current.is_empty() {
+                        tokens.push(std::mem::take(&mut current));
+                    }
+                }
+                c => current.push(c),
+            }
+        }
+        if !current.is_empty() {
+            tokens.push(current);
+        }
+        tokens
+    }
+
     #[test]
-    fn windows_browser_args_repeats_wrys_default_then_adds_the_three_quieting_switches() {
-        let tokens: Vec<&str> = windows_browser_args().split_whitespace().collect();
+    fn windows_browser_args_repeats_wrys_default_then_adds_the_four_quieting_switches() {
+        let tokens = split_windows_command_line(windows_browser_args());
         assert_eq!(
             tokens,
             [
@@ -1002,9 +1043,11 @@ mod tests {
                 "--disable-background-networking",
                 "--disable-component-update",
                 "--no-pings",
+                "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost",
             ],
-            "must hold today's two arguments verbatim, then exactly the three F268 switches - \
-             nothing else"
+            "must hold today's two arguments verbatim, then exactly the four F268 switches - \
+             nothing else - and the quoted sixth switch must still parse as one argument, the \
+             way Chromium's own command-line parser will see it"
         );
     }
 
