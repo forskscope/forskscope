@@ -2233,3 +2233,19 @@ diagnostic lines and every state's OK or FAIL.
 Then the record, committed alone.
 
 **Reply:** `235ar-b4-stage-b3-round-34.md`.
+
+## B3 round 35 (2026-12-19, after reply 235ar and review 344)
+
+**Pushed:** `f7b0881d` and `21ed757f` (the diagnostics: config folder, 4656 and 4663, the 8.3
+form).
+
+**`git rebase origin/main` is off the list,** even when it happens to work. The standing step is
+the reset and the cherry-picks, so the held set is rebuilt and checked the same way every time.
+This round it did no harm: I checked, and all six held commits still match the round-22 versions.
+
+**Dispatch now:** Windows P14, normal only,
+`build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. Then as round 34 says: quote the
+diagnostic lines and every state's OK or FAIL, and propose the check's fix in the reply without
+committing it. Then the record, committed alone.
+
+**Reply:** `235as-b4-stage-b3-round-35.md`.
