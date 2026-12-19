@@ -272,3 +272,21 @@ TokenBroker count and OK or FAIL, and the timing lines. Then the new record, com
 shows the web view, and only if `normal`'s EBWebView writes are all attributed.
 
 **Reply:** `241e-f270-round-6.md`.
+
+## Round 7 (2026-12-20, after reply 241e and review 356)
+
+**Pushed:** the command-line web-view finder and the in-arm positive control (`ea2aac84`
+locally). I checked the wiring in all five states: barrier, tree, extension, one query. In
+`normal`, the EBWebView control comes before the TokenBroker filter.
+
+One minor gap, no change needed now: the creator-chain walk has no cycle guard. A reused pid
+could loop until the job's timeout. If you touch that function again, cap it at 64 steps.
+
+**Dispatch now**, as round 6 §2 says:
+- arm A: `6ddf06d6…`, two runs;
+- arm D: `a2f11101cbcf239674bacf58725dbe75f2d21d5b`, three runs.
+
+Quote everything round 6 lists, then the new record, committed alone, stating round 5's void.
+Before reporting any zero, check that its own state's completeness line found the web view.
+
+**Reply:** `241f-f270-round-7.md`.
