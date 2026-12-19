@@ -2300,3 +2300,48 @@ every state's OK or FAIL, the matched-objects line, and the `--break` run's fail
 the record, committed alone.
 
 **Reply:** `235au-b4-stage-b3-round-37.md`.
+
+## B3 round 38 (2026-12-19, after reply 235au and review 347)
+
+**Pushed:** the record `3112fb29`.
+
+The settings.json check's fix works: `normal` passed in `50456091172`, and in `--break` it fails
+at the content check, as it should.
+
+**P14 isn't accepted yet**, because of the TokenBroker writes. I've registered them as **F270**.
+- In round 35 the same build and the same runner image passed `forskscope-data folder`. Both
+  round-37 runs failed it.
+- The check prints only object names, so the writer is unknown: the web view, `forskscope.exe`,
+  or a wrongly built tree.
+
+**Also noted:** three builds of `8310df29` produced three different `sha256` values. Windows
+builds of this project aren't byte-reproducible, so `BINARY-IDENTITY:`'s hash names that run's
+binary, and the commit names the product. No action.
+
+### 1. One diagnostics commit
+
+When a state fails because of attributed writes (the four "no writes under
+%APPDATA%/%LOCALAPPDATA%" states), print for **every attributed event**:
+- the event ID, pid, image (`Process Name:`), object and access mask.
+
+Then, for **every pid that wrote**:
+- the chain from the root pid to it, each link with its 4688 `New Process Name:` and
+  `Creator Process ID:`, so a wrongly built tree shows;
+- its command line, through the harness's existing `msedgewebview2.exe` command-line print or
+  4688's `Process Command Line:` if the policy records it, with `?` otherwise. For a web-view
+  process the `--type=` and any `--enable-features`/`--disable-features` are what matter.
+
+Print only on failure; don't change any pass condition. Factor out one function the four states
+share; don't copy it four times.
+
+### 2. Dispatch after I push it
+
+Windows P14, **`normal` mode only, twice** (the repeat limit; it doesn't happen every time), on
+`build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. Quote each run's `BINARY-IDENTITY:` line,
+every state's OK or FAIL, and every diagnostic line for any state that failed. If neither run
+reproduces it, say so; don't dispatch a third.
+
+Name the writer from the lines. Propose a fix only if the cause is plain, and don't commit it.
+Then the record, committed alone.
+
+**Reply:** `235av-b4-stage-b3-round-38.md`.
