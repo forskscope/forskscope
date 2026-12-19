@@ -4917,7 +4917,15 @@ def _p14_network_audit_check(process_tree, since):
     `Process ID` already matched - so a finding like F268 names which
     process made which connection, not just the destination address.
     Logging only; `addrs`/`total`/`matched` and what they mean to a
-    caller are unchanged."""
+    caller are unchanged.
+
+    Round 30 (handoff 146, F268): also returns `src_ports`, every
+    matched event's own `Source Port:` (regardless of the loopback
+    filter `addrs` applies) - a DNS query this process made shows up
+    here as a 5156/5157 event the same way any other connection does,
+    so its own source port is what `_p14_pktmon_dns_capture`'s parsed
+    packets are cross-referenced against to say which parsed query was
+    the web view's."""
     since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
     script = f"""
 $events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=5156,5157; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
@@ -4936,6 +4944,7 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     count_m = re.search(r"---COUNT---\s*\r?\n\s*(\d+)", r.stdout)
     total = int(count_m.group(1)) if count_m else 0
     addrs = []
+    src_ports = []
     matched = 0
     for block in r.stdout.split("---EVENT---")[1:]:
         pid_m = re.search(r"Process ID:\s*(0x[0-9a-fA-F]+|\d+)", block)
@@ -4959,6 +4968,7 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
         proto_m = re.search(r"Protocol:\s*(\S+)", block)
         dport_m = re.search(r"Destination Port:\s*(\S+)", block)
         dir_m = re.search(r"Direction:\s*(\S+)", block)
+        sport_m = re.search(r"Source Port:\s*(\S+)", block)
         print(
             "_p14_network_audit_check: attributed event: "
             f"pid={pid} "
@@ -4966,12 +4976,18 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
             f"protocol={proto_m.group(1) if proto_m else '?'} "
             f"dest_addr={addr} "
             f"dest_port={dport_m.group(1) if dport_m else '?'} "
-            f"direction={dir_m.group(1) if dir_m else '?'}"
+            f"direction={dir_m.group(1) if dir_m else '?'} "
+            f"src_port={sport_m.group(1) if sport_m else '?'}"
         )
         if addr not in ("127.0.0.1", "::1", "-"):
             addrs.append(addr)
+        if sport_m:
+            try:
+                src_ports.append(int(sport_m.group(1)))
+            except ValueError:
+                pass
     print(f"_p14_network_audit_check: {total} 5156/5157 event(s) read since {since_str}, {matched} matched the process tree")
-    return addrs, total, matched
+    return addrs, total, matched, src_ports
 
 
 def _p14_fs_audit_enable(roots):
@@ -5222,6 +5238,228 @@ def _p14_f268_commandline_check(process_tree):
         print(f"_p14_f268_commandline_check: pid={pid} cmdline={' '.join(cmdline)!r}")
 
 
+_P14_DNS_CONTROL_NAME = "p14-dns-control.example.com"
+_P14_DNS_QTYPES = {1: "A", 2: "NS", 5: "CNAME", 15: "MX", 16: "TXT", 28: "AAAA", 33: "SRV", 65: "HTTPS"}
+
+
+def _p14_pktmon_dns_capture_start(scratch):
+    """Round 30 (handoff 146, F268): measures which names the web view
+    looks up while idle, using Windows' own `pktmon` - a diagnostic
+    only, no change to pass/fail either way. Returns the `.etl` path to
+    pass to `_p14_pktmon_dns_capture_stop_and_parse`, or `None` if
+    `pktmon` isn't available or either step here fails - the caller
+    then skips the measurement and continues the state as before."""
+    etl_path = scratch / "p14-dns.etl"
+    try:
+        subprocess.run(["pktmon", "filter", "remove"], capture_output=True, text=True, timeout=15)
+        r = subprocess.run(["pktmon", "filter", "add", "-p", "53"], capture_output=True, text=True, timeout=15)
+        if r.returncode != 0:
+            print(f"_p14_dns_capture: pktmon filter add failed ({r.returncode}): {r.stderr!r} - pktmon not available, continuing without the DNS measurement")
+            return None
+        r = subprocess.run(
+            ["pktmon", "start", "--capture", "--pkt-size", "0", "--file-name", str(etl_path)],
+            capture_output=True, text=True, timeout=15,
+        )
+        if r.returncode != 0:
+            print(f"_p14_dns_capture: pktmon start failed ({r.returncode}): {r.stderr!r} - pktmon not available, continuing without the DNS measurement")
+            subprocess.run(["pktmon", "filter", "remove"], capture_output=True, text=True, timeout=15)
+            return None
+        return etl_path
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"_p14_dns_capture: {exc!r} - pktmon not available, continuing without the DNS measurement")
+        return None
+
+
+def _p14_dns_positive_control():
+    """Round 30: run inside the same `pktmon` capture window the idle
+    check itself uses, confirming the capture instrument works the
+    same way `_p14_check_network_positive_control` confirms the
+    network audit - may fail to resolve (the name doesn't exist); only
+    whether the query itself was made and captured matters."""
+    try:
+        subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command",
+             f"Resolve-DnsName {_P14_DNS_CONTROL_NAME} -Type A -DnsOnly"],
+            capture_output=True, text=True, timeout=15, env=_powershell_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _p14_pktmon_dns_capture_stop_and_parse(etl_path):
+    """Stops the capture `_p14_pktmon_dns_capture_start` began,
+    converts the `.etl` to pcapng, and parses every DNS query packet
+    (QR=0) in it. Always removes the `pktmon` filter, even if a step
+    here fails, so a failed measurement never leaves the filter
+    running for the rest of this job. Returns a list of dicts: `time`
+    (float, seconds), `src_port` (int), `name` (str), `qtype` (str) -
+    empty if `etl_path` is `None` or any step fails."""
+    if etl_path is None:
+        return []
+    try:
+        subprocess.run(["pktmon", "stop"], capture_output=True, text=True, timeout=30)
+        pcap_path = etl_path.with_suffix(".pcapng")
+        r = subprocess.run(
+            ["pktmon", "etl2pcap", str(etl_path), "-o", str(pcap_path)],
+            capture_output=True, text=True, timeout=60,
+        )
+        if r.returncode != 0 or not pcap_path.exists():
+            print(f"_p14_dns_capture: pktmon etl2pcap failed ({r.returncode}): {r.stderr!r} - this run measured nothing")
+            return []
+        return _p14_parse_dns_queries_from_pcapng(pcap_path)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"_p14_dns_capture: {exc!r} - this run measured nothing")
+        return []
+    finally:
+        subprocess.run(["pktmon", "filter", "remove"], capture_output=True, text=True, timeout=15)
+
+
+def _p14_parse_if_tsresol(options, endian):
+    """pcapng Interface Description Block option 9 (`if_tsresol`): one
+    byte: if its high bit is set, resolution is `2**-(byte & 0x7F)`
+    seconds; otherwise `10**-byte`. Defaults to microseconds (`1e-6`)
+    if the option is absent, pcapng's own documented default."""
+    i = 0
+    while i + 4 <= len(options):
+        code = int.from_bytes(options[i : i + 2], endian)
+        length = int.from_bytes(options[i + 2 : i + 4], endian)
+        if code == 0:
+            break
+        value = options[i + 4 : i + 4 + length]
+        if code == 9 and value:
+            v = value[0]
+            return 2.0 ** -(v & 0x7F) if v & 0x80 else 10.0**-v
+        i += 4 + ((length + 3) & ~3)
+    return 1e-6
+
+
+def _p14_parse_dns_message(dns, src_port):
+    """Parses a DNS message's header and first question - `None` if
+    it's not a query (QR=1) or is too short to hold one. Only the
+    first question's own name/type is reported - a real stub resolver
+    query from WebView2's own Chromium network stack carries exactly
+    one."""
+    if len(dns) < 12:
+        return None
+    flags = int.from_bytes(dns[2:4], "big")
+    if (flags >> 15) & 1:  # QR=1: a response, not a query
+        return None
+    if int.from_bytes(dns[4:6], "big") < 1:  # QDCOUNT
+        return None
+    pos = 12
+    labels = []
+    while pos < len(dns):
+        length = dns[pos]
+        if length == 0:
+            pos += 1
+            break
+        if length & 0xC0:  # a compression pointer - not expected in a question name
+            return None
+        labels.append(dns[pos + 1 : pos + 1 + length].decode("ascii", errors="replace"))
+        pos += 1 + length
+    if pos + 4 > len(dns):
+        return None
+    qtype_num = int.from_bytes(dns[pos : pos + 2], "big")
+    return {"src_port": src_port, "name": ".".join(labels), "qtype": _P14_DNS_QTYPES.get(qtype_num, str(qtype_num))}
+
+
+def _p14_parse_dns_query_packet(packet):
+    """Ethernet (an optional single VLAN tag), then IPv4 or IPv6, then
+    UDP on port 53 either direction, then a DNS query - `None` if the
+    packet isn't that shape at every layer."""
+    if len(packet) < 14:
+        return None
+    eth_type = int.from_bytes(packet[12:14], "big")
+    offset = 14
+    if eth_type == 0x8100:
+        if len(packet) < 18:
+            return None
+        eth_type = int.from_bytes(packet[16:18], "big")
+        offset = 18
+    if eth_type == 0x0800:  # IPv4
+        if len(packet) < offset + 20:
+            return None
+        ihl = (packet[offset] & 0x0F) * 4
+        proto = packet[offset + 9]
+        if proto != 17:  # UDP
+            return None
+        udp_offset = offset + ihl
+    elif eth_type == 0x86DD:  # IPv6
+        if len(packet) < offset + 40:
+            return None
+        if packet[offset + 6] != 17:  # Next Header: UDP
+            return None
+        udp_offset = offset + 40
+    else:
+        return None
+    if len(packet) < udp_offset + 8:
+        return None
+    src_port = int.from_bytes(packet[udp_offset : udp_offset + 2], "big")
+    dst_port = int.from_bytes(packet[udp_offset + 2 : udp_offset + 4], "big")
+    if 53 not in (src_port, dst_port):
+        return None
+    return _p14_parse_dns_message(packet[udp_offset + 8 :], src_port)
+
+
+def _p14_parse_dns_queries_from_pcapng(pcap_path):
+    """A minimal pcapng reader - Section Header and Interface
+    Description blocks for byte order/timestamp resolution, Enhanced
+    Packet Blocks for the captured frames themselves - no third-party
+    package assumed to be on the runner. Stops at the first malformed
+    block rather than looping forever on bad lengths."""
+    data = pcap_path.read_bytes()
+    results = []
+    offset = 0
+    endian = "little"
+    tsresol = 1e-6
+    while offset + 12 <= len(data):
+        # 0x0A0D0D0A's own bytes are palindromic, so reading it with
+        # last block's endianness (or the "little" default, before any
+        # Section Header Block has been seen) always gives the same
+        # value either way.
+        block_type = int.from_bytes(data[offset : offset + 4], endian)
+        if block_type == 0x0A0D0D0A:
+            magic = data[offset + 8 : offset + 12]
+            endian = "little" if magic == b"\x4d\x3c\x2b\x1a" else "big"
+        block_len = int.from_bytes(data[offset + 4 : offset + 8], endian)
+        if block_len < 12 or offset + block_len > len(data):
+            break
+        body = data[offset + 8 : offset + block_len - 4]
+        if block_type == 0x00000001 and len(body) >= 8:  # Interface Description Block
+            tsresol = _p14_parse_if_tsresol(body[8:], endian)
+        elif block_type == 0x00000006 and len(body) >= 20:  # Enhanced Packet Block
+            ts_high = int.from_bytes(body[4:8], endian)
+            ts_low = int.from_bytes(body[8:12], endian)
+            cap_len = int.from_bytes(body[12:16], endian)
+            packet = body[20 : 20 + cap_len]
+            query = _p14_parse_dns_query_packet(packet)
+            if query is not None:
+                query["time"] = ((ts_high << 32) | ts_low) * tsresol
+                results.append(query)
+        offset += block_len
+    return results
+
+
+def _p14_report_dns_queries(queries, attributed_src_ports):
+    """Prints each parsed query (time, source port, name, type),
+    marking one whose source port matches an attributed 5156/5157
+    event as the web view's own. Handoff 146 round 30's own exact
+    wording for an empty/uncontrolled capture: if the positive
+    control's own name never shows up, this run measured nothing,
+    whether that's because the capture is empty or because it's not."""
+    control_seen = False
+    for q in queries:
+        marker = " web-view" if q["src_port"] in attributed_src_ports else ""
+        print(
+            "_p14_dns_capture: query "
+            f"time={q['time']:.6f} src_port={q['src_port']} name={q['name']} type={q['qtype']}{marker}"
+        )
+        if q["name"].rstrip(".").lower() == _P14_DNS_CONTROL_NAME:
+            control_seen = True
+    if not control_seen:
+        print("_p14_dns_capture: the DNS capture saw nothing; this run measured nothing")
+
+
 def _p14_state_normal(binary, scratch, break_mode, roots):
     """Normal launch: a real Settings change (the *Hide hidden files*
     checkbox, via UIA's Toggle pattern) is made and quit through a real
@@ -5241,21 +5479,33 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     reached the browser process, so they measured nothing
     (`49696310802`). `_p14_f268_commandline_check` stays as a plain,
     always-on diagnostic print, no pass/fail - handoff 151's own
-    acceptance quotes it to show its three new switches arrived."""
+    acceptance quotes it to show its three new switches arrived.
+
+    Round 30 (handoff 146, F268): a `pktmon` DNS capture spans the same
+    idle window the network audit itself covers (started before
+    `launch`, stopped and parsed right before the idle check reads the
+    audit log) - which names the web view looks up while idle, not
+    just which raw addresses. Measurement only, like the command-line
+    check above - it never affects this state's own pass/fail."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
+    dns_etl = _p14_pktmon_dns_capture_start(scratch)
     proc = launch(binary, [], scratch)
     quit_ok = False
     try:
         try:
             app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
         except RuntimeError as exc:
+            _p14_pktmon_dns_capture_stop_and_parse(dns_etl)
             return f"normal: {exc}"
 
         idle_tree = _p14_process_tree(proc.pid, since)
         _p14_f268_commandline_check(idle_tree)
-        idle_addrs, _idle_total, _idle_matched = _p14_network_audit_check(idle_tree, since)
+        _p14_dns_positive_control()
+        dns_queries = _p14_pktmon_dns_capture_stop_and_parse(dns_etl)
+        idle_addrs, _idle_total, _idle_matched, idle_src_ports = _p14_network_audit_check(idle_tree, since)
+        _p14_report_dns_queries(dns_queries, idle_src_ports)
         if idle_addrs:
             return f"normal, network while idle: {idle_addrs!r}"
 
@@ -5273,7 +5523,7 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
         control_total_seen = 0
         while time.monotonic() < deadline and not control_addrs:
             control_tree = _p14_process_tree(proc.pid, since_control)
-            control_addrs, control_total, _control_matched = _p14_network_audit_check(control_tree, since_control)
+            control_addrs, control_total, _control_matched, _control_src_ports = _p14_network_audit_check(control_tree, since_control)
             control_total_seen = max(control_total_seen, control_total)
             if not control_addrs:
                 time.sleep(0.5)
@@ -5617,6 +5867,20 @@ def p14(binary, break_mode=False):
     `msedgewebview2.exe` process's own command line
     (`_p14_f268_commandline_check`), now as a plain diagnostic with no
     pass/fail, quoted by handoff 151's own acceptance instead.
+
+    Round 30 (handoff 146, F268): the **normal** state also captures
+    DNS packets during the same idle window, with Windows' own
+    `pktmon` (`_p14_pktmon_dns_capture_start`/`_stop_and_parse`),
+    printing every query's own time, source port, name and type
+    (`_p14_report_dns_queries`) - a diagnostic only, like the
+    command-line check, never affecting pass/fail. A query whose
+    source port matches an attributed 5156/5157 event is marked as the
+    web view's own. A positive control (a `Resolve-DnsName` lookup of a
+    name that need not resolve) inside the same window confirms the
+    capture itself works; if that name never appears in the parsed
+    output, this run measured nothing, and says so. If `pktmon` itself
+    isn't available or fails to start, the state continues exactly as
+    it did before this round.
     """
     appdata = os.environ.get("APPDATA")
     localappdata = os.environ.get("LOCALAPPDATA")
