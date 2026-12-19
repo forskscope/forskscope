@@ -5486,7 +5486,16 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     `launch`, stopped and parsed right before the idle check reads the
     audit log) - which names the web view looks up while idle, not
     just which raw addresses. Measurement only, like the command-line
-    check above - it never affects this state's own pass/fail."""
+    check above - it never affects this state's own pass/fail.
+
+    Round 31 (handoff 146, F268): that idle window used to span only
+    launch-to-window-found - too short to see periodic traffic, when
+    F268's own promise covers the whole time the app sits idle, not
+    just its first moment. A 60s dwell, touching nothing, now sits
+    between finding the window and reading either the network audit or
+    the DNS capture; the positive control (both the existing network
+    one and the DNS one) runs at the end of the dwell, inside the same
+    window it measures, not before it."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
@@ -5502,6 +5511,13 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
 
         idle_tree = _p14_process_tree(proc.pid, since)
         _p14_f268_commandline_check(idle_tree)
+
+        dwell_start = datetime.now(timezone.utc)
+        print(f"_p14_state_normal: idle dwell starting at {dwell_start.isoformat()}")
+        time.sleep(60)
+        dwell_end = datetime.now(timezone.utc)
+        print(f"_p14_state_normal: idle dwell ending at {dwell_end.isoformat()}")
+
         _p14_dns_positive_control()
         dns_queries = _p14_pktmon_dns_capture_stop_and_parse(dns_etl)
         idle_addrs, _idle_total, _idle_matched, idle_src_ports = _p14_network_audit_check(idle_tree, since)
