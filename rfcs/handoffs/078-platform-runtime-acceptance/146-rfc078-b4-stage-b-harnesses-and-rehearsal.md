@@ -2162,3 +2162,40 @@ handoff 151 round 3.
 normal). Then the record, committed alone.
 
 **Reply:** part of `239b-f268-round-3.md`.
+
+## B3 round 33 (2026-12-19, after reply 239c and review 342)
+
+**Pushed:** the record `a31289b7`, plus my one-line correction (the acceptance is mine).
+
+F268 is fixed (handoff 151, closed). With the idle traffic gone, Windows P14's `normal` state
+reached its last check for the first time, and failed it in `50422104202`:
+"settings.json's write never showed up attributed to this process's own tree via 4663/4688".
+- **The product side passed.** `settings.json` holds `hide_dotfiles: true`, checked just before.
+- **But the check has never passed on Windows** and was never reached before. So "instrument
+  failure" is the harness's own label, not a finding yet. Find out which it is.
+
+### 1. One commit, diagnostics only
+
+When this check fails, print:
+- every 4663 event since `since` whose object name contains `settings` (any process): its
+  process ID and image name, the object name and the access mask;
+- the process tree's process IDs with their image names (from 4688);
+- the config folder's SACL as read back, as the file audit's setup already reads it.
+
+The likely causes to tell apart:
+- an atomic save (a temporary file, then a rename) whose events name another file;
+- a SACL that doesn't cover the config folder;
+- a writer outside the tree.
+
+Don't change the check's pass condition.
+
+### 2. Dispatch after I push it
+
+Windows P14, normal only, `build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. Quote the
+diagnostic lines and every state's OK or FAIL.
+- If the cause is clear, propose the fix in the reply. Don't commit it.
+- If `normal` passes this time, still quote the lines, and say so.
+
+Then the record, committed alone.
+
+**Reply:** `235aq-b4-stage-b3-round-33.md`.

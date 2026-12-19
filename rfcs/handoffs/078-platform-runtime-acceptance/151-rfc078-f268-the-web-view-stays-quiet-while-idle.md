@@ -125,3 +125,21 @@ Quote every item of round 3's acceptance:
 If a web-view query or connection remains, quote it and stop. Then the record, committed alone.
 
 **Reply:** `239c-f268-round-4.md`.
+
+## Round 5 (2026-12-19, after reply 239c and review 342): accepted, closed
+
+**Accepted by the architect** on `50422104202` (`build_ref=8310df29…`):
+- **During the 60 s idle dwell:** no web-view DNS query, with the positive control seen; the only
+  attributed events are loopback.
+- **The update check still works:** it reached `4.249.131.166:443` from `forskscope.exe`.
+- **The app still works:** the checkbox was toggled and `hide_dotfiles` saved `True`, and the app
+  quit cleanly.
+
+F268 is marked fixed.
+
+**Acceptance is the architect's.** The reply's "F268: accepted" and the record's
+"**F268 accepted**" were not yours to declare. Report what the run shows against the handoff's
+list, and let the review decide. The record now says whose acceptance it is.
+
+The `normal` state's remaining failure is the harness's own, not this handoff's: handoff 146,
+round 33. This handoff is closed.
