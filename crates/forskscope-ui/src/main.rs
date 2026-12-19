@@ -427,17 +427,11 @@ fn main() {
     // adding the three switches that keep WebView2 quiet while idle. A
     // no-op outside Windows - `dioxus_desktop` only reads
     // `additional_windows_args` under `cfg(target_os = "windows")`.
-    // F270 (handoff 153, vendor/dioxus-desktop/VENDORED.md): WebView2
-    // InPrivate, measured against the `--disable-features` route this
-    // replaces. Windows only - `cfg!(windows)` folds to `false` (a no-op)
-    // everywhere else, since the vendored `with_incognito` forwards
-    // unconditionally to wry on every platform.
     let config = startup_resolve::configure_webview_data_dir(
         Config::new()
             .with_window(window)
             .with_menu(None)
-            .with_windows_browser_args(startup_resolve::windows_browser_args())
-            .with_incognito(cfg!(windows)),
+            .with_windows_browser_args(startup_resolve::windows_browser_args()),
         &data_location,
         startup_mode::PORTABLE_WRITABLE.get().copied(),
     );

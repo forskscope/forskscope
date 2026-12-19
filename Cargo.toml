@@ -12,7 +12,7 @@ members = [
 # .git-exclude holds other projects' own clones (e.g. sheets-diff-rs) that
 # are not part of this workspace; without this, cargo in one of them
 # believes it belongs to this workspace instead of its own.
-exclude = [".git-exclude", "vendor/dioxus-desktop"]
+exclude = [".git-exclude"]
 
 [workspace.package]
 version = "0.205.1"
@@ -116,8 +116,5 @@ lto = true
 strip = true
 
 # F179: muda 0.17.2 with its libxdo dependency removed. See vendor/README.md.
-# F270: dioxus-desktop 0.7.9 with an incognito switch added, forwarding to
-# wry's own with_incognito. See vendor/dioxus-desktop/VENDORED.md.
 [patch.crates-io]
 muda = { path = "vendor/muda" }
-dioxus-desktop = { path = "vendor/dioxus-desktop" }
