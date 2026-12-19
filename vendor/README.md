@@ -63,3 +63,13 @@ depend on), `libxdo` is opt-in upstream and this patch is no longer needed:
 delete `vendor/muda/` and the `[patch.crates-io]` entry in the workspace
 `Cargo.toml`. `cargo xtask audit-deps` checks for this condition on every run
 and fails, naming it, once it is met — see `xtask/src/main.rs`.
+
+## `dioxus-desktop` — F270
+
+**Why it exists.** Neither `dioxus-desktop` nor wry's own Rust API exposed
+through it lets ForskScope turn on WebView2's InPrivate mode, needed to
+measure whether it stops the web view from writing Windows' own
+account-token cache (handoff 153, after the `--disable-features` route
+closed - round 7, review 357). One field and one method, mirroring wry's
+own `with_incognito`, forward it through. Full provenance, diff and
+deletion condition: `vendor/dioxus-desktop/VENDORED.md`.
