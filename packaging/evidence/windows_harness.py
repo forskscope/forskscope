@@ -5190,6 +5190,108 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     return tree
 
 
+def _p14_find_webview_by_cmdline(since):
+    """Handoff 153 round 6 (F270): finds every `msedgewebview2.exe`
+    process by its own command line, not only by walking 4688's own
+    creator-pid chain from `forskscope.exe`'s own pid -
+    `_p14_process_tree` does the latter, and round 5's own arm D found
+    the web view's own writes going `foreign`: the 29-name experiment
+    somehow changed how its processes are parented, so the chain from
+    the root pid never reached them.
+
+    Queries 4688 for events since `since` whose own `New Process Name:`
+    ends in `msedgewebview2.exe` and whose own `Process Command Line:`
+    contains `--webview-exe-name=forskscope.exe` - WebView2's own
+    marker for "this is the web view belonging to an app named
+    forskscope.exe", independent of its own actual parent pid. Returns
+    `(matches, children_of, images, creator_of)`: `matches` is a list
+    of `(pid, creator_pid, cmdline)` for each one found; the other
+    three are 4688-wide maps (not scoped to the match), so a caller
+    can walk descendants and the chain of creators back to an existing
+    tree."""
+    since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4688; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
+    )
+    children_of = {}
+    images = {}
+    creator_of = {}
+    matches = []
+    for block in r.stdout.split("---EVENT---"):
+        pid_m = re.search(r"New Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        ppid_m = re.search(r"Creator Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        if not pid_m or not ppid_m:
+            continue
+        try:
+            pid = int(pid_m.group(1), 16)
+            ppid = int(ppid_m.group(1), 16)
+        except ValueError:
+            continue
+        children_of.setdefault(ppid, set()).add(pid)
+        creator_of[pid] = ppid
+        name_m = re.search(r"New Process Name:\s*(.+)", block)
+        name = name_m.group(1).strip() if name_m else ""
+        if name:
+            images[pid] = name
+        cmdline_m = re.search(r"Process Command Line:\s*(.*)", block)
+        cmdline = cmdline_m.group(1).strip() if cmdline_m else ""
+        if name.lower().endswith("msedgewebview2.exe") and "--webview-exe-name=forskscope.exe" in cmdline:
+            matches.append((pid, ppid, cmdline))
+    return matches, children_of, images, creator_of
+
+
+def _p14_extend_tree_with_webview(label, process_tree, since):
+    """Handoff 153 round 6 (F270): extends `process_tree` with every
+    web-view process `_p14_find_webview_by_cmdline` finds that the
+    tree didn't already have, plus its own descendants - and the
+    in-arm positive control review 355 asked for: fails as an
+    instrument failure if no web-view process is found by command line
+    at all, which round 5's own arm A/D asymmetry showed is possible.
+
+    Prints one completeness line always (how many found, how many
+    already in the tree), and, for each one missing, its own pid,
+    creator pid, creator image, first 300 characters of its own
+    command line, and the chain of creators back to the first pid
+    already in `process_tree` or with no 4688 event of its own - so a
+    reader can see why the original chain missed it."""
+    matches, children_of, images, creator_of = _p14_find_webview_by_cmdline(since)
+    already = sum(1 for pid, _, _ in matches if pid in process_tree)
+    print(f"{label}: web-view completeness: {len(matches)} web-view process(es) found by command line, {already} already in this process's own tree")
+    extended = set(process_tree)
+    for pid, ppid, cmdline in matches:
+        if pid in process_tree:
+            continue
+        chain = []
+        cur = pid
+        while True:
+            creator = creator_of.get(cur)
+            if creator is None:
+                chain.append((cur, creator, "?"))
+                break
+            chain.append((cur, creator, images.get(creator, "?")))
+            if creator in process_tree or creator not in creator_of:
+                break
+            cur = creator
+        print(f"{label}: web-view not in tree: pid={pid} creator_pid={ppid} cmdline={cmdline[:300]!r} chain={chain!r}")
+        frontier = [pid]
+        extended.add(pid)
+        while frontier:
+            p = frontier.pop()
+            for c in children_of.get(p, ()):
+                if c not in extended:
+                    extended.add(c)
+                    frontier.append(c)
+    if not matches:
+        return extended, f"{label}: instrument: no web-view process found by command line at all - the in-arm positive control failed"
+    return extended, None
+
+
 def _p14_fs_audit_check(roots, since, process_tree):
     """Queries the Security event log for 4663 (file-system object
     access) events logged at or after `since`, under any of `roots`,
@@ -6073,8 +6175,21 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
     # could drop a child, turning its own TokenBroker write into a
     # false `foreign` zero, the very thing the barrier exists to stop.
     process_tree = _p14_process_tree(proc.pid, since)
+    # Round 6 (handoff 153, F270, review 355): arm D's web view fell
+    # outside the 4688 chain from the root pid - found by command line
+    # instead, and its own descendants added, before the one query.
+    process_tree, webview_err = _p14_extend_tree_with_webview("normal", process_tree, since)
+    if webview_err is not None:
+        return webview_err
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
+    # Round 6: the in-arm positive control's other half - if any write
+    # under the web view's own default folder is still unattributed
+    # after extending the tree, the instrument, not the product, is
+    # still missing it.
+    ebwebview_foreign = [f for f in foreign if "\\forskscope\\ebwebview\\" in f[1].lower()]
+    if ebwebview_foreign:
+        return f"normal: instrument: {len(ebwebview_foreign)} write(s) under %LOCALAPPDATA%\\forskscope\\EBWebView\\ still unattributed after extending the tree: {ebwebview_foreign[:10]!r}"
     tokenbroker_err = _p14_tokenbroker_check("normal", attributed, localappdata, since, launch_time, quit_time)
     if tokenbroker_err is not None:
         return tokenbroker_err
@@ -6171,6 +6286,11 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
     # Round 4 (handoff 153, F270): built after the barrier, not before -
     # see `_p14_state_normal`'s own docstring for why.
     process_tree = _p14_process_tree(proc.pid, since)
+    # Round 6 (handoff 153, F270, review 355): see `_p14_state_normal`'s
+    # own comment for why.
+    process_tree, webview_err = _p14_extend_tree_with_webview("forskscope-data folder", process_tree, since)
+    if webview_err is not None:
+        return webview_err
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
     tokenbroker_err = _p14_tokenbroker_check("forskscope-data folder", attributed, localappdata, since, launch_time, quit_time)
@@ -6218,6 +6338,11 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots, loc
     # Round 4 (handoff 153, F270): built after the barrier, not before -
     # see `_p14_state_normal`'s own docstring for why.
     process_tree = _p14_process_tree(proc.pid, since)
+    # Round 6 (handoff 153, F270, review 355): see `_p14_state_normal`'s
+    # own comment for why.
+    process_tree, webview_err = _p14_extend_tree_with_webview("--data-dir (not-yet-existing)", process_tree, since)
+    if webview_err is not None:
+        return webview_err
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
     tokenbroker_err = _p14_tokenbroker_check("--data-dir (not-yet-existing)", attributed, localappdata, since, launch_time, quit_time)
@@ -6311,6 +6436,11 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots, localap
             # Round 4 (handoff 153, F270): built after the barrier, not
             # before - see `_p14_state_normal`'s own docstring for why.
             process_tree = _p14_process_tree(proc.pid, since)
+            # Round 6 (handoff 153, F270, review 355): see
+            # `_p14_state_normal`'s own comment for why.
+            process_tree, webview_err = _p14_extend_tree_with_webview("--data-dir (non-writable)", process_tree, since)
+            if webview_err is not None:
+                return webview_err
             attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
             foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
             tokenbroker_err = _p14_tokenbroker_check("--data-dir (non-writable)", attributed, localappdata, since, launch_time, quit_time)
@@ -6433,6 +6563,11 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
             # Round 4 (handoff 153, F270): built after the barrier, not
             # before - see `_p14_state_normal`'s own docstring for why.
             process_tree = _p14_process_tree(proc.pid, since)
+            # Round 6 (handoff 153, F270, review 355): see
+            # `_p14_state_normal`'s own comment for why.
+            process_tree, webview_err = _p14_extend_tree_with_webview("--private", process_tree, since)
+            if webview_err is not None:
+                return webview_err
             attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
             foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
             tokenbroker_err = _p14_tokenbroker_check("--private", attributed, localappdata, since, launch_time, quit_time)
