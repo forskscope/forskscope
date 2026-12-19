@@ -2249,3 +2249,42 @@ diagnostic lines and every state's OK or FAIL, and propose the check's fix in th
 committing it. Then the record, committed alone.
 
 **Reply:** `235as-b4-stage-b3-round-35.md`.
+
+## B3 round 36 (2026-12-19, after reply 235as and review 345)
+
+**Pushed:** the record `da968538`.
+
+**The cause is settled** (run `50453100110`, which I read myself):
+- The SACL covers the config folder, and `forskscope.exe` (pid 1432) is the only writer.
+- Its events name the folder or `.tmpVhJvEk`, the save's temporary file.
+- No event names `settings.json`.
+
+So the check, not the product, is wrong. The content check before it is real proof that the save
+happened: `clear_config_dir` empties the folder before launch, and afterward `hide_dotfiles` reads
+back `True`.
+
+### 1. The fix: one commit
+
+Replace the filename test with this. It is tighter than reply 235as's proposal in three ways:
+- **A file inside the folder, not the folder itself.** The folder's own `0x2` (add file) event
+  must not count. The match is `config_dir + "\\"` as a prefix, so a sibling such as
+  `forskscope-data` can't match either.
+- **The 8.3 form counts too.** Use `_p14_short_path_form`, the same way the diagnostics do.
+- **Case-insensitive.**
+
+Print the matched objects on success, one line, the first ten. Keep the diagnostics on failure,
+and change the failure message to "no file inside the config folder was ever written by this
+process's own tree". Update `_p14_state_normal`'s docstring with why: the save is a temporary
+file plus a rename, and Windows records the rename only against the temporary name.
+
+`--break` still skips the toggle, so the content check fails first. That is unchanged, and no
+branch passes only under `--break`.
+
+### 2. Dispatch after I push it
+
+Windows P14, **all states, both `normal` and `--break`**, on
+`build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. Quote each run's `BINARY-IDENTITY:` line,
+every state's OK or FAIL, the matched-objects line, and the `--break` run's failure lines. Then
+the record, committed alone. Report the evidence; the verdict on P14 is mine.
+
+**Reply:** `235at-b4-stage-b3-round-36.md`.
