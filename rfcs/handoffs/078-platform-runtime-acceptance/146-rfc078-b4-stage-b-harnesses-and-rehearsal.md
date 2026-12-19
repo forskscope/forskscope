@@ -2393,3 +2393,11 @@ the lines. Propose a fix only if the cause is plain, and don't commit it. Then t
 committed alone.
 
 **Reply:** `235ax-b4-stage-b3-round-40.md`.
+
+## B3 round 41 (2026-12-19, after reply 235ax and review 350)
+
+**Pushed:** the record `1bb50d81`.
+
+The writer is named and confirmed from both logs. F270's fix and its measurement are now
+**handoff 153**; this handoff doesn't carry them. P14's verdict waits on handoff 153's outcome.
+No B3 work this round. Reply to handoff 153 at `241-f270-account-broker.md`.

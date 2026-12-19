@@ -214,6 +214,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-091, F265 and F266: the temporary folder is removed (handoff 150)](./handoffs/091-portable-and-private-modes/150-rfc091-f265-f266-the-temporary-folder-is-removed.md)
 - [RFC-078, F268: the web view stays quiet while idle (handoff 151)](./handoffs/078-platform-runtime-acceptance/151-rfc078-f268-the-web-view-stays-quiet-while-idle.md)
 - [RFC-091, F266 and F269: on Windows a watcher removes the temporary folder (handoff 152)](./handoffs/091-portable-and-private-modes/152-rfc091-f266-f269-a-watcher-removes-the-temporary-folder.md)
+- [RFC-078, F270: the web view leaves Windows' account broker alone (handoff 153)](./handoffs/078-platform-runtime-acceptance/153-rfc078-f270-the-web-view-leaves-the-account-broker-alone.md)
 - [RFC-092 comparison reports (handoff 084)](./handoffs/092-comparison-reports/084-rfc092-comparison-reports.md)
 - [RFC-093 crate boundaries (handoff 086)](./handoffs/093-crate-boundaries/086-rfc093-crate-boundaries.md)
 - [RFC-094 headless comparison (handoff 087)](./handoffs/094-headless-comparison-for-scripts-and-agents/087-rfc094-headless-comparison.md)
