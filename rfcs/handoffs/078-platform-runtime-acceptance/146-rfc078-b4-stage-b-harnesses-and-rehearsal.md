@@ -2067,7 +2067,7 @@ A normal run that fails is reported, not re-run. Then the record, committed alon
 
 **Pushed:**
 - `abad9327` → `6ad80887`: the watcher's working directory;
-- `e33f3c18` → `2c1c9e1c`: the record.
+- `e33f3c18` → `ba58750e`: the record.
 
 Your local `main`: the six held commits stay on top.
 
