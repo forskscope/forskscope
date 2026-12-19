@@ -2199,3 +2199,37 @@ diagnostic lines and every state's OK or FAIL.
 Then the record, committed alone.
 
 **Reply:** `235aq-b4-stage-b3-round-33.md`.
+
+## B3 round 34 (2026-12-19, after reply 235aq and review 343)
+
+**Not pushed yet:** `20368acb`. Its "settings" filter would miss the likeliest cause.
+- `settings.json` is saved by `forskscope_edit::save::atomic_replace`
+  (`crates/forskscope-edit/src/save.rs`), which writes a `tempfile::Builder::new()` file and
+  renames it onto the target.
+- That temporary file's default name is `.tmp` plus random characters, with no "settings" in it.
+- So the write events probably name `.tmpXXXXXX`, and a first save gives `settings.json` itself no
+  event at all. The filter would print nothing, which would look the same as a SACL gap.
+
+### 1. One more commit, on top of `20368acb`
+
+- **Filter 4663 by the config folder, not by "settings".** Print every event whose `Object Name:`
+  is inside `resolve_config_dir()`. Compare case-insensitively, and also match the 8.3 short form
+  if the folder resolves through one (the runner's `RUNNER~1`).
+- **Print 4656 too,** if the SACL setup produces it, for the same folder.
+- **Print 4663 events for objects in the config folder** whatever their access mask, so a
+  rename's `DELETE` on the temporary file shows.
+
+Keep printing only when the check fails.
+
+### 2. Dispatch after I push both
+
+Windows P14, normal only, `build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. Quote the
+diagnostic lines and every state's OK or FAIL.
+- If the events name a `.tmp*` file by a process-tree PID, the cause is the atomic save. Propose
+  the check's fix in the reply, for example "a write in the config folder by the tree, followed by
+  `settings.json` existing with the saved value". Don't commit it.
+- If nothing in the config folder shows at all, look at the SACL lines.
+
+Then the record, committed alone.
+
+**Reply:** `235ar-b4-stage-b3-round-34.md`.
