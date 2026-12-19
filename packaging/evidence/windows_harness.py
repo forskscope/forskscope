@@ -6252,6 +6252,13 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
     only the setup above does) then fails for a real reason, because
     home receives the normal-launch write instead.
 
+    Round 10 (handoff 153, F270, review 359): closes through the real
+    window (`connect`/`_p14_quit_app`), not `terminate()` - round 9
+    found every TokenBroker write in this state came 0.13-0.29s after
+    a kill, never from a clean close. This state now tests the user's
+    own path; a dedicated `F270 kill probe` state, run last, is the
+    positive control for the kill hypothesis itself.
+
     Round 41 (handoff 153, F270): `_p14_tokenbroker_check` runs first,
     right after `process_tree` is available and before every other
     check below, including this state's own broad attribution check -
@@ -6272,30 +6279,43 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
         (program_dir / "forskscope-data").mkdir()
     marker_dir = program_dir / "forskscope-data"
 
-    since = datetime.now(timezone.utc)
-    proc = launch(program_binary, [], scratch)
-    launch_time = datetime.now(timezone.utc).timestamp()
-    time.sleep(6)
-    terminate(proc)
-    quit_time = datetime.now(timezone.utc).timestamp()
-    if not _p14_security_log_covers(since):
-        return "forskscope-data folder: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    marker_name, barrier_err = _p14_security_log_barrier(localappdata)
-    if barrier_err is not None:
-        return f"forskscope-data folder: {barrier_err}"
-    # Round 4 (handoff 153, F270): built after the barrier, not before -
-    # see `_p14_state_normal`'s own docstring for why.
-    process_tree = _p14_process_tree(proc.pid, since)
-    # Round 6 (handoff 153, F270, review 355): see `_p14_state_normal`'s
-    # own comment for why.
-    process_tree, webview_err = _p14_extend_tree_with_webview("forskscope-data folder", process_tree, since)
-    if webview_err is not None:
-        return webview_err
-    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
-    foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
-    tokenbroker_err = _p14_tokenbroker_check("forskscope-data folder", attributed, localappdata, since, launch_time, quit_time)
+    proc = None
+    quit_ok = False
+    try:
+        since = datetime.now(timezone.utc)
+        proc = launch(program_binary, [], scratch)
+        launch_time = datetime.now(timezone.utc).timestamp()
+        try:
+            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+        except RuntimeError as exc:
+            return f"forskscope-data folder: {exc}"
+        time.sleep(6)
+        quit_ok = _p14_quit_app(win, proc)
+        quit_time = datetime.now(timezone.utc).timestamp()
+        log_covered = _p14_security_log_covers(since)
+        marker_name, barrier_err = _p14_security_log_barrier(localappdata)
+        if barrier_err is not None:
+            return f"forskscope-data folder: {barrier_err}"
+        # Round 4 (handoff 153, F270): built after the barrier, not
+        # before - see `_p14_state_normal`'s own docstring for why.
+        process_tree = _p14_process_tree(proc.pid, since)
+        # Round 6 (handoff 153, F270, review 355): see
+        # `_p14_state_normal`'s own comment for why.
+        process_tree, webview_err = _p14_extend_tree_with_webview("forskscope-data folder", process_tree, since)
+        if webview_err is not None:
+            return webview_err
+        attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+        foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
+        tokenbroker_err = _p14_tokenbroker_check("forskscope-data folder", attributed, localappdata, since, launch_time, quit_time)
+    finally:
+        if not quit_ok and proc is not None:
+            terminate(proc)
     if tokenbroker_err is not None:
         return tokenbroker_err
+    if not quit_ok:
+        return "forskscope-data folder: closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
+    if not log_covered:
+        return "forskscope-data folder: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     if foreign:
         print(f"forskscope-data folder: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
@@ -6313,6 +6333,10 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots, loc
     omitted entirely, so home receives the normal-launch write and the
     unconditional check below fails for that real reason.
 
+    Round 10 (handoff 153, F270, review 359): closes through the real
+    window, not `terminate()` - see
+    `_p14_state_forskscope_data_folder`'s own docstring for why.
+
     Round 41 (handoff 153, F270): `_p14_tokenbroker_check` runs first,
     right after `process_tree` is available and before every other
     check below - see `_p14_state_forskscope_data_folder`'s own
@@ -6323,31 +6347,44 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots, loc
     attribution check below it - see
     `_p14_state_forskscope_data_folder`'s own docstring for why."""
     data_dir = scratch / "datadir-new" / "not-yet-existing"
-    since = datetime.now(timezone.utc)
-    args = [] if break_mode else ["--data-dir", str(data_dir)]
-    proc = launch(binary, args, scratch)
-    launch_time = datetime.now(timezone.utc).timestamp()
-    time.sleep(6)
-    terminate(proc)
-    quit_time = datetime.now(timezone.utc).timestamp()
-    if not _p14_security_log_covers(since):
-        return "--data-dir (not-yet-existing): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    marker_name, barrier_err = _p14_security_log_barrier(localappdata)
-    if barrier_err is not None:
-        return f"--data-dir (not-yet-existing): {barrier_err}"
-    # Round 4 (handoff 153, F270): built after the barrier, not before -
-    # see `_p14_state_normal`'s own docstring for why.
-    process_tree = _p14_process_tree(proc.pid, since)
-    # Round 6 (handoff 153, F270, review 355): see `_p14_state_normal`'s
-    # own comment for why.
-    process_tree, webview_err = _p14_extend_tree_with_webview("--data-dir (not-yet-existing)", process_tree, since)
-    if webview_err is not None:
-        return webview_err
-    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
-    foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
-    tokenbroker_err = _p14_tokenbroker_check("--data-dir (not-yet-existing)", attributed, localappdata, since, launch_time, quit_time)
+    proc = None
+    quit_ok = False
+    try:
+        since = datetime.now(timezone.utc)
+        args = [] if break_mode else ["--data-dir", str(data_dir)]
+        proc = launch(binary, args, scratch)
+        launch_time = datetime.now(timezone.utc).timestamp()
+        try:
+            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+        except RuntimeError as exc:
+            return f"--data-dir (not-yet-existing): {exc}"
+        time.sleep(6)
+        quit_ok = _p14_quit_app(win, proc)
+        quit_time = datetime.now(timezone.utc).timestamp()
+        log_covered = _p14_security_log_covers(since)
+        marker_name, barrier_err = _p14_security_log_barrier(localappdata)
+        if barrier_err is not None:
+            return f"--data-dir (not-yet-existing): {barrier_err}"
+        # Round 4 (handoff 153, F270): built after the barrier, not
+        # before - see `_p14_state_normal`'s own docstring for why.
+        process_tree = _p14_process_tree(proc.pid, since)
+        # Round 6 (handoff 153, F270, review 355): see
+        # `_p14_state_normal`'s own comment for why.
+        process_tree, webview_err = _p14_extend_tree_with_webview("--data-dir (not-yet-existing)", process_tree, since)
+        if webview_err is not None:
+            return webview_err
+        attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+        foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
+        tokenbroker_err = _p14_tokenbroker_check("--data-dir (not-yet-existing)", attributed, localappdata, since, launch_time, quit_time)
+    finally:
+        if not quit_ok and proc is not None:
+            terminate(proc)
     if tokenbroker_err is not None:
         return tokenbroker_err
+    if not quit_ok:
+        return "--data-dir (not-yet-existing): closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
+    if not log_covered:
+        return "--data-dir (not-yet-existing): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     if foreign:
         print(f"--data-dir (not-yet-existing): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
@@ -6608,6 +6645,56 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
     return None
 
 
+def _p14_state_f270_kill_probe(binary, scratch, roots, localappdata):
+    """Handoff 153 round 10 (F270): not a promise check, and `p14()`
+    never prints `OK`/`FAIL` for it or lets it affect the run's exit
+    status - it is the in-run positive control for round 9's own kill
+    hypothesis (review 359): every TokenBroker write round 9 found
+    came 0.13-0.29s after `terminate()`, never from a clean window
+    close, in either state that used to end that way. Must run last,
+    after every state above has already closed cleanly - a kill here
+    can't poison a state that hasn't run yet.
+
+    A fresh `forskscope-data` layout of its own (not shared with
+    `_p14_state_forskscope_data_folder`, which must not be killed any
+    more), launched, given the same 6s dwell every P14 state has
+    always used, then killed with `terminate()` - exactly how every
+    P14 state used to end, before this round. Then the same barrier,
+    tree, web-view completeness and one `_p14_fs_audit_check` query
+    every other state runs - never a second, separate query (handoff
+    153 round 3's own lesson, see `_p14_security_log_barrier`'s own
+    docstring)."""
+    program_dir = scratch / "kill-probe-program"
+    program_dir.mkdir()
+    program_binary = program_dir / Path(binary).name
+    shutil.copy2(binary, program_binary)
+    (program_dir / "forskscope-data").mkdir()
+
+    since = datetime.now(timezone.utc)
+    proc = launch(program_binary, [], scratch)
+    launch_time = datetime.now(timezone.utc).timestamp()
+    time.sleep(6)
+    terminate(proc)
+    quit_time = datetime.now(timezone.utc).timestamp()
+
+    marker_name, barrier_err = _p14_security_log_barrier(localappdata)
+    if barrier_err is not None:
+        print(f"F270 kill probe: {barrier_err}")
+        print("PROBE (F270 kill probe): not measured - the barrier itself failed")
+        return None
+    process_tree = _p14_process_tree(proc.pid, since)
+    process_tree, webview_err = _p14_extend_tree_with_webview("F270 kill probe", process_tree, since)
+    if webview_err is not None:
+        print(webview_err)
+    attributed, _foreign = _p14_fs_audit_check(roots, since, process_tree)
+    tokenbroker_prefix = (str(Path(localappdata) / "Microsoft" / "TokenBroker").rstrip("\\") + "\\").lower()
+    matched = [obj for obj in attributed if obj.lower().startswith(tokenbroker_prefix)]
+    if matched:
+        _p14_report_tokenbroker_event_timing("F270 kill probe", matched, since, launch_time, quit_time)
+    print(f"PROBE (F270 kill probe): {len(matched)} write(s)")
+    return None
+
+
 def p14(binary, break_mode=False):
     """RFC-078's P14, rebuilt per review 311/312/handoff 146 B3 rounds
     3-5's approved method.
@@ -6669,6 +6756,15 @@ def p14(binary, break_mode=False):
     `normal`'s own DNS capture also marks Microsoft
     account/sign-in-related lookups as `identity` and prints each
     query's own time relative to launch, not the capture's own clock.
+
+    Round 10 (handoff 153, F270, review 359): `forskscope-data folder`
+    and `--data-dir (not-yet-existing)` now close through the real
+    window, like every other state - they used to be the only two that
+    ended with `terminate()`, and every TokenBroker write ever found
+    came moments after one. A sixth, `F270 kill probe`, runs last: the
+    only state still ended with `terminate()`, as the in-run positive
+    control for that hypothesis - never pass/fail, never affects this
+    function's own exit status.
     """
     appdata = os.environ.get("APPDATA")
     localappdata = os.environ.get("LOCALAPPDATA")
@@ -6719,6 +6815,12 @@ def p14(binary, break_mode=False):
                 failed = True
             else:
                 print(f"OK ({label})")
+
+        # Handoff 153 round 10 (F270): must run last, after every state
+        # above has already closed cleanly - never prints OK/FAIL, never
+        # touches `failed`. See `_p14_state_f270_kill_probe`'s own
+        # docstring.
+        _p14_state_f270_kill_probe(binary, scratch, roots, localappdata)
 
     if failed:
         return 1
