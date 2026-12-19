@@ -223,7 +223,7 @@ CI-environment rendering defect — `ROADMAP.md` already reflects this
   serves it; the web view has no network role of its own (its one live
   channel is `127.0.0.1`). **Round 33's real dispatch**, on the pushed
   fix (`build_ref=8310df29...`, `50422104202`), with the 60s dwell:
-  **F268 accepted** - zero web-view DNS queries (the capture's five
+  **F268 accepted by the architect (review 342)** - zero web-view DNS queries (the capture's five
   distinct names are all GitHub-runner/Windows background traffic, none
   on the web view's own attributed source port), zero non-loopback
   attributed events (the idle check's own two events are both
