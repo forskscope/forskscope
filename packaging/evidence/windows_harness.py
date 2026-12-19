@@ -5724,19 +5724,49 @@ def _p14_parse_dns_queries_from_pcapng(pcap_path):
     return results
 
 
-def _p14_report_dns_queries(queries, attributed_src_ports):
-    """Prints each parsed query (time, source port, name, type),
-    marking one whose source port matches an attributed 5156/5157
-    event as the web view's own. Handoff 146 round 30's own exact
-    wording for an empty/uncontrolled capture: if the positive
-    control's own name never shows up, this run measured nothing,
-    whether that's because the capture is empty or because it's not."""
+_P14_IDENTITY_DNS_NAMES = {
+    "login.live.com",
+    "login.microsoftonline.com",
+    "graph.microsoft.com",
+    "substrate.office.com",
+    "odc.officeapps.live.com",
+}
+
+
+def _p14_is_identity_dns_name(name):
+    """Handoff 153/F270: names WebView2Feedback issue #5760 and this
+    handoff's own finding point at - Microsoft account/sign-in
+    (OneAuth/WAM) endpoints, looked up outside Chromium's own network
+    stack, by Windows' own DNS Client service rather than any process
+    this harness can attribute. Evidence only, not a check."""
+    name = name.rstrip(".").lower()
+    return name in _P14_IDENTITY_DNS_NAMES or name.endswith(".svc.cloud.microsoft")
+
+
+def _p14_report_dns_queries(queries, attributed_src_ports, launch_time):
+    """Prints each parsed query (seconds since `launch_time`, source
+    port, name, type), marking one whose source port matches an
+    attributed 5156/5157 event as the web view's own. Handoff 146 round
+    30's own exact wording for an empty/uncontrolled capture: if the
+    positive control's own name never shows up, this run measured
+    nothing, whether that's because the capture is empty or because
+    it's not.
+
+    Round 41 (handoff 153, F270): the capture's own `time` is seconds
+    since the pcapng's own epoch-based clock, not since this run's own
+    launch - not useful on its own for lining a query up against how
+    long the app had been idle. Printed relative to `launch_time`
+    instead. Also marks a name `_p14_is_identity_dns_name` recognizes
+    as `identity` - evidence only, since Windows' own DNS Client
+    service sends these, not a process this harness can attribute."""
     control_seen = False
     for q in queries:
         marker = " web-view" if q["src_port"] in attributed_src_ports else ""
+        identity_marker = " identity" if _p14_is_identity_dns_name(q["name"]) else ""
         print(
             "_p14_dns_capture: query "
-            f"time={q['time']:.6f} src_port={q['src_port']} name={q['name']} type={q['qtype']}{marker}"
+            f"seconds_since_launch={q['time'] - launch_time:.6f} src_port={q['src_port']} "
+            f"name={q['name']} type={q['qtype']}{marker}{identity_marker}"
         )
         if q["name"].rstrip(".").lower() == _P14_DNS_CONTROL_NAME:
             control_seen = True
@@ -5744,7 +5774,36 @@ def _p14_report_dns_queries(queries, attributed_src_ports):
         print("_p14_dns_capture: the DNS capture saw nothing; this run measured nothing")
 
 
-def _p14_state_normal(binary, scratch, break_mode, roots):
+def _p14_tokenbroker_check(label, process_tree, since, localappdata):
+    """Handoff 153/F270: checked first in every P14 state, `normal`
+    included, before that state's own other checks - `normal`'s own
+    (round 36) is narrowed to the config folder alone and could never
+    catch this on its own, so without a dedicated check here a
+    TokenBroker write during `normal` would go completely undetected.
+    The other four states' own existing attributed-write check is
+    broad enough to already catch one (that's how F270 was first
+    found), but unlabeled and not guaranteed to run first - an earlier
+    check of theirs (the window-close timeout, the temporary-folder
+    lifecycle, the English-label search) could return first and the
+    finding would never be reported for that run. One shared function,
+    not copied five times; prints the count either way, never fails
+    silently.
+
+    `%LOCALAPPDATA%\\Microsoft\\TokenBroker\\` is Windows' own
+    account-token cache - nothing in forskscope's own code reads or
+    writes it, or asks for any account/identity integration."""
+    tokenbroker_dir = Path(localappdata) / "Microsoft" / "TokenBroker"
+    attributed, _foreign = _p14_fs_audit_check([tokenbroker_dir], since, process_tree)
+    print(f"{label}: {len(attributed)} TokenBroker write(s) attributed to this process tree")
+    if attributed:
+        return (
+            f"{label}: F270 - %LOCALAPPDATA%\\Microsoft\\TokenBroker\\ changed "
+            f"(attributed to this process tree): {attributed!r}"
+        )
+    return None
+
+
+def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
     """Normal launch: a real Settings change (the *Hide hidden files*
     checkbox, via UIA's Toggle pattern) is made and quit through a real
     window close (not `terminate()`), then `settings.json`'s own saved
@@ -5801,12 +5860,19 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     the OS offers one, its 8.3 short form. The content check above
     this one is the real proof the save happened - `clear_config_dir`
     empties the folder before `launch`, so a later `hide_dotfiles ==
-    True` read-back is non-vacuous."""
+    True` read-back is non-vacuous.
+
+    Round 41 (handoff 153, F270): `_p14_tokenbroker_check` now runs
+    first, right after `process_tree` is available and before the
+    content check above - this state's own attribution check just
+    described is narrowed to the config folder, so without a dedicated
+    check a TokenBroker write during `normal` would go undetected."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
     dns_etl = _p14_pktmon_dns_capture_start(scratch)
     proc = launch(binary, [], scratch)
+    launch_time = datetime.now(timezone.utc).timestamp()
     quit_ok = False
     try:
         try:
@@ -5827,7 +5893,7 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
         _p14_dns_positive_control()
         dns_queries = _p14_pktmon_dns_capture_stop_and_parse(dns_etl)
         idle_addrs, _idle_total, _idle_matched, idle_src_ports = _p14_network_audit_check(idle_tree, since)
-        _p14_report_dns_queries(dns_queries, idle_src_ports)
+        _p14_report_dns_queries(dns_queries, idle_src_ports, launch_time)
         if idle_addrs:
             return f"normal, network while idle: {idle_addrs!r}"
 
@@ -5871,6 +5937,17 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     if not _p14_changed(before, after):
         return "normal: no writes observed at all - the capture itself may be broken"
 
+    # Round 41 (handoff 153, F270): checked first, before this state's
+    # own other checks below - this state's own attribution check
+    # (further down) is narrowed to the config folder alone (round 36)
+    # and could never catch a TokenBroker write on its own.
+    if not _p14_security_log_covers(since):
+        return "normal: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
+    process_tree = _p14_process_tree(proc.pid, since)
+    tokenbroker_err = _p14_tokenbroker_check("normal", process_tree, since, localappdata)
+    if tokenbroker_err is not None:
+        return tokenbroker_err
+
     settings_path = resolve_config_dir() / "settings.json"
     saved_hide_dotfiles = None
     if settings_path.exists():
@@ -5898,9 +5975,6 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     # name, never against settings.json itself (round 33-35, review
     # 343/345), so the literal filename can never appear here. The
     # content check above is the real proof the save happened.
-    if not _p14_security_log_covers(since):
-        return "normal: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
         print(f"_p14_state_normal: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
@@ -5924,12 +5998,19 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     return None
 
 
-def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots):
+def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, localappdata):
     """`forskscope-data` folder beside the program. `--break` (an
     input): the marker folder is never created - the unconditional
     check below (review 313/round 5: `check` never reads `break_mode`,
     only the setup above does) then fails for a real reason, because
-    home receives the normal-launch write instead."""
+    home receives the normal-launch write instead.
+
+    Round 41 (handoff 153, F270): `_p14_tokenbroker_check` runs first,
+    right after `process_tree` is available and before every other
+    check below, including this state's own broad attribution check -
+    that one already catches a TokenBroker write (unlabeled), but an
+    earlier-returning check elsewhere in this run could otherwise hide
+    it; this one can't be hidden."""
     program_dir = scratch / "program"
     program_dir.mkdir()
     program_binary = program_dir / Path(binary).name
@@ -5945,6 +6026,9 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots):
     if not _p14_security_log_covers(since):
         return "forskscope-data folder: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
+    tokenbroker_err = _p14_tokenbroker_check("forskscope-data folder", process_tree, since, localappdata)
+    if tokenbroker_err is not None:
+        return tokenbroker_err
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
         print(f"forskscope-data folder: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
@@ -5957,11 +6041,16 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots):
     return None
 
 
-def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots):
+def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots, localappdata):
     """`--data-dir` to a folder that does not exist yet. `--break` (an
     input, not a pre-created folder - review 311/312): the flag is
     omitted entirely, so home receives the normal-launch write and the
-    unconditional check below fails for that real reason."""
+    unconditional check below fails for that real reason.
+
+    Round 41 (handoff 153, F270): `_p14_tokenbroker_check` runs first,
+    right after `process_tree` is available and before every other
+    check below - see `_p14_state_forskscope_data_folder`'s own
+    docstring for why."""
     data_dir = scratch / "datadir-new" / "not-yet-existing"
     since = datetime.now(timezone.utc)
     args = [] if break_mode else ["--data-dir", str(data_dir)]
@@ -5971,6 +6060,9 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots):
     if not _p14_security_log_covers(since):
         return "--data-dir (not-yet-existing): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
+    tokenbroker_err = _p14_tokenbroker_check("--data-dir (not-yet-existing)", process_tree, since, localappdata)
+    if tokenbroker_err is not None:
+        return tokenbroker_err
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
         print(f"--data-dir (not-yet-existing): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
@@ -5985,11 +6077,18 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots):
     return None
 
 
-def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
+def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots, localappdata):
     """`--data-dir` to a folder that exists but is not writable.
     `--break` (an input, not a writable folder - review 311/312): the
     flag is omitted entirely, so home receives the normal-launch write
     and the unconditional check below fails for that real reason.
+
+    Round 41 (handoff 153, F270): `_p14_tokenbroker_check` runs inside
+    the `try` block, right after `process_tree` is available, and its
+    own result is checked first after the `try`/`finally`, before
+    `quit_ok`/`log_covered`/`during_exists` - any of which could
+    otherwise return first and hide a TokenBroker finding for this run
+    (see `_p14_state_forskscope_data_folder`'s own docstring).
 
     Round 25 (handoff 146, F266, review 333): `_p14_fs_audit_check`
     excludes the resolved `%TEMP%` folder by design (review 318 §2) -
@@ -6041,11 +6140,14 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
             quit_ok = _p14_quit_app(win, proc)
             log_covered = _p14_security_log_covers(since)
             process_tree = _p14_process_tree(proc.pid, since)
+            tokenbroker_err = _p14_tokenbroker_check("--data-dir (non-writable)", process_tree, since, localappdata)
             attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     finally:
         subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
         if not quit_ok and proc is not None:
             terminate(proc)
+    if tokenbroker_err is not None:
+        return tokenbroker_err
     if not quit_ok:
         return "--data-dir (non-writable): closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
     if not log_covered:
@@ -6080,11 +6182,17 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     return None
 
 
-def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, roots, appdata):
+def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, roots, appdata, localappdata):
     """`--private` with a seeded settings file (`language: ja`).
     `--break` (an input): `--private` is omitted, so the seeded file
     *is* read and the english_found check below fails for that real
     reason - the English label is never found.
+
+    Round 41 (handoff 153, F270): `_p14_tokenbroker_check` runs inside
+    the `try` block, right after `process_tree` is available, and its
+    own result is checked first after the `try`/`finally`, before any
+    other check below (see `_p14_state_forskscope_data_folder`'s own
+    docstring).
 
     Round 28 (handoff 146, F269) / handoff 152 Part B: the same
     lifecycle check as `--data-dir (non-writable)` -
@@ -6139,14 +6247,17 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
             if during_exists:
                 during_names = sorted(p.name for p in private_dir.iterdir())
             quit_ok = _p14_quit_app(win, proc)
+            process_tree = _p14_process_tree(proc.pid, since)
+            tokenbroker_err = _p14_tokenbroker_check("--private", process_tree, since, localappdata)
     finally:
         if not quit_ok and proc is not None:
             terminate(proc)
+    if tokenbroker_err is not None:
+        return tokenbroker_err
     if not quit_ok:
         return "--private: closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
     if not _p14_security_log_covers(since):
         return "--private: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
         print(f"--private: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
@@ -6228,6 +6339,15 @@ def p14(binary, break_mode=False):
     output, this run measured nothing, and says so. If `pktmon` itself
     isn't available or fails to start, the state continues exactly as
     it did before this round.
+
+    Round 41 (handoff 153, F270): every state, `normal` included, now
+    also runs `_p14_tokenbroker_check` first, before its own other
+    checks - a direct child of the app's own process, with no
+    `--type=` of its own, was found writing Windows' own account-token
+    cache (`%LOCALAPPDATA%\\Microsoft\\TokenBroker\\Cache\\*.tbres`).
+    `normal`'s own DNS capture also marks Microsoft
+    account/sign-in-related lookups as `identity` and prints each
+    query's own time relative to launch, not the capture's own clock.
     """
     appdata = os.environ.get("APPDATA")
     localappdata = os.environ.get("LOCALAPPDATA")
@@ -6252,13 +6372,13 @@ def p14(binary, break_mode=False):
         return 1
 
     states = [
-        ("normal", lambda b, s: _p14_state_normal(b, s, break_mode, roots)),
-        ("forskscope-data folder", lambda b, s: _p14_state_forskscope_data_folder(b, s, break_mode, roots)),
-        ("--data-dir (not-yet-existing)", lambda b, s: _p14_state_data_dir_not_yet_existing(b, s, break_mode, roots)),
-        ("--data-dir (non-writable)", lambda b, s: _p14_state_data_dir_not_writable(b, s, break_mode, roots)),
+        ("normal", lambda b, s: _p14_state_normal(b, s, break_mode, roots, localappdata)),
+        ("forskscope-data folder", lambda b, s: _p14_state_forskscope_data_folder(b, s, break_mode, roots, localappdata)),
+        ("--data-dir (not-yet-existing)", lambda b, s: _p14_state_data_dir_not_yet_existing(b, s, break_mode, roots, localappdata)),
+        ("--data-dir (non-writable)", lambda b, s: _p14_state_data_dir_not_writable(b, s, break_mode, roots, localappdata)),
         (
             "--private (seeded settings ignored)",
-            lambda b, s: _p14_state_private_ignores_existing_settings(b, s, break_mode, roots, appdata),
+            lambda b, s: _p14_state_private_ignores_existing_settings(b, s, break_mode, roots, appdata, localappdata),
         ),
     ]
     failed = False
