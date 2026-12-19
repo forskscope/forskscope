@@ -66,3 +66,42 @@ includes this commit). Quote:
 If connections remain, quote every `attributed event:` line and stop.
 
 **Reply:** part of `235an`.
+
+## Round 3 (2026-12-19, after reply 235ap and review 340)
+
+**What's left, and why.** Handoff 146 round 31's DNS capture (`50416999844`) matched both
+remaining idle connections, by source port, to the web view looking up `dioxus.index.html`: one
+A query and one HTTPS-record query.
+- That host comes from the page address Dioxus hard-codes on Windows: `http://dioxus.index.html/`
+  (`dioxus-desktop` 0.7.9, `src/protocol.rs:19`).
+- The web view serves that page itself, through wry's request interception. Chromium still
+  resolves the host first.
+- So the switches stopped the background traffic, but the app's own page address leaks to
+  whatever DNS resolver the user has.
+
+**The fix: the web view looks no name up at all.** It has no network role: the app's page is
+served in-process, and its one live channel goes to `127.0.0.1`. *Check for updates* is made by
+`forskscope.exe`, not the web view, so this doesn't touch it. Add to `windows_browser_args()`,
+after the existing five tokens:
+
+`--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"`
+
+1. **The test:** pin the sixth token exactly. WebView2 parses the string as a command line, so
+   keep the quotes and check that the whole string still splits into six arguments the way
+   Chromium will see them. Use a small command-line splitter in the test, not
+   `split_whitespace`.
+2. **A comment** naming why: the Dioxus page address and this handoff.
+3. **Nothing else changes.**
+
+**Acceptance:** Windows P14 normal, on `build_ref=<the pushed commit>`, with handoff 146 round
+31's 60 s idle dwell (now pushed). All of these must hold:
+- **no web-view DNS query in the capture,** and the DNS positive control seen;
+- **no non-loopback `attributed event:`,** and the `normal` state's network-while-idle check OK;
+- **the app still works:** every later step of the `normal` state passes (the checkbox saved,
+  the update-check positive control, the clean quit). That proves the `127.0.0.1` channel and
+  the page survive the rule;
+- the browser command line shows the rule.
+
+If a web-view query or connection remains, quote it and stop.
+
+**Reply:** `239b-f268-round-3.md`.

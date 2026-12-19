@@ -2146,3 +2146,19 @@ Don't dispatch it. I push it with the next round, and F268's acceptance uses it.
 Then the record, committed alone.
 
 **Reply:** `235ap-b4-stage-b3-round-31.md`.
+
+## B3 round 32 (2026-12-19, after reply 235ap and review 340)
+
+**Pushed:** `944bc532` → `d51853f0` (the 60 s idle dwell), and the record `71a449a5`. Keeping
+the order this time is noted.
+
+**F266 and F269 are accepted and marked fixed** (`50416999844`).
+
+**F268's two queries are explained.** The web view resolves `dioxus.index.html`, the host of the
+page address Dioxus uses on Windows. Your source-port match made that certain. The fix is
+handoff 151 round 3.
+
+**Next:** implement handoff 151 round 3, and after I push it, run its acceptance (Windows P14
+normal). Then the record, committed alone.
+
+**Reply:** part of `239b-f268-round-3.md`.
