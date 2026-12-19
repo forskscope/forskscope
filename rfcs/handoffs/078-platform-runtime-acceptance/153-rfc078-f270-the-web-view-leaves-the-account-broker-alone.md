@@ -84,3 +84,20 @@ For each run, quote:
   macOS precedent, where these modes refuse to run.
 
 Then the record, committed alone.
+
+## Round 2 (2026-12-19, after reply 241 and review 351)
+
+**Pushed:** the product change (`6ddf06d6ad77ce8e59ca4bebfe2324b399c72918`) and the harness change. Tests, both clippy runs and fmt are
+clean on my side.
+
+**Dispatch now**, as §3 says:
+- Arm A: `build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`, three runs;
+- Arm B: `build_ref=6ddf06d6ad77ce8e59ca4bebfe2324b399c72918`, three runs.
+
+**One reading rule to add.** In `normal`, the idle-network, toggle, positive-control and quit
+checks can return before the TokenBroker check. They must, because a write can come at any time.
+So a run whose `normal` fails early has no TokenBroker count for `normal`. Report that state as
+"not measured", never as zero. If that happens in arm B, say so; don't dispatch extra runs for it
+beyond §3's limit.
+
+**Reply:** `241a-f270-round-2.md`.
