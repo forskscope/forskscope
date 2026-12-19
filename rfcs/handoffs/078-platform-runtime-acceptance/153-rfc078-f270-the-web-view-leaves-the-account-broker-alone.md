@@ -101,3 +101,81 @@ So a run whose `normal` fails early has no TokenBroker count for `normal`. Repor
 beyond §3's limit.
 
 **Reply:** `241a-f270-round-2.md`.
+
+## Round 3 (2026-12-19, after reply 241a, review 352 and the owner's decision)
+
+**Where it stands** (review 352):
+- The four names reached every web-view process, and TokenBroker writes continued in three of
+  three runs in each arm.
+- The owner chose to **investigate further** rather than decide the promise now.
+
+So F270 stays open, and `6ddf06d6` stays for now as the baseline.
+
+**One instrument defect comes first.** In arm A the dedicated check read 0 while the broader
+check, a moment later in the same state, found the files. The code differs only in `roots`, so
+the difference is query time: the events weren't delivered yet. A zero from that query isn't
+evidence.
+
+### 1. The harness: one `test:` commit
+
+1. **A log barrier before every state's audit query.** After the app quits:
+   - the harness creates and writes one marker file, named with a fresh UUID, in a folder under
+     the audited `%LOCALAPPDATA%`;
+   - it polls 4663 every second, up to 30 s, until that marker's own event is visible. If it
+     never shows, FAIL with "instrument: the Security log never showed the barrier write";
+   - it removes the marker afterward, and excludes it by name from the `foreign` list, so it
+     doesn't add noise.
+2. **One query per state, after the barrier.** The broad attributed list and the TokenBroker
+   subset both come from the same result, so the two can't disagree again.
+   `_p14_tokenbroker_check` becomes a filter over that result. Its message and its count line
+   stay the same.
+3. **Timing for each TokenBroker event.** Print each event's `TimeCreated` as seconds since the
+   app's launch, and whether that was before or after the quit. This tells apart a startup
+   prefetch, a timer, and a shutdown flush.
+
+`--break` touches inputs only, as before.
+
+### 2. The product experiment: one commit, separate from the harness
+
+`windows_browser_args()`'s single `--disable-features=` becomes today's seven names plus #5760's
+remaining 22, in one switch, deduplicated:
+`msImplicitSignin, msImplicitSignInNetworkRetry, msFetchOfficeEndpoints,
+msEnterpriseProviderTokenPrefetch, msEnableProfileAADAccountSSO, msEdgeOSAccountInfoSubstrate,
+msEdgeOSAccountInfoManagerCache, msPrimaryOSAccountInfoCache, msM365LinksImplicitSignin,
+msM365LinksWindowsAccountTelemetry, msM365LinkInsights, msM365BrowsingSignals,
+msEdgeM365PopupDecider, msSeamlessWebToBrowserSignIn, msEnableWebToBrowserSignIn,
+msEnableAADWebToBrowserSignIn, msEmxFetchPoliciesOnProfileSignin, msAllowMSAPrtSSOForNonMSAProfile,
+msAutoToggleMSAPrtSSOForNonMSAProfile, msAutoToggleAADPrtSSOForNonAADProfile,
+msShowUXForAADPrtSSOForNonAADProfile, msSendSSODiagnostics`.
+
+`msOneAuthWAM` and `msLoadOneAuthInBackground` are already in the list. The doc comment says
+this is an experiment under measurement, cites #5760's 157 list, and says it will be reverted if
+it doesn't work. Update the test's first token to match. The other five tokens stay as they are.
+Gates: test, both clippy runs, fmt.
+
+### 3. The measurement (dispatch after I push both)
+
+Windows P14, `normal` mode, new harness from `main`:
+- **Arm A, baseline:** `build_ref=6ddf06d6ad77ce8e59ca4bebfe2324b399c72918` (the four names),
+  three runs;
+- **Arm D:** `build_ref=<the pushed experiment commit>`, three runs.
+
+For each run, quote:
+- `BINARY-IDENTITY:`;
+- each state's barrier line, TokenBroker count and OK or FAIL;
+- each TokenBroker event's timing line;
+- the `identity` DNS lines;
+- the browser process's `--disable-features` from the command-line print.
+
+**Reading it** (the verdict is mine):
+- Arm A must show writes in at least two of three runs; that's the positive control, and now
+  with trustworthy zeros.
+- D accepts if it shows none in any state of any run, every state's barrier passed, and every
+  `normal` reached its check.
+- If D still writes, report. I then design the InPrivate experiment. wry 0.53.5 supports it
+  through `SetIsInPrivateModeEnabled`, but Dioxus 0.7.9 doesn't pass it through, so it needs a
+  Dioxus patch. ForskScope uses no web storage, so InPrivate loses nothing.
+
+Then the record, committed alone.
+
+**Reply:** `241b-f270-round-3.md`.
