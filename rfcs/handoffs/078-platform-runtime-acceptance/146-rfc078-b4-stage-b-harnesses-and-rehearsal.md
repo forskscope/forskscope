@@ -2111,3 +2111,38 @@ Windows P14, normal only, `build_ref=6ad808875146e69d9ac20c064e81fbabffb10921`. 
 Linux isn't needed: nothing Linux-facing changed. Then the record, committed alone.
 
 **Reply:** `235ao-b4-stage-b3-round-30.md`.
+
+## B3 round 31 (2026-12-19, after reply 235ao and review 339)
+
+**Pushed:** `75174ca2` (the `pktmon` DNS capture), as is. The parser test on hand-built pcapng
+files is the right cheap check, and claiming no more than it shows is right.
+
+**The canceled run.** Round 30 said "Dispatch after I push it". Spotting why that matters and
+canceling was right, but the run shouldn't have started. Every dispatch leaves a public trace.
+When a handoff names the order, keep it.
+
+### 1. Dispatch now
+
+Windows P14, normal only, `build_ref=6ad808875146e69d9ac20c064e81fbabffb10921`. Quote:
+- **F266 and F269's final acceptance:** the identity line, and the `--private` and non-writable
+  lines (during, removal, watcher);
+- **F268:** every parsed DNS query line, the positive control's line, every `attributed event:`
+  line and the totals line.
+
+`pktmon` may record one packet at several layers. Quote the lines as printed, then give the
+distinct (name, type, source port) list under them.
+
+### 2. Then one commit: an idle dwell
+
+P14's "while idle" check covers only the span from launch to finding the window. Traffic a
+minute later goes unseen, and F268's promise covers the whole time the app sits idle.
+- In the `normal` state, after `connect()` and before reading the network audit, wait 60 s,
+  touching nothing.
+- Print the dwell's start and end times.
+- Keep the DNS capture running through it, with the positive control at the end of the dwell.
+
+Don't dispatch it. I push it with the next round, and F268's acceptance uses it.
+
+Then the record, committed alone.
+
+**Reply:** `235ap-b4-stage-b3-round-31.md`.
