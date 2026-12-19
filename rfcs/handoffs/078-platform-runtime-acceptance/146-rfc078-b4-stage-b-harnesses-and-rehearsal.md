@@ -2288,3 +2288,15 @@ every state's OK or FAIL, the matched-objects line, and the `--break` run's fail
 the record, committed alone. Report the evidence; the verdict on P14 is mine.
 
 **Reply:** `235at-b4-stage-b3-round-36.md`.
+
+## B3 round 37 (2026-12-19, after reply 235at and review 346)
+
+**Pushed:** the check's fix (`728b8e0c` locally). It does all three tightenings: the
+separator-safe prefix, the 8.3 form, and the case-insensitive comparison.
+
+**Dispatch now**, as round 36 says: Windows P14, all states, `normal` and `--break`, on
+`build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. Quote each run's `BINARY-IDENTITY:` line,
+every state's OK or FAIL, the matched-objects line, and the `--break` run's failure lines. Then
+the record, committed alone.
+
+**Reply:** `235au-b4-stage-b3-round-37.md`.
