@@ -223,3 +223,52 @@ My gates are clean.
 Quote everything §3 lists, then the record, committed alone.
 
 **Reply:** `241d-f270-round-5.md`.
+
+## Round 6 (2026-12-19, after reply 241d and review 355)
+
+**Arm D's zeros are void.** In all three D runs, the web view wasn't in the process tree:
+- `normal` lists 401, 406 and 401 writes as "not attributed". They include the web view's own
+  `%LOCALAPPDATA%\forskscope\EBWebView\Local State`, `ShaderCache` and `DIPS-wal`, written by pids
+  3708, 5592 and 7820.
+- `_p14_f268_commandline_check` printed no `msedgewebview2.exe` line in any D run, while arm A,
+  on the same harness, printed six per run.
+- So any TokenBroker write by D's web view would also have been counted `foreign`. "0" was
+  certain whatever the web view did.
+
+Arm A attributes its web view normally, on the same harness. So the 29-name build changes how
+the web-view processes start or are parented. My round-3 rule lacked a positive control inside
+arm D; that's my miss, and this round adds it.
+
+**Don't push or rewrite `42aec097`.** Drop it at the next reset, and write a new record after
+this round's runs. It must say that round 5's arm D was void, and why.
+
+### 1. One `test:` commit
+
+1. **Find our web view by its command line, not only by the tree.** After the barrier, read
+   4688 events since `since` whose `New Process Name:` ends in `msedgewebview2.exe` and whose
+   `Process Command Line:` contains `--webview-exe-name=forskscope.exe`. Add these and their
+   descendants to the tree.
+2. **Print a completeness line** for every state: how many web-view processes the command line
+   found, and how many the tree already had. For each one the tree didn't have, print its pid,
+   creator pid, the creator's image (from 4688, or `?`), the first 300 characters of its command
+   line, and the chain of creators up to the first pid that is either in the tree or has no
+   4688 event.
+3. **The in-arm positive control. FAIL as an instrument failure** if a state finds no web-view
+   process at all, or, in `normal`, if any write under `%LOCALAPPDATA%\forskscope\EBWebView`
+   still isn't attributed after step 1.
+
+Both checks then read the completed tree. Nothing else changes.
+
+### 2. Dispatch after I push it
+
+Windows P14, `normal` mode:
+- arm A on `6ddf06d6…`, two runs;
+- arm D on `a2f11101cbcf239674bacf58725dbe75f2d21d5b`, three runs.
+
+Quote each run's `BINARY-IDENTITY:`, the completeness lines and the chains, each state's
+TokenBroker count and OK or FAIL, and the timing lines. Then the new record, committed alone.
+
+**Reading it** (the verdict is mine): D's zeros count only in states whose completeness line
+shows the web view, and only if `normal`'s EBWebView writes are all attributed.
+
+**Reply:** `241e-f270-round-6.md`.
