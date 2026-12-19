@@ -2062,3 +2062,52 @@ Holding back round 28's dispatch until the push was right. The gate was mine.
 A normal run that fails is reported, not re-run. Then the record, committed alone.
 
 **Reply:** `235an-b4-stage-b3-round-29.md`. It covers handoff 151's acceptance too.
+
+## B3 round 30 (2026-12-19, after replies 235an and 240a, and review 338)
+
+**Pushed:**
+- `abad9327` → `6ad80887`: the watcher's working directory;
+- `e33f3c18` → `2c1c9e1c`: the record.
+
+Your local `main`: the six held commits stay on top.
+
+**Accepted from round 29** (I checked the fix run's log myself):
+- F269 confirmed on `0.205.0`;
+- F266 and F269 pass on the fix build;
+- Linux unchanged.
+
+For F268, the three switches reached the browser and the HTTPS connection is gone. Two DNS
+queries remain.
+
+### 1. One commit: which names the web view looks up
+
+In the `normal` state, measure only, with no change to pass or fail:
+- **Capture DNS packets during the idle window** with Windows' built-in `pktmon`:
+  - `pktmon filter add -p 53`;
+  - `pktmon start --capture --pkt-size 0 --file-name <RUNNER_TEMP>\p14-dns.etl` before the idle
+    window, `pktmon stop` after it;
+  - `pktmon etl2pcap` to a pcapng file;
+  - `pktmon filter remove` at the end, even on failure.
+- **Parse the pcapng in Python.** Enhanced Packet Blocks; Ethernet, then IPv4 or IPv6, then UDP;
+  queries only (QR = 0). Print each query with:
+  - its time;
+  - its UDP source port;
+  - its name;
+  - its type (A, AAAA, HTTPS…).
+- **Attribution:** the 5156 `attributed event:` line also prints the event's `Source Port:`. A
+  query whose source port matches an attributed event is the web view's. Mark it so.
+- **Positive control, inside the same capture window:** `Resolve-DnsName p14-dns-control.example.com
+  -Type A -DnsOnly` (it may fail to resolve; that's fine). Its name must appear in the parsed
+  output; otherwise print "the DNS capture saw nothing; this run measured nothing".
+- If `pktmon` isn't available or fails, say so and continue the state as now.
+
+### 2. Dispatch after I push it
+
+Windows P14, normal only, `build_ref=6ad808875146e69d9ac20c064e81fbabffb10921`. This run is both:
+- **F266 and F269's final acceptance:** quote the `--private` and non-writable lines;
+- **F268's measurement:** quote every parsed query line, the control line and the attributed
+  events.
+
+Linux isn't needed: nothing Linux-facing changed. Then the record, committed alone.
+
+**Reply:** `235ao-b4-stage-b3-round-30.md`.
