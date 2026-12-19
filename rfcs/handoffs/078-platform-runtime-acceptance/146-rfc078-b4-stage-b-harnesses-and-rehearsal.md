@@ -2379,3 +2379,17 @@ As round 38 says: Windows P14, `normal` mode only, twice, on
 Then the record, committed alone.
 
 **Reply:** `235aw-b4-stage-b3-round-39.md`.
+
+## B3 round 40 (2026-12-19, after reply 235aw and review 349)
+
+**Pushed:** round 38's diagnostics (its prefix reworded to `test:` on the way) and round 39's
+change: the command line comes from 4688 only, and the registry value is set and read back.
+
+**Dispatch now**, as round 38 says: Windows P14, `normal` mode only, twice, on
+`build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. Quote both `BINARY-IDENTITY:` lines, the
+registry read-back line, every state's OK or FAIL, and every diagnostic line from a failing
+state. If neither run reproduces F270, say so and don't dispatch a third. Name the writer from
+the lines. Propose a fix only if the cause is plain, and don't commit it. Then the record,
+committed alone.
+
+**Reply:** `235ax-b4-stage-b3-round-40.md`.
