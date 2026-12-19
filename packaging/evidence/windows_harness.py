@@ -5212,6 +5212,24 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     return attributed, foreign
 
 
+def _p14_short_path_form(path):
+    """Windows' own 8.3 short path form of `path`, via
+    `GetShortPathNameW` (Windows-only, no extra library) - `None` if the
+    path doesn't exist or the OS has nothing to offer (8.3 generation is
+    often disabled). Round 34 (review 343): the runner's own home folder
+    resolves through one (`RUNNER~1`), so a config-folder object-name
+    filter has to match both forms, or it misses every event the log
+    spells the short way."""
+    try:
+        import ctypes  # noqa: PLC0415 - Windows-only, lazily imported like psutil/pywinauto
+
+        buf = ctypes.create_unicode_buffer(260)
+        n = ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, len(buf))
+        return buf.value if n else None
+    except (OSError, AttributeError):
+        return None
+
+
 def _p14_report_settings_audit_diagnostics(since, process_tree):
     """Round 33 (handoff 146, after F268/handoff 151 closed): `normal`'s
     last check (`settings.json`'s own write attributed via 4663/4688)
@@ -5219,38 +5237,61 @@ def _p14_report_settings_audit_diagnostics(since, process_tree):
     reached before, because every earlier run stopped at the idle
     network check. "Instrument failure" is the harness's own label, not
     yet a confirmed cause. Diagnostics only, printed when that check
-    fails - never changes its own pass condition. Tells apart: an atomic
-    save (a temporary file, then a rename, whose own events name that
-    temporary file, not `settings.json`) from a SACL that doesn't cover
-    the config folder, from a writer outside the tracked process tree.
+    fails - never changes its own pass condition.
 
-    - Every 4663 event since `since` whose own `Object Name:` contains
-      "settings" (any process, not just this one's own tree) - its own
-      `Process ID:`, `Process Name:`, `Object Name:`, and
-      `Access Mask:`.
+    Round 34 (review 343): the original "settings" substring filter on
+    `Object Name:` would miss the likeliest cause entirely.
+    `settings.json` is saved via `forskscope_edit::save::atomic_replace`
+    - a same-directory `tempfile::Builder` temp file (that crate's own
+    default name, `.tmp` plus random characters, no "settings" in it)
+    renamed onto the target. The write events most likely name that
+    temp file, not `settings.json` itself, and the old filter would
+    print nothing either way - indistinguishable from a SACL gap. Now
+    filters by the config folder itself (long form and, if the OS
+    offers one, the 8.3 short form), with no access-mask restriction,
+    and queries 4656 (handle requested) alongside 4663 (object access)
+    for that same folder, so a rename's own `DELETE` on the temp file
+    shows even if the actual data write's own 4663 doesn't.
+
+    - Every 4656/4663 event since `since` whose own `Object Name:` is
+      inside the config folder (any process, not just this one's own
+      tree) - its own event ID, `Process ID:`, `Process Name:`,
+      `Object Name:`, and `Access Mask:`.
     - The process tree's own PIDs with their own image names, from
       4688's own `New Process Name:`.
     - The config folder's own SACL, read back the same way
       `_p14_fs_audit_enable` already reads one back after setting it."""
     since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    config_dir = resolve_config_dir()
+    config_dir_str = str(config_dir).rstrip("\\").lower()
+    config_dir_short = _p14_short_path_form(config_dir)
+    config_dir_short_str = config_dir_short.rstrip("\\").lower() if config_dir_short else None
+
+    def in_config_folder(obj):
+        obj_lower = obj.lower()
+        return obj_lower.startswith(config_dir_str) or (
+            config_dir_short_str is not None and obj_lower.startswith(config_dir_short_str)
+        )
+
     script = f"""
-$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4663; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
-foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4656,4663; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT=$($e.Id)---"; Write-Output $e.Message }}
 """
     r = subprocess.run(
         ["powershell.exe", "-NoProfile", "-Command", script],
         capture_output=True, text=True, timeout=30,
         env=_powershell_env(),
     )
-    for block in r.stdout.split("---EVENT---"):
+    for chunk in r.stdout.split("---EVENT=")[1:]:
+        event_id, _, block = chunk.partition("---")
         obj_m = re.search(r"Object Name:\s*(.+)", block)
-        if not obj_m or "settings" not in obj_m.group(1).lower():
+        if not obj_m or not in_config_folder(obj_m.group(1).strip()):
             continue
         pid_m = re.search(r"Process ID:\s*(0x[0-9a-fA-F]+)", block)
         name_m = re.search(r"Process Name:\s*(.+)", block)
         mask_m = re.search(r"Access Mask:\s*(\S+)", block)
         print(
-            "_p14_settings_audit_diagnostics: 4663 event: "
+            f"_p14_settings_audit_diagnostics: {event_id.strip()} event: "
             f"pid={pid_m.group(1) if pid_m else '?'} "
             f"image={name_m.group(1).strip() if name_m else '?'} "
             f"object={obj_m.group(1).strip()} "
@@ -5281,7 +5322,6 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     for pid in sorted(process_tree):
         print(f"_p14_settings_audit_diagnostics: process tree: pid={pid} image={images.get(pid, '?')}")
 
-    config_dir = resolve_config_dir()
     script = f"""
 $ErrorActionPreference = 'Stop'
 try {{
