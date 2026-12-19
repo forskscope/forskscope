@@ -5978,7 +5978,14 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
 
     Round 3 (handoff 153, F270): one barrier-gated `_p14_fs_audit_check`
     call now feeds both the TokenBroker filter and the config-folder
-    match below it, instead of each running its own separate query."""
+    match below it, instead of each running its own separate query.
+
+    Round 4 (handoff 153, F270, review 353): `process_tree` is now
+    built from 4688 only after the barrier succeeds, not before - it
+    reads the same Security log the barrier just proved is caught up,
+    and building it too early could drop a late-arriving child,
+    turning a real TokenBroker write into a false `foreign` zero, the
+    very thing the barrier exists to prevent."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
@@ -6057,10 +6064,15 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
     # and could never catch a TokenBroker write on its own.
     if not _p14_security_log_covers(since):
         return "normal: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    process_tree = _p14_process_tree(proc.pid, since)
     marker_name, barrier_err = _p14_security_log_barrier(localappdata)
     if barrier_err is not None:
         return f"normal: {barrier_err}"
+    # Round 4 (handoff 153, F270): built after the barrier, not before -
+    # `_p14_process_tree` reads 4688 from the same Security log the
+    # barrier just proved is caught up; built too early, a late 4688
+    # could drop a child, turning its own TokenBroker write into a
+    # false `foreign` zero, the very thing the barrier exists to stop.
+    process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
     tokenbroker_err = _p14_tokenbroker_check("normal", attributed, localappdata, since, launch_time, quit_time)
@@ -6153,10 +6165,12 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
     quit_time = datetime.now(timezone.utc).timestamp()
     if not _p14_security_log_covers(since):
         return "forskscope-data folder: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    process_tree = _p14_process_tree(proc.pid, since)
     marker_name, barrier_err = _p14_security_log_barrier(localappdata)
     if barrier_err is not None:
         return f"forskscope-data folder: {barrier_err}"
+    # Round 4 (handoff 153, F270): built after the barrier, not before -
+    # see `_p14_state_normal`'s own docstring for why.
+    process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
     tokenbroker_err = _p14_tokenbroker_check("forskscope-data folder", attributed, localappdata, since, launch_time, quit_time)
@@ -6198,10 +6212,12 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots, loc
     quit_time = datetime.now(timezone.utc).timestamp()
     if not _p14_security_log_covers(since):
         return "--data-dir (not-yet-existing): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    process_tree = _p14_process_tree(proc.pid, since)
     marker_name, barrier_err = _p14_security_log_barrier(localappdata)
     if barrier_err is not None:
         return f"--data-dir (not-yet-existing): {barrier_err}"
+    # Round 4 (handoff 153, F270): built after the barrier, not before -
+    # see `_p14_state_normal`'s own docstring for why.
+    process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
     tokenbroker_err = _p14_tokenbroker_check("--data-dir (not-yet-existing)", attributed, localappdata, since, launch_time, quit_time)
@@ -6289,10 +6305,12 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots, localap
             quit_ok = _p14_quit_app(win, proc)
             quit_time = datetime.now(timezone.utc).timestamp()
             log_covered = _p14_security_log_covers(since)
-            process_tree = _p14_process_tree(proc.pid, since)
             marker_name, barrier_err = _p14_security_log_barrier(localappdata)
             if barrier_err is not None:
                 return f"--data-dir (non-writable): {barrier_err}"
+            # Round 4 (handoff 153, F270): built after the barrier, not
+            # before - see `_p14_state_normal`'s own docstring for why.
+            process_tree = _p14_process_tree(proc.pid, since)
             attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
             foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
             tokenbroker_err = _p14_tokenbroker_check("--data-dir (non-writable)", attributed, localappdata, since, launch_time, quit_time)
@@ -6409,10 +6427,12 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
             quit_ok = _p14_quit_app(win, proc)
             quit_time = datetime.now(timezone.utc).timestamp()
             log_covered = _p14_security_log_covers(since)
-            process_tree = _p14_process_tree(proc.pid, since)
             marker_name, barrier_err = _p14_security_log_barrier(localappdata)
             if barrier_err is not None:
                 return f"--private: {barrier_err}"
+            # Round 4 (handoff 153, F270): built after the barrier, not
+            # before - see `_p14_state_normal`'s own docstring for why.
+            process_tree = _p14_process_tree(proc.pid, since)
             attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
             foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
             tokenbroker_err = _p14_tokenbroker_check("--private", attributed, localappdata, since, launch_time, quit_time)
