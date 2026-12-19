@@ -105,3 +105,23 @@ after the existing five tokens:
 If a web-view query or connection remains, quote it and stop.
 
 **Reply:** `239b-f268-round-3.md`.
+
+## Round 4 (2026-12-19, after reply 239b and review 341)
+
+**Pushed:** `3ec2a78c` → `8310df29`. The sixth token is pinned through a quote-aware splitter,
+and a comment gives the reason. Windows GNU clippy is clean (apart from F267's held warning).
+
+**Dispatch now:** Windows P14, normal only,
+`build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. The harness on `main` has the 60 s dwell.
+Quote every item of round 3's acceptance:
+- the identity line;
+- the dwell's start and end;
+- every parsed DNS query line, with the distinct list under it, and the control;
+- every `attributed event:` line and the totals line;
+- the browser command line;
+- each later step of `normal`: the checkbox, the positive control, the quit;
+- every state's OK or FAIL.
+
+If a web-view query or connection remains, quote it and stop. Then the record, committed alone.
+
+**Reply:** `239c-f268-round-4.md`.
