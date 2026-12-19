@@ -398,3 +398,68 @@ not `=`. Quote what changed in each, and nothing else may change.
 Quote everything listed there, then the record, committed alone.
 
 **Reply:** `241h-f270-round-9.md`.
+
+## Round 10 (2026-12-20, after reply 241h and review 359)
+
+**Pushed:** the record `3ab9e804`.
+
+**InPrivate doesn't stop it.** Arm E (`6a705b80`) wrote in 3 of 3 runs, with the web view in the
+tree, 5 of 5, everywhere. It comes out.
+
+**But the timings point at the trigger.** I read all five runs myself.
+- In arms R and E, the only writes came in `forskscope-data folder`, 0.13–0.29 s after the
+  harness **killed** the app with `terminate()`, at about 6.2 s after launch.
+- That state and `--data-dir (not-yet-existing)` are the only two that end the app with
+  `terminate()`. Every state that closes the window cleanly wrote nothing in all five runs.
+  That includes `normal`, which runs for over a minute.
+- The earlier `8310df29` runs fit too. Their writes were in `forskscope-data folder` and
+  `--data-dir (not-yet-existing)`, about once per run, at the first kill.
+
+**Hypothesis:** on the shipping baseline, the TokenBroker write happens when ForskScope is
+killed and its web view loses its host, not while it runs or closes normally. One causal test
+decides it, before the owner's decision returns.
+
+### 1. Commit X, `fix:`: remove the InPrivate experiment
+
+Remove all of it:
+- `vendor/dioxus-desktop/` and its `vendor/README.md` entry;
+- the `[patch.crates-io]` line and the workspace `exclude` entry;
+- the `main.rs` call and comment.
+
+Restore `Cargo.lock` to the registry `dioxus-desktop` with its checksum, and regenerate
+`THIRD-PARTY-LICENSES.txt`. Build this on `origin/main` **without** the held commits, so it
+cherry-picks cleanly. Afterward `windows_browser_args()` stays at R. Gates: test, workspace
+clippy native and Windows GNU, fmt, `third-party-licenses --check`, `audit-deps`.
+
+### 2. Commit H, `test:`: a kill-or-close test
+
+1. **`forskscope-data folder` and `--data-dir (not-yet-existing)` close cleanly**, through
+   `_p14_quit_app`, after the same 6 s. That's the user's path. If the close doesn't make the
+   process exit, FAIL with the same "not falling back to terminate() silently" message the other
+   states use.
+2. **A sixth state, last: `F270 kill probe`.**
+   - A fresh `forskscope-data` layout. Launch, wait 6 s, `terminate()`.
+   - Then the barrier, the tree, the command-line completeness, the one query.
+   - Print the TokenBroker count and timing, and the result as `PROBE (F270 kill probe): <n>
+     write(s)`. Never print OK or FAIL for it, and leave the run's exit status alone. It's the
+     in-run positive control for the hypothesis, not a promise check.
+   - It must run last, so a kill can't trigger a write before the clean states run.
+3. The docstrings say why: F270, this round.
+
+### 3. The measurement (dispatch after I push X and H)
+
+Windows P14, `normal` mode, `build_ref=<the pushed X>`, **three runs**. For each run, quote:
+- `BINARY-IDENTITY:`;
+- every state's completeness line, TokenBroker count and OK or FAIL;
+- the probe's line and its timing lines.
+
+**Reading it** (the verdict is mine):
+- **The hypothesis holds** if every clean-closing state shows 0, with the web view found and in
+  the tree, in all three runs, **and** the probe writes in at least two of three.
+- **It's false** if any clean-closing state writes.
+- **Not decided** if the probe never writes: the trigger may be "once per machine" rather than
+  the kill. Then report, and don't add runs.
+
+Then the record, committed alone.
+
+**Reply:** `241i-f270-round-10.md`.
