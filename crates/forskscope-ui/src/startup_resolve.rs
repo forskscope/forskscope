@@ -321,38 +321,19 @@ pub(crate) fn current_webview_platform() -> WebviewPlatform {
 /// `127.0.0.1`/`localhost` carved out for the one channel that's real:
 /// `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"`.
 ///
-/// Handoff 153/F270: none of the above stops the browser process from
-/// writing Windows' own account-token cache
-/// (`%LOCALAPPDATA%\Microsoft\TokenBroker\Cache\*.tbres`, P14's
-/// `50456091172`/`50456093966`/`50463007354`/`50463023417`, the writer
-/// named as `msedgewebview2.exe`, a direct child of `forskscope.exe`
-/// with no `--type=`). WebView2Feedback issue #5760 (open, no
-/// Microsoft reply) describes the browser process loading Microsoft's
-/// OneAuth/WAM sign-in component in the background, with SSO off,
-/// reaching Microsoft endpoints through the operating system rather
-/// than Chromium's own network stack - which is why
-/// `--host-resolver-rules` above doesn't stop it. On WebView2 runtime
-/// 157 that issue reports disabling all four of
-/// `msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM`
-/// together stopped it (no subset did); on 158 (this project's own
-/// runtime) the report is unclear.
-///
-/// Round 3 (handoff 153, F270, review 352): that four-name attempt was
-/// measured and did not stop the writes (P14's own A/B pilot, arm B,
-/// `50472510505`/`50472521200`/`50472533472`, all three writing in
-/// `normal`). This is an **experiment under measurement**, not an
-/// accepted fix: #5760's own remaining 22 names (covering AAD/MSA PRT
-/// SSO, M365 web-to-browser sign-in, and enterprise provider token
-/// prefetch - every OS-account-identity name that issue lists besides
-/// the four already here) are added to the same switch. It will be
-/// reverted if the next measurement round still shows writes. All of
-/// these names are undocumented; Chromium ignores any
-/// `--disable-features` name it doesn't recognize, so adding them
-/// can't break anything. Chromium honors only one `--disable-features`
-/// switch, so they're appended to the existing one rather than given
-/// their own.
+/// Handoff 153/F270: the OneAuth/WAM names WebView2Feedback issue
+/// #5760 describes (first its own four, then all 29 covering every
+/// OS-account-identity name it lists) were measured here and didn't
+/// stop the browser process writing Windows' own account-token cache
+/// (`%LOCALAPPDATA%\Microsoft\TokenBroker\Cache\*.tbres`): the four
+/// names wrote in `50472510505`/`50472521200`/`50472533472`; the 29
+/// names wrote in `50543061496`/`50543069059`/`50543076882`. The
+/// 29-name set also moved the web view's own process outside
+/// `forskscope.exe`'s process tree entirely (its creator chain bottomed
+/// out at a pid that predates the run) - reverted for that reason as
+/// well as F270 remaining open; next, WebView2 InPrivate.
 pub(crate) fn windows_browser_args() -> &'static str {
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM,msImplicitSignin,msImplicitSignInNetworkRetry,msFetchOfficeEndpoints,msEnterpriseProviderTokenPrefetch,msEnableProfileAADAccountSSO,msEdgeOSAccountInfoSubstrate,msEdgeOSAccountInfoManagerCache,msPrimaryOSAccountInfoCache,msM365LinksImplicitSignin,msM365LinksWindowsAccountTelemetry,msM365LinkInsights,msM365BrowsingSignals,msEdgeM365PopupDecider,msSeamlessWebToBrowserSignIn,msEnableWebToBrowserSignIn,msEnableAADWebToBrowserSignIn,msEmxFetchPoliciesOnProfileSignin,msAllowMSAPrtSSOForNonMSAProfile,msAutoToggleMSAPrtSSOForNonMSAProfile,msAutoToggleAADPrtSSOForNonAADProfile,msShowUXForAADPrtSSOForNonAADProfile,msSendSSODiagnostics \
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
      --autoplay-policy=no-user-gesture-required \
      --disable-background-networking --disable-component-update --no-pings \
      --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost\""
@@ -1064,12 +1045,12 @@ mod tests {
     }
 
     #[test]
-    fn windows_browser_args_repeats_wrys_default_then_adds_the_quieting_switches() {
+    fn windows_browser_args_repeats_wrys_default_then_adds_the_four_quieting_switches() {
         let tokens = split_windows_command_line(windows_browser_args());
         assert_eq!(
             tokens,
             [
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM,msImplicitSignin,msImplicitSignInNetworkRetry,msFetchOfficeEndpoints,msEnterpriseProviderTokenPrefetch,msEnableProfileAADAccountSSO,msEdgeOSAccountInfoSubstrate,msEdgeOSAccountInfoManagerCache,msPrimaryOSAccountInfoCache,msM365LinksImplicitSignin,msM365LinksWindowsAccountTelemetry,msM365LinkInsights,msM365BrowsingSignals,msEdgeM365PopupDecider,msSeamlessWebToBrowserSignIn,msEnableWebToBrowserSignIn,msEnableAADWebToBrowserSignIn,msEmxFetchPoliciesOnProfileSignin,msAllowMSAPrtSSOForNonMSAProfile,msAutoToggleMSAPrtSSOForNonMSAProfile,msAutoToggleAADPrtSSOForNonAADProfile,msShowUXForAADPrtSSOForNonAADProfile,msSendSSODiagnostics",
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
                 "--autoplay-policy=no-user-gesture-required",
                 "--disable-background-networking",
                 "--disable-component-update",
