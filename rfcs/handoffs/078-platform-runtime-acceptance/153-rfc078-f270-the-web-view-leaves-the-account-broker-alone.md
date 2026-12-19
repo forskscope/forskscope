@@ -366,3 +366,35 @@ tree, in that same state.
 Then the record, committed alone.
 
 **Reply:** `241g-f270-round-8.md`.
+
+## Round 9 (2026-12-20, after reply 241g and review 358)
+
+**Pushed:**
+- **R** (the revert): `2dc028579d01ec84306e1cdfaae5a4e842e9ef13`. Identical to `8310df29`'s function and test tokens.
+- **E** (InPrivate): `6a705b8064e000e9220170a95e3ee00aa3f57286`. The vendored tree equals the registry crate byte-for-byte except the
+  stated diff (one field, one default, one method, one builder call), and `build.rs` and
+  `Cargo.toml` are identical.
+
+**One change from your commit.** E was built on top of the held commits, so on `origin/main`
+`THIRD-PARTY-LICENSES.txt` conflicted. I resolved it by regenerating with
+`cargo xtask third-party-licenses` on that base. `Cargo.lock` and `Cargo.toml` applied cleanly.
+My gates on the pushed pair are clean:
+- 529 passed and 2 ignored;
+- `--workspace --all-targets` clippy, native and `x86_64-pc-windows-gnu`, with `-D warnings`:
+  exit 0;
+- fmt clean;
+- `third-party-licenses --check`, `audit-deps` and `crate-boundaries` all pass.
+
+**At your next reset:** the held F258 (`jiff`) and F267 (`app-json-settings`) commits touch
+`Cargo.lock` and `THIRD-PARTY-LICENSES.txt` too. Resolve any conflict by taking `origin/main`'s
+side, then regenerating: `cargo update -p <their crate> --precise <their version>` as each
+commit did, and `cargo xtask third-party-licenses`. `range-diff` will then show those two as `!`,
+not `=`. Quote what changed in each, and nothing else may change.
+
+**Dispatch now**, as round 8 §3 says:
+- arm R: `build_ref=2dc028579d01ec84306e1cdfaae5a4e842e9ef13`, two runs;
+- arm E: `build_ref=6a705b8064e000e9220170a95e3ee00aa3f57286`, three runs.
+
+Quote everything listed there, then the record, committed alone.
+
+**Reply:** `241h-f270-round-9.md`.
