@@ -119,6 +119,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -5774,7 +5775,106 @@ def _p14_report_dns_queries(queries, attributed_src_ports, launch_time):
         print("_p14_dns_capture: the DNS capture saw nothing; this run measured nothing")
 
 
-def _p14_tokenbroker_check(label, process_tree, since, localappdata):
+def _p14_security_log_barrier(localappdata):
+    """Handoff 153 round 3 (F270): confirms the Security log has
+    delivered everything up to "now" before any state's own single
+    post-quit audit query runs. Round 2's own arm-A finding - a write
+    genuinely there read as `0` by a dedicated query that ran right
+    after quit, while a second query a moment later in the very same
+    state found it - showed the log can be queried before it has
+    delivered an event that already happened; the two queries'
+    own code differed only in `roots`, so time, not logic, was the
+    difference.
+
+    Creates one marker file, named with a fresh UUID, under
+    %LOCALAPPDATA% (one of the audited roots), then polls 4663 once a
+    second, up to 30s, until an event names that marker - at that
+    point every earlier event (the app's own writes, which all
+    predate the marker) must already be delivered too, since events
+    are never delivered out of creation order. Removes the marker
+    either way, so it leaves nothing behind for a later run to trip
+    over. Returns `(marker_name, error)`: `marker_name` to exclude by
+    name from a `foreign` list afterward, so the barrier's own write
+    adds no noise; `error`, naming the instrument failure, if the
+    marker's own event never showed within 30s - `None` otherwise."""
+    marker_name = f"p14-barrier-{uuid.uuid4().hex}.tmp"
+    marker_path = Path(localappdata) / marker_name
+    since = datetime.now(timezone.utc)
+    since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        marker_path.write_text("p14 barrier")
+        deadline = time.monotonic() + 30
+        while True:
+            script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4663; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+            r = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", script],
+                capture_output=True, text=True, timeout=30,
+                env=_powershell_env(),
+            )
+            for block in r.stdout.split("---EVENT---"):
+                obj_m = re.search(r"Object Name:\s*(.+)", block)
+                if obj_m and obj_m.group(1).strip().lower().endswith(marker_name.lower()):
+                    return marker_name, None
+            if time.monotonic() >= deadline:
+                return marker_name, "instrument: the Security log never showed the barrier write"
+            time.sleep(1)
+    finally:
+        try:
+            marker_path.unlink()
+        except OSError:
+            pass
+
+
+def _p14_report_tokenbroker_event_timing(label, matched, since, launch_time, quit_time):
+    """Handoff 153 round 3 (F270): diagnostic only, run once (after the
+    barrier already proved the log is caught up, so this can't
+    reintroduce round 2's own disagreement) when `_p14_tokenbroker_check`
+    finds a non-empty `matched`. Re-queries 4663 for the same window,
+    this time asking PowerShell itself for each event's own
+    `TimeCreated` as seconds since the Unix epoch (UTC) - sidesteps any
+    .NET/Python datetime-format mismatch - and prints each matching
+    object's own time relative to `launch_time`, and whether that was
+    before or after `quit_time`."""
+    since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    script = f"""
+$epoch = [DateTime]'1970-01-01Z'
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4663; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{
+    Write-Output "---EVENT---"
+    Write-Output ($e.TimeCreated.ToUniversalTime() - $epoch).TotalSeconds
+    Write-Output $e.Message
+}}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
+    )
+    matched_set = set(matched)
+    for chunk in r.stdout.split("---EVENT---")[1:]:
+        lines = chunk.strip("\n").split("\n", 1)
+        if len(lines) < 2:
+            continue
+        epoch_str, block = lines[0].strip(), lines[1]
+        obj_m = re.search(r"Object Name:\s*(.+)", block)
+        if not obj_m or obj_m.group(1).strip() not in matched_set:
+            continue
+        try:
+            event_epoch = float(epoch_str)
+        except ValueError:
+            continue
+        relation = "before" if event_epoch < quit_time else "after"
+        print(
+            f"{label}: TokenBroker event timing: "
+            f"seconds_since_launch={event_epoch - launch_time:.6f} ({relation} quit) "
+            f"object={obj_m.group(1).strip()}"
+        )
+
+
+def _p14_tokenbroker_check(label, attributed, localappdata, since, launch_time, quit_time):
     """Handoff 153/F270: checked first in every P14 state, `normal`
     included, before that state's own other checks - `normal`'s own
     (round 36) is narrowed to the config folder alone and could never
@@ -5789,16 +5889,24 @@ def _p14_tokenbroker_check(label, process_tree, since, localappdata):
     not copied five times; prints the count either way, never fails
     silently.
 
+    Round 3: a pure filter over `attributed` - the one
+    barrier-gated `_p14_fs_audit_check` result each state now computes
+    - not its own query. Round 2 found the two could disagree when
+    each ran its own separate query (see `_p14_security_log_barrier`'s
+    own docstring); filtering the same result removes the chance of
+    that happening again.
+
     `%LOCALAPPDATA%\\Microsoft\\TokenBroker\\` is Windows' own
     account-token cache - nothing in forskscope's own code reads or
     writes it, or asks for any account/identity integration."""
-    tokenbroker_dir = Path(localappdata) / "Microsoft" / "TokenBroker"
-    attributed, _foreign = _p14_fs_audit_check([tokenbroker_dir], since, process_tree)
-    print(f"{label}: {len(attributed)} TokenBroker write(s) attributed to this process tree")
-    if attributed:
+    tokenbroker_prefix = (str(Path(localappdata) / "Microsoft" / "TokenBroker").rstrip("\\") + "\\").lower()
+    matched = [obj for obj in attributed if obj.lower().startswith(tokenbroker_prefix)]
+    print(f"{label}: {len(matched)} TokenBroker write(s) attributed to this process tree")
+    if matched:
+        _p14_report_tokenbroker_event_timing(label, matched, since, launch_time, quit_time)
         return (
             f"{label}: F270 - %LOCALAPPDATA%\\Microsoft\\TokenBroker\\ changed "
-            f"(attributed to this process tree): {attributed!r}"
+            f"(attributed to this process tree): {matched!r}"
         )
     return None
 
@@ -5866,7 +5974,11 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
     first, right after `process_tree` is available and before the
     content check above - this state's own attribution check just
     described is narrowed to the config folder, so without a dedicated
-    check a TokenBroker write during `normal` would go undetected."""
+    check a TokenBroker write during `normal` would go undetected.
+
+    Round 3 (handoff 153, F270): one barrier-gated `_p14_fs_audit_check`
+    call now feeds both the TokenBroker filter and the config-folder
+    match below it, instead of each running its own separate query."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
@@ -5928,11 +6040,13 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
             )
 
         quit_ok = _p14_quit_app(win, proc)
+        quit_time = datetime.now(timezone.utc).timestamp()
         if not quit_ok:
             return "normal: closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
     finally:
         if not quit_ok:
             terminate(proc)
+            quit_time = datetime.now(timezone.utc).timestamp()
     after = _p14_snapshot(roots)
     if not _p14_changed(before, after):
         return "normal: no writes observed at all - the capture itself may be broken"
@@ -5944,7 +6058,12 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
     if not _p14_security_log_covers(since):
         return "normal: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
-    tokenbroker_err = _p14_tokenbroker_check("normal", process_tree, since, localappdata)
+    marker_name, barrier_err = _p14_security_log_barrier(localappdata)
+    if barrier_err is not None:
+        return f"normal: {barrier_err}"
+    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+    foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
+    tokenbroker_err = _p14_tokenbroker_check("normal", attributed, localappdata, since, launch_time, quit_time)
     if tokenbroker_err is not None:
         return tokenbroker_err
 
@@ -5974,8 +6093,9 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
     # rename is recorded by this runner only against its temporary
     # name, never against settings.json itself (round 33-35, review
     # 343/345), so the literal filename can never appear here. The
-    # content check above is the real proof the save happened.
-    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+    # content check above is the real proof the save happened. Round 3
+    # (handoff 153): reuses the one barrier-gated query already made
+    # above, rather than a second one of its own.
     if foreign:
         print(f"_p14_state_normal: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
     config_dir = resolve_config_dir()
@@ -6010,7 +6130,13 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
     check below, including this state's own broad attribution check -
     that one already catches a TokenBroker write (unlabeled), but an
     earlier-returning check elsewhere in this run could otherwise hide
-    it; this one can't be hidden."""
+    it; this one can't be hidden.
+
+    Round 3 (handoff 153, F270): one barrier-gated `_p14_fs_audit_check`
+    call now feeds both the TokenBroker filter and the broad
+    attribution check below it, instead of each running its own
+    separate query - round 2 found the two could disagree when each
+    queried on its own."""
     program_dir = scratch / "program"
     program_dir.mkdir()
     program_binary = program_dir / Path(binary).name
@@ -6021,15 +6147,21 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
 
     since = datetime.now(timezone.utc)
     proc = launch(program_binary, [], scratch)
+    launch_time = datetime.now(timezone.utc).timestamp()
     time.sleep(6)
     terminate(proc)
+    quit_time = datetime.now(timezone.utc).timestamp()
     if not _p14_security_log_covers(since):
         return "forskscope-data folder: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
-    tokenbroker_err = _p14_tokenbroker_check("forskscope-data folder", process_tree, since, localappdata)
+    marker_name, barrier_err = _p14_security_log_barrier(localappdata)
+    if barrier_err is not None:
+        return f"forskscope-data folder: {barrier_err}"
+    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+    foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
+    tokenbroker_err = _p14_tokenbroker_check("forskscope-data folder", attributed, localappdata, since, launch_time, quit_time)
     if tokenbroker_err is not None:
         return tokenbroker_err
-    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
         print(f"forskscope-data folder: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
@@ -6050,20 +6182,31 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots, loc
     Round 41 (handoff 153, F270): `_p14_tokenbroker_check` runs first,
     right after `process_tree` is available and before every other
     check below - see `_p14_state_forskscope_data_folder`'s own
-    docstring for why."""
+    docstring for why.
+
+    Round 3 (handoff 153, F270): one barrier-gated `_p14_fs_audit_check`
+    call now feeds both the TokenBroker filter and the broad
+    attribution check below it - see
+    `_p14_state_forskscope_data_folder`'s own docstring for why."""
     data_dir = scratch / "datadir-new" / "not-yet-existing"
     since = datetime.now(timezone.utc)
     args = [] if break_mode else ["--data-dir", str(data_dir)]
     proc = launch(binary, args, scratch)
+    launch_time = datetime.now(timezone.utc).timestamp()
     time.sleep(6)
     terminate(proc)
+    quit_time = datetime.now(timezone.utc).timestamp()
     if not _p14_security_log_covers(since):
         return "--data-dir (not-yet-existing): the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
-    tokenbroker_err = _p14_tokenbroker_check("--data-dir (not-yet-existing)", process_tree, since, localappdata)
+    marker_name, barrier_err = _p14_security_log_barrier(localappdata)
+    if barrier_err is not None:
+        return f"--data-dir (not-yet-existing): {barrier_err}"
+    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+    foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
+    tokenbroker_err = _p14_tokenbroker_check("--data-dir (not-yet-existing)", attributed, localappdata, since, launch_time, quit_time)
     if tokenbroker_err is not None:
         return tokenbroker_err
-    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
         print(f"--data-dir (not-yet-existing): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
@@ -6089,6 +6232,11 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots, localap
     `quit_ok`/`log_covered`/`during_exists` - any of which could
     otherwise return first and hide a TokenBroker finding for this run
     (see `_p14_state_forskscope_data_folder`'s own docstring).
+
+    Round 3 (handoff 153, F270): one barrier-gated `_p14_fs_audit_check`
+    call now feeds both the TokenBroker filter and the broad
+    attribution check below it - see
+    `_p14_state_forskscope_data_folder`'s own docstring for why.
 
     Round 25 (handoff 146, F266, review 333): `_p14_fs_audit_check`
     excludes the resolved `%TEMP%` folder by design (review 318 §2) -
@@ -6128,6 +6276,7 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots, localap
                 cwd=str(scratch), env=dict(os.environ),
                 stderr=stderr_file,
             )
+            launch_time = datetime.now(timezone.utc).timestamp()
             try:
                 app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
             except RuntimeError as exc:
@@ -6138,10 +6287,15 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots, localap
             if during_exists:
                 during_names = sorted(p.name for p in webview_dir.iterdir())
             quit_ok = _p14_quit_app(win, proc)
+            quit_time = datetime.now(timezone.utc).timestamp()
             log_covered = _p14_security_log_covers(since)
             process_tree = _p14_process_tree(proc.pid, since)
-            tokenbroker_err = _p14_tokenbroker_check("--data-dir (non-writable)", process_tree, since, localappdata)
+            marker_name, barrier_err = _p14_security_log_barrier(localappdata)
+            if barrier_err is not None:
+                return f"--data-dir (non-writable): {barrier_err}"
             attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+            foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
+            tokenbroker_err = _p14_tokenbroker_check("--data-dir (non-writable)", attributed, localappdata, since, launch_time, quit_time)
     finally:
         subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
         if not quit_ok and proc is not None:
@@ -6194,6 +6348,11 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
     other check below (see `_p14_state_forskscope_data_folder`'s own
     docstring).
 
+    Round 3 (handoff 153, F270): one barrier-gated `_p14_fs_audit_check`
+    call now feeds both the TokenBroker filter and the broad
+    attribution check below it - see
+    `_p14_state_forskscope_data_folder`'s own docstring for why.
+
     Round 28 (handoff 146, F269) / handoff 152 Part B: the same
     lifecycle check as `--data-dir (non-writable)` -
     `forskscope-private-<pid>` must exist and hold at least one file
@@ -6229,6 +6388,7 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
                 cwd=str(scratch), env=dict(os.environ),
                 stderr=stderr_file,
             )
+            launch_time = datetime.now(timezone.utc).timestamp()
             try:
                 app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
             except RuntimeError as exc:
@@ -6247,8 +6407,15 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
             if during_exists:
                 during_names = sorted(p.name for p in private_dir.iterdir())
             quit_ok = _p14_quit_app(win, proc)
+            quit_time = datetime.now(timezone.utc).timestamp()
+            log_covered = _p14_security_log_covers(since)
             process_tree = _p14_process_tree(proc.pid, since)
-            tokenbroker_err = _p14_tokenbroker_check("--private", process_tree, since, localappdata)
+            marker_name, barrier_err = _p14_security_log_barrier(localappdata)
+            if barrier_err is not None:
+                return f"--private: {barrier_err}"
+            attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
+            foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
+            tokenbroker_err = _p14_tokenbroker_check("--private", attributed, localappdata, since, launch_time, quit_time)
     finally:
         if not quit_ok and proc is not None:
             terminate(proc)
@@ -6256,9 +6423,8 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
         return tokenbroker_err
     if not quit_ok:
         return "--private: closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
-    if not _p14_security_log_covers(since):
+    if not log_covered:
         return "--private: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
-    attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
         print(f"--private: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
