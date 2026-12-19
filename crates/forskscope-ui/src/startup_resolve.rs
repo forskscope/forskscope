@@ -335,13 +335,24 @@ pub(crate) fn current_webview_platform() -> WebviewPlatform {
 /// 157 that issue reports disabling all four of
 /// `msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM`
 /// together stopped it (no subset did); on 158 (this project's own
-/// runtime) the report is unclear. These four names are undocumented;
-/// Chromium ignores any `--disable-features` name it doesn't
-/// recognize, so adding them can't break anything. Chromium honors
-/// only one `--disable-features` switch, so they're appended to the
-/// existing one rather than given their own.
+/// runtime) the report is unclear.
+///
+/// Round 3 (handoff 153, F270, review 352): that four-name attempt was
+/// measured and did not stop the writes (P14's own A/B pilot, arm B,
+/// `50472510505`/`50472521200`/`50472533472`, all three writing in
+/// `normal`). This is an **experiment under measurement**, not an
+/// accepted fix: #5760's own remaining 22 names (covering AAD/MSA PRT
+/// SSO, M365 web-to-browser sign-in, and enterprise provider token
+/// prefetch - every OS-account-identity name that issue lists besides
+/// the four already here) are added to the same switch. It will be
+/// reverted if the next measurement round still shows writes. All of
+/// these names are undocumented; Chromium ignores any
+/// `--disable-features` name it doesn't recognize, so adding them
+/// can't break anything. Chromium honors only one `--disable-features`
+/// switch, so they're appended to the existing one rather than given
+/// their own.
 pub(crate) fn windows_browser_args() -> &'static str {
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM \
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM,msImplicitSignin,msImplicitSignInNetworkRetry,msFetchOfficeEndpoints,msEnterpriseProviderTokenPrefetch,msEnableProfileAADAccountSSO,msEdgeOSAccountInfoSubstrate,msEdgeOSAccountInfoManagerCache,msPrimaryOSAccountInfoCache,msM365LinksImplicitSignin,msM365LinksWindowsAccountTelemetry,msM365LinkInsights,msM365BrowsingSignals,msEdgeM365PopupDecider,msSeamlessWebToBrowserSignIn,msEnableWebToBrowserSignIn,msEnableAADWebToBrowserSignIn,msEmxFetchPoliciesOnProfileSignin,msAllowMSAPrtSSOForNonMSAProfile,msAutoToggleMSAPrtSSOForNonMSAProfile,msAutoToggleAADPrtSSOForNonAADProfile,msShowUXForAADPrtSSOForNonAADProfile,msSendSSODiagnostics \
      --autoplay-policy=no-user-gesture-required \
      --disable-background-networking --disable-component-update --no-pings \
      --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost\""
@@ -1053,12 +1064,12 @@ mod tests {
     }
 
     #[test]
-    fn windows_browser_args_repeats_wrys_default_then_adds_the_four_quieting_switches() {
+    fn windows_browser_args_repeats_wrys_default_then_adds_the_quieting_switches() {
         let tokens = split_windows_command_line(windows_browser_args());
         assert_eq!(
             tokens,
             [
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM",
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM,msImplicitSignin,msImplicitSignInNetworkRetry,msFetchOfficeEndpoints,msEnterpriseProviderTokenPrefetch,msEnableProfileAADAccountSSO,msEdgeOSAccountInfoSubstrate,msEdgeOSAccountInfoManagerCache,msPrimaryOSAccountInfoCache,msM365LinksImplicitSignin,msM365LinksWindowsAccountTelemetry,msM365LinkInsights,msM365BrowsingSignals,msEdgeM365PopupDecider,msSeamlessWebToBrowserSignIn,msEnableWebToBrowserSignIn,msEnableAADWebToBrowserSignIn,msEmxFetchPoliciesOnProfileSignin,msAllowMSAPrtSSOForNonMSAProfile,msAutoToggleMSAPrtSSOForNonMSAProfile,msAutoToggleAADPrtSSOForNonAADProfile,msShowUXForAADPrtSSOForNonAADProfile,msSendSSODiagnostics",
                 "--autoplay-policy=no-user-gesture-required",
                 "--disable-background-networking",
                 "--disable-component-update",
