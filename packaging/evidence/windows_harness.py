@@ -5212,6 +5212,100 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
     return attributed, foreign
 
 
+def _p14_report_settings_audit_diagnostics(since, process_tree):
+    """Round 33 (handoff 146, after F268/handoff 151 closed): `normal`'s
+    last check (`settings.json`'s own write attributed via 4663/4688)
+    failed on real CI for the first time (`50422104202`) - it was never
+    reached before, because every earlier run stopped at the idle
+    network check. "Instrument failure" is the harness's own label, not
+    yet a confirmed cause. Diagnostics only, printed when that check
+    fails - never changes its own pass condition. Tells apart: an atomic
+    save (a temporary file, then a rename, whose own events name that
+    temporary file, not `settings.json`) from a SACL that doesn't cover
+    the config folder, from a writer outside the tracked process tree.
+
+    - Every 4663 event since `since` whose own `Object Name:` contains
+      "settings" (any process, not just this one's own tree) - its own
+      `Process ID:`, `Process Name:`, `Object Name:`, and
+      `Access Mask:`.
+    - The process tree's own PIDs with their own image names, from
+      4688's own `New Process Name:`.
+    - The config folder's own SACL, read back the same way
+      `_p14_fs_audit_enable` already reads one back after setting it."""
+    since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4663; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
+    )
+    for block in r.stdout.split("---EVENT---"):
+        obj_m = re.search(r"Object Name:\s*(.+)", block)
+        if not obj_m or "settings" not in obj_m.group(1).lower():
+            continue
+        pid_m = re.search(r"Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        name_m = re.search(r"Process Name:\s*(.+)", block)
+        mask_m = re.search(r"Access Mask:\s*(\S+)", block)
+        print(
+            "_p14_settings_audit_diagnostics: 4663 event: "
+            f"pid={pid_m.group(1) if pid_m else '?'} "
+            f"image={name_m.group(1).strip() if name_m else '?'} "
+            f"object={obj_m.group(1).strip()} "
+            f"access_mask={mask_m.group(1) if mask_m else '?'}"
+        )
+
+    script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4688; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
+    )
+    images = {}
+    for block in r.stdout.split("---EVENT---"):
+        pid_m = re.search(r"New Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        name_m = re.search(r"New Process Name:\s*(.+)", block)
+        if not pid_m:
+            continue
+        try:
+            pid = int(pid_m.group(1), 16)
+        except ValueError:
+            continue
+        if pid in process_tree:
+            images[pid] = name_m.group(1).strip() if name_m else "?"
+    for pid in sorted(process_tree):
+        print(f"_p14_settings_audit_diagnostics: process tree: pid={pid} image={images.get(pid, '?')}")
+
+    config_dir = resolve_config_dir()
+    script = f"""
+$ErrorActionPreference = 'Stop'
+try {{
+    $path = '{config_dir}'
+    $d = New-Object System.IO.DirectoryInfo($path)
+    $acl = $d.GetAccessControl([System.Security.AccessControl.AccessControlSections]::Audit)
+    $rules = $acl.GetAuditRules($true, $true, [System.Security.Principal.NTAccount])
+    foreach ($rule in $rules) {{
+        Write-Output "RULE: $($rule.IdentityReference.Value) $($rule.FileSystemRights) $($rule.AuditFlags) $($rule.InheritanceFlags)"
+    }}
+    Write-Output "COUNT: $($rules.Count)"
+}} catch {{
+    Write-Output "ERROR: $($_.Exception.Message)"
+}}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
+    )
+    for line in r.stdout.strip().splitlines():
+        print(f"_p14_settings_audit_diagnostics: config folder SACL: {line.strip()}")
+
+
 def _p14_f268_commandline_check(process_tree):
     """Round 28 (handoff 146/151): a plain diagnostic now, not a
     pass/fail check - the F268 measurement arms (rounds 25-27) never
@@ -5495,7 +5589,15 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     between finding the window and reading either the network audit or
     the DNS capture; the positive control (both the existing network
     one and the DNS one) runs at the end of the dwell, inside the same
-    window it measures, not before it."""
+    window it measures, not before it.
+
+    Round 33 (handoff 146, after F268/handoff 151 closed): with the
+    idle traffic gone, this state's own last check (`settings.json`'s
+    write attributed via 4663/4688) was reached and failed for the
+    first time on real CI - never reached before, so "instrument
+    failure" is this check's own label, not yet confirmed.
+    `_p14_report_settings_audit_diagnostics` prints diagnostics only on
+    that failure; the check's own pass condition is unchanged."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
@@ -5590,6 +5692,7 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     if foreign:
         print(f"_p14_state_normal: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
     if not any(str(settings_path).lower() in obj.lower() for obj in attributed):
+        _p14_report_settings_audit_diagnostics(since, process_tree)
         return (
             "normal: settings.json's write never showed up attributed to this process's own "
             "tree via 4663/4688 - instrument failure, not a product finding"
