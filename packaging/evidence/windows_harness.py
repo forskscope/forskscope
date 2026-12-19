@@ -5038,6 +5038,31 @@ def _p14_fs_audit_enable(roots):
         ["auditpol", "/set", "/subcategory:Process Creation", "/success:enable", "/failure:enable"],
         capture_output=True, text=True, check=True,
     )
+    # Round 39 (handoff 146, F270, review 348): 4688 carries its own
+    # `Process Command Line:` only when this policy value is set - it
+    # is off by default, so `_p14_report_attributed_write_diagnostics`
+    # had nothing to fall back to. A diagnostic aid only, not a check:
+    # a failure to set it prints a line and doesn't stop the run. This
+    # is the throwaway CI runner only.
+    script = r"""
+$ErrorActionPreference = 'Stop'
+try {
+    $path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit'
+    New-Item -Path $path -Force | Out-Null
+    New-ItemProperty -Path $path -Name 'ProcessCreationIncludeCmdLine_Enabled' -PropertyType DWord -Value 1 -Force | Out-Null
+    $v = (Get-ItemProperty -Path $path -Name 'ProcessCreationIncludeCmdLine_Enabled').ProcessCreationIncludeCmdLine_Enabled
+    Write-Output "VALUE: $v"
+} catch {
+    Write-Output "ERROR: $($_.Exception.Message)"
+}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
+    )
+    for line in r.stdout.strip().splitlines():
+        print(f"_p14_fs_audit_enable: ProcessCreationIncludeCmdLine_Enabled: {line.strip()}")
     subprocess.run(
         ["wevtutil", "sl", "Security", "/ms:1073741824"],
         capture_output=True, text=True, check=True,
@@ -5365,9 +5390,17 @@ def _p14_report_attributed_write_diagnostics(since, process_tree, roots, root_pi
       `New Process Name:`/`Creator Process ID:` links from `root_pid`
       down to it - a broken link (a pid 4688 never names a creator for)
       shows as the chain stopping short, so a wrongly built tree shows
-      too - and its own command line: a still-running process's own
-      `psutil.Process.cmdline()` first, then 4688's own `Process
-      Command Line:` if the audit policy records it, `?` otherwise."""
+      too - and its own command line, from 4688's own `Process Command
+      Line:` (`?` if the audit policy never recorded one).
+
+    Round 39 (handoff 146, review 348): dropped a `psutil.pid_exists`/
+    `psutil.Process.cmdline()` lookup by pid - every one of these four
+    call sites runs after the app under test has already quit, so a
+    live process holding that pid, if any, is a different program that
+    reused the number; its command line would have been pinned on
+    ForskScope, which is misleading evidence. `_p14_fs_audit_enable`
+    now turns 4688's own command-line recording on, so the fallback
+    has something real to read."""
     since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
     root_strs = [str(root).rstrip("\\") for root in roots]
     temp_env = os.environ.get("TEMP")
@@ -5442,8 +5475,6 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
         if cmd_m:
             cmdlines[pid] = cmd_m.group(1).strip()
 
-    import psutil  # noqa: PLC0415 - Windows-only, lazily imported like elsewhere in this module
-
     for pid in sorted(writer_pids):
         chain = [pid]
         cur = pid
@@ -5461,14 +5492,7 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
                 f"pid={link_pid} image={images.get(link_pid, '?')} "
                 f"creator_pid={parents.get(link_pid, '?')}"
             )
-        cmdline = None
-        try:
-            if psutil.pid_exists(pid):
-                cmdline = " ".join(psutil.Process(pid).cmdline())
-        except psutil.Error:
-            cmdline = None
-        if not cmdline:
-            cmdline = cmdlines.get(pid, "?") or "?"
+        cmdline = cmdlines.get(pid, "?") or "?"
         print(f"_p14_attributed_write_diagnostics: pid={pid} cmdline={cmdline!r}")
 
 
