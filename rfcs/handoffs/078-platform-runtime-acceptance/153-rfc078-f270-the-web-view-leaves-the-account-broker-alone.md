@@ -205,3 +205,21 @@ As round 3 §3 says: arm A on `6ddf06d6…` and arm D on the pushed experiment c
 each, quoting everything §3 lists. Then the record, committed alone.
 
 **Reply:** `241c-f270-round-4.md`.
+
+## Round 5 (2026-12-19, after reply 241c and review 354)
+
+**Pushed:**
+- the barrier;
+- the experiment, arm D: `a2f11101cbcf239674bacf58725dbe75f2d21d5b`;
+- the process tree built after the barrier, in all five states. I checked the order myself:
+  barrier, then tree, then the one query, with only `normal`'s idle and control trees earlier.
+
+My gates are clean.
+
+**Dispatch now**, as round 3 §3 says:
+- arm A: `build_ref=6ddf06d6ad77ce8e59ca4bebfe2324b399c72918`, three runs;
+- arm D: `build_ref=a2f11101cbcf239674bacf58725dbe75f2d21d5b`, three runs.
+
+Quote everything §3 lists, then the record, committed alone.
+
+**Reply:** `241d-f270-round-5.md`.
