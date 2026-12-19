@@ -5346,6 +5346,132 @@ try {{
         print(f"_p14_settings_audit_diagnostics: config folder SACL: {line.strip()}")
 
 
+def _p14_report_attributed_write_diagnostics(since, process_tree, roots, root_pid):
+    """Round 38 (handoff 146, F270): diagnostics only, shared by the
+    four P14 states whose own check requires no write under
+    %APPDATA%/%LOCALAPPDATA% at all (`forskscope-data folder`,
+    `--data-dir (not-yet-existing)`, `--data-dir (non-writable)`,
+    `--private`) - printed only when one of them fails because
+    `_p14_fs_audit_check` found an attributed write, never changing any
+    pass condition. That function's own `attributed` list carries
+    object paths only, with no pid - this names the actual writer.
+
+    - Every 4663 event since `since`, filtered the same way
+      `_p14_fs_audit_check` filters its own (under `roots`, excluding
+      the resolved %TEMP% folder), whose own `Process ID:` is in
+      `process_tree`: its own pid, image (`Process Name:`), object and
+      access mask.
+    - For every distinct pid among those events: the chain of 4688
+      `New Process Name:`/`Creator Process ID:` links from `root_pid`
+      down to it - a broken link (a pid 4688 never names a creator for)
+      shows as the chain stopping short, so a wrongly built tree shows
+      too - and its own command line: a still-running process's own
+      `psutil.Process.cmdline()` first, then 4688's own `Process
+      Command Line:` if the audit policy records it, `?` otherwise."""
+    since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
+    root_strs = [str(root).rstrip("\\") for root in roots]
+    temp_env = os.environ.get("TEMP")
+    exclude_str = str(Path(temp_env).resolve()).rstrip("\\").lower() if temp_env else None
+
+    script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4663; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
+    )
+    writer_pids = set()
+    for block in r.stdout.split("---EVENT---"):
+        pid_m = re.search(r"Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        obj_m = re.search(r"Object Name:\s*(.+)", block)
+        if not pid_m or not obj_m:
+            continue
+        obj = obj_m.group(1).strip()
+        if not any(obj.lower().startswith(root.lower()) for root in root_strs):
+            continue
+        if exclude_str is not None and obj.lower().startswith(exclude_str):
+            continue
+        try:
+            pid = int(pid_m.group(1), 16)
+        except ValueError:
+            continue
+        if pid not in process_tree:
+            continue
+        name_m = re.search(r"Process Name:\s*(.+)", block)
+        mask_m = re.search(r"Access Mask:\s*(\S+)", block)
+        print(
+            "_p14_attributed_write_diagnostics: 4663 event: "
+            f"pid={pid_m.group(1)} "
+            f"image={name_m.group(1).strip() if name_m else '?'} "
+            f"object={obj} "
+            f"access_mask={mask_m.group(1) if mask_m else '?'}"
+        )
+        writer_pids.add(pid)
+
+    script = f"""
+$events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4688; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
+foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }}
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, timeout=30,
+        env=_powershell_env(),
+    )
+    images = {}
+    parents = {}
+    cmdlines = {}
+    for block in r.stdout.split("---EVENT---"):
+        pid_m = re.search(r"New Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        if not pid_m:
+            continue
+        try:
+            pid = int(pid_m.group(1), 16)
+        except ValueError:
+            continue
+        name_m = re.search(r"New Process Name:\s*(.+)", block)
+        ppid_m = re.search(r"Creator Process ID:\s*(0x[0-9a-fA-F]+)", block)
+        cmd_m = re.search(r"Process Command Line:\s*(.+)", block)
+        images[pid] = name_m.group(1).strip() if name_m else "?"
+        if ppid_m:
+            try:
+                parents[pid] = int(ppid_m.group(1), 16)
+            except ValueError:
+                pass
+        if cmd_m:
+            cmdlines[pid] = cmd_m.group(1).strip()
+
+    import psutil  # noqa: PLC0415 - Windows-only, lazily imported like elsewhere in this module
+
+    for pid in sorted(writer_pids):
+        chain = [pid]
+        cur = pid
+        guard = 0
+        while cur != root_pid and cur in parents and guard < len(process_tree) + 2:
+            cur = parents[cur]
+            chain.append(cur)
+            guard += 1
+            if cur == root_pid:
+                break
+        chain.reverse()
+        for link_pid in chain:
+            print(
+                "_p14_attributed_write_diagnostics: chain: "
+                f"pid={link_pid} image={images.get(link_pid, '?')} "
+                f"creator_pid={parents.get(link_pid, '?')}"
+            )
+        cmdline = None
+        try:
+            if psutil.pid_exists(pid):
+                cmdline = " ".join(psutil.Process(pid).cmdline())
+        except psutil.Error:
+            cmdline = None
+        if not cmdline:
+            cmdline = cmdlines.get(pid, "?") or "?"
+        print(f"_p14_attributed_write_diagnostics: pid={pid} cmdline={cmdline!r}")
+
+
 def _p14_f268_commandline_check(process_tree):
     """Round 28 (handoff 146/151): a plain diagnostic now, not a
     pass/fail check - the F268 measurement arms (rounds 25-27) never
@@ -5800,6 +5926,7 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots):
         print(f"forskscope-data folder: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
     if attributed:
+        _p14_report_attributed_write_diagnostics(since, process_tree, roots, proc.pid)
         return f"forskscope-data folder: %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     if not (marker_dir.is_dir() and any(marker_dir.rglob("*"))):
         return "forskscope-data folder: nothing was written inside the marker folder at all"
@@ -5825,6 +5952,7 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots):
         print(f"--data-dir (not-yet-existing): {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
 
     if attributed:
+        _p14_report_attributed_write_diagnostics(since, process_tree, roots, proc.pid)
         return f"--data-dir (not-yet-existing): %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     if not data_dir.is_dir():
         return "--data-dir (not-yet-existing): the folder was never created at all"
@@ -5909,6 +6037,7 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots):
     # writing your home folder"); unattributed, it's some other
     # process's own WebView2 runtime, not this one's.
     if attributed:
+        _p14_report_attributed_write_diagnostics(since, process_tree, roots, proc.pid)
         return f"--data-dir (non-writable): %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     removed, elapsed = _p14_poll_temp_folder_removed(webview_dir)
     if not removed:
@@ -6002,6 +6131,7 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
         return f"--private: {private_dir} did not exist, or held nothing, while the app was running"
     print(f"--private: {private_dir} existed while running, top-level: {during_names!r}")
     if attributed:
+        _p14_report_attributed_write_diagnostics(since, process_tree, roots, proc.pid)
         return f"--private: %APPDATA%/%LOCALAPPDATA% changed (attributed to this process tree): {attributed!r}"
     if not english_found:
         return f"--private: expected the English 'Settings' label (seeded file ignored); japanese_found={japanese_found}"
