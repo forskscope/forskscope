@@ -5637,7 +5637,21 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     first time on real CI - never reached before, so "instrument
     failure" is this check's own label, not yet confirmed.
     `_p14_report_settings_audit_diagnostics` prints diagnostics only on
-    that failure; the check's own pass condition is unchanged."""
+    that failure.
+
+    Round 36 (review 345, on real CI, `50453100110`): the cause is
+    settled, and it is the check, not the product. `settings.json`'s
+    own save is a temporary file (`tempfile::Builder`'s own default
+    name) plus a rename onto the target, and this runner's own 4663/
+    4656 only ever recorded the rename against the temporary name -
+    never once against `settings.json` itself. So the check no longer
+    looks for that literal filename: it now passes once any file
+    *inside* the config folder (not the folder itself) was written by
+    this process's own tree, matching the folder's long path or, if
+    the OS offers one, its 8.3 short form. The content check above
+    this one is the real proof the save happened - `clear_config_dir`
+    empties the folder before `launch`, so a later `hide_dotfiles ==
+    True` read-back is non-vacuous."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
@@ -5725,18 +5739,38 @@ def _p14_state_normal(binary, scratch, break_mode, roots):
     # above by content) must show up attributed to this process's own
     # tree, or the 4663/4688 instrument is not actually working, which
     # is a different failure from "no writes happened".
+    #
+    # Round 36 (review 345): a *file inside* the config folder, not the
+    # folder itself (the folder's own 0x2 "add file" event must not
+    # count, and the prefix carries a trailing separator so a sibling
+    # like `forskscope-data` can't match either) - settings.json's own
+    # rename is recorded by this runner only against its temporary
+    # name, never against settings.json itself (round 33-35, review
+    # 343/345), so the literal filename can never appear here. The
+    # content check above is the real proof the save happened.
     if not _p14_security_log_covers(since):
         return "normal: the Security log's oldest record is newer than this state's own start - instrument failure (the log may have wrapped), not a product finding"
     process_tree = _p14_process_tree(proc.pid, since)
     attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
     if foreign:
         print(f"_p14_state_normal: {len(foreign)} write(s) under %APPDATA%/%LOCALAPPDATA% not attributed to this process tree, ignored: {foreign[:10]!r}")
-    if not any(str(settings_path).lower() in obj.lower() for obj in attributed):
+    config_dir = resolve_config_dir()
+    config_dir_prefix = (str(config_dir).rstrip("\\") + "\\").lower()
+    config_dir_short = _p14_short_path_form(config_dir)
+    config_dir_short_prefix = (config_dir_short.rstrip("\\") + "\\").lower() if config_dir_short else None
+    matched = [
+        obj
+        for obj in attributed
+        if obj.lower().startswith(config_dir_prefix)
+        or (config_dir_short_prefix is not None and obj.lower().startswith(config_dir_short_prefix))
+    ]
+    if not matched:
         _p14_report_settings_audit_diagnostics(since, process_tree)
         return (
-            "normal: settings.json's write never showed up attributed to this process's own "
+            "normal: no file inside the config folder was ever written by this process's own "
             "tree via 4663/4688 - instrument failure, not a product finding"
         )
+    print(f"_p14_state_normal: matched object(s) inside the config folder: {matched[:10]!r}")
     return None
 
 
