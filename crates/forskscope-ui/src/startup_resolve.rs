@@ -320,8 +320,28 @@ pub(crate) fn current_webview_platform() -> WebviewPlatform {
 /// Chromium's own resolver to answer every lookup itself, with
 /// `127.0.0.1`/`localhost` carved out for the one channel that's real:
 /// `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"`.
+///
+/// Handoff 153/F270: none of the above stops the browser process from
+/// writing Windows' own account-token cache
+/// (`%LOCALAPPDATA%\Microsoft\TokenBroker\Cache\*.tbres`, P14's
+/// `50456091172`/`50456093966`/`50463007354`/`50463023417`, the writer
+/// named as `msedgewebview2.exe`, a direct child of `forskscope.exe`
+/// with no `--type=`). WebView2Feedback issue #5760 (open, no
+/// Microsoft reply) describes the browser process loading Microsoft's
+/// OneAuth/WAM sign-in component in the background, with SSO off,
+/// reaching Microsoft endpoints through the operating system rather
+/// than Chromium's own network stack - which is why
+/// `--host-resolver-rules` above doesn't stop it. On WebView2 runtime
+/// 157 that issue reports disabling all four of
+/// `msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM`
+/// together stopped it (no subset did); on 158 (this project's own
+/// runtime) the report is unclear. These four names are undocumented;
+/// Chromium ignores any `--disable-features` name it doesn't
+/// recognize, so adding them can't break anything. Chromium honors
+/// only one `--disable-features` switch, so they're appended to the
+/// existing one rather than given their own.
 pub(crate) fn windows_browser_args() -> &'static str {
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM \
      --autoplay-policy=no-user-gesture-required \
      --disable-background-networking --disable-component-update --no-pings \
      --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost\""
@@ -1038,7 +1058,7 @@ mod tests {
         assert_eq!(
             tokens,
             [
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msOneAuthWAM,msLazyLoadOneAuthInWebView,msLoadOneAuthInBackground,msForceOneAuthWAM",
                 "--autoplay-policy=no-user-gesture-required",
                 "--disable-background-networking",
                 "--disable-component-update",
