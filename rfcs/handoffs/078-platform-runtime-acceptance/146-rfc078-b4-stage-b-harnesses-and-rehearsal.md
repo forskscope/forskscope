@@ -2345,3 +2345,37 @@ Name the writer from the lines. Propose a fix only if the cause is plain, and do
 Then the record, committed alone.
 
 **Reply:** `235av-b4-stage-b3-round-38.md`.
+
+## B3 round 39 (2026-12-19, after reply 235av and review 348)
+
+**Not pushed yet:** `4e1260ec`. The event lines, the chain and the four call sites are right.
+The command line is not.
+
+- **psutil first gives the wrong process.** All four call sites run after the app has quit, so
+  a live process with a writer's pid is a different program that reused the number. Its command
+  line would be pinned on ForskScope.
+- **4688 has no command line to fall back to.** It carries `Process Command Line:` only when
+  `ProcessCreationIncludeCmdLine_Enabled` is set, and nothing in the harness sets it, so the
+  fallback would print `?`.
+
+### 1. One more commit, on top of `4e1260ec`
+
+- **Drop the psutil path** from `_p14_report_attributed_write_diagnostics`. The command line
+  comes from 4688 only, `?` when absent.
+- **Turn the command line on in 4688** in the same setup step that runs
+  `auditpol /set /subcategory:"Process Creation"`: set
+  `HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit`
+  `ProcessCreationIncludeCmdLine_Enabled` (DWORD) to `1`, then read it back and print it. This
+  is the throwaway CI runner only; the harness already changes its audit policy, so this is the
+  same kind of step. A failure to set it prints a line and doesn't stop the run. It's a
+  diagnostic aid, not a check.
+
+When rewording, the commit prefix for harness changes is `test:`, not `feat:`.
+
+### 2. Dispatch after I push both
+
+As round 38 says: Windows P14, `normal` mode only, twice, on
+`build_ref=8310df29bc4fd6a1d1f551db7c1bf3bdcf9901fb`. Quote the registry read-back line too.
+Then the record, committed alone.
+
+**Reply:** `235aw-b4-stage-b3-round-39.md`.
