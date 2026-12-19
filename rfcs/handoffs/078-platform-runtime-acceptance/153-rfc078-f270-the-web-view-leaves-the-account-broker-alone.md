@@ -290,3 +290,79 @@ Quote everything round 6 lists, then the new record, committed alone, stating ro
 Before reporting any zero, check that its own state's completeness line found the web view.
 
 **Reply:** `241f-f270-round-7.md`.
+
+## Round 8 (2026-12-20, after reply 241f and review 357)
+
+**Pushed:** the record `07a48ebb`.
+
+**The feature-name route is closed.** I read all five runs myself.
+- **Arm A** (`6ddf06d6`): the web view was in the tree, 5 of 5. `normal` wrote 3 events in both
+  runs.
+- **Arm D** (`a2f11101`): the web view was found, 5 of 5, but 0 of 5 were in the tree. `normal`
+  wrote 3, 2 and 2 events, now attributed.
+- No instrument failure anywhere.
+
+**The 29 names also do harm.** The processes carrying `--webview-exe-name=forskscope.exe` were
+started by another `msedgewebview2.exe` (pids 1960, 4888, 1260), whose own creator is older than
+the run. The web view was moved out of ForskScope's process tree. Both experiments come out.
+
+### 1. Commit R, `fix:`: revert to F268's switches
+
+`windows_browser_args()` goes back to `8310df29`'s string: wry's three names,
+`--autoplay-policy=no-user-gesture-required`, and F268's four switches. Its test goes back too.
+The doc comment keeps two sentences of history:
+- the OneAuth/WAM names (#5760) were measured in handoff 153 and didn't stop the TokenBroker
+  writes, with the run IDs;
+- the 29-name set also moved the web view outside ForskScope's process tree.
+
+Gates: test, both clippy runs, fmt.
+
+### 2. Commit E, an experiment, separate: WebView2 InPrivate through a patched `dioxus-desktop`
+
+Neither Dioxus 0.7.12 nor `main` exposes wry's `with_incognito`.
+
+- **Vendor `dioxus-desktop` 0.7.9 exactly as Cargo uses it today** at `vendor/dioxus-desktop/`.
+  - Copy only what the build needs: `Cargo.toml`, `build.rs`, `src/`, and any file `src/` pulls
+    in with `include_str!`/`include_bytes!`.
+  - Verify the source: the `.crate`'s sha256 must equal `Cargo.lock`'s checksum for it. Say so in
+    the reply.
+  - Add `LICENSE-MIT` and `LICENSE-APACHE` from DioxusLabs/dioxus at tag `v0.7.9`; the crate
+    tarball has none, and MIT requires the notice.
+- **The change inside it, and nothing else:**
+  - a `Config` field and a `with_incognito(bool)` method, mirroring wry's;
+  - one `.with_incognito(...)` call on the `WebViewBuilder` chain in `webview.rs`.
+
+  Write `vendor/dioxus-desktop/VENDORED.md` with the source, version and checksum, the exact
+  diff, why (F270, this handoff), and when to remove it (upstream exposes incognito).
+- **Wire it in:**
+  - `[patch.crates-io] dioxus-desktop = { path = "vendor/dioxus-desktop" }`;
+  - the workspace `exclude`s it;
+  - `Cargo.lock` updated so `--locked` builds;
+  - ForskScope calls `.with_incognito(true)` on Windows only, `cfg(windows)`, with a comment
+    naming F270.
+- **Why it's safe:** wry 0.53.5 on Windows still passes the data folder to the WebView2
+  environment, and incognito only sets `SetIsInPrivateModeEnabled` on the controller
+  (`webview2/mod.rs` 282–345, 403). So portable, `--data-dir` and `--private` keep their
+  folders. ForskScope uses no web storage, so nothing is lost.
+- **Gates:** test, both clippy runs, and `cargo fmt --all -- --check`. `--all` reaches path
+  dependencies; if the vendored crate fails it, say so, and don't reformat it beyond the change.
+  Also `cargo xtask` gates, if any of them walk `vendor/`.
+
+### 3. The measurement (dispatch after I push R and E)
+
+Windows P14, `normal` mode:
+- **Arm R:** the pushed R, two runs. This is the baseline and the shipping candidate if E fails.
+- **Arm E:** the pushed E, three runs.
+
+Quote what round 6 listed, and say whether InPrivate shows in the browser process's command line
+(WebView2 may add a switch for it). E's zeros count only with the web view found *and* in the
+tree, in that same state.
+
+**Reading it** (the verdict is mine):
+- If R writes in at least one of two runs and E writes in none, InPrivate goes forward. Then a
+  full P14, normal and `--break`, decides it.
+- If E still writes, both come out, and the owner's promise decision returns.
+
+Then the record, committed alone.
+
+**Reply:** `241g-f270-round-8.md`.
