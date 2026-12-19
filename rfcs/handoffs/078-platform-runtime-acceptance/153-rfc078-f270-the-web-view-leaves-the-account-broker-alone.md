@@ -179,3 +179,29 @@ For each run, quote:
 Then the record, committed alone.
 
 **Reply:** `241b-f270-round-3.md`.
+
+## Round 4 (2026-12-19, after reply 241b and review 353)
+
+**Not pushed yet:** `87043517` (the harness) and `f36d36b5` (the experiment). The experiment is
+right: 29 distinct names, exactly today's seven plus #5760's 22. The barrier is right too. One
+ordering defect remains.
+
+**The process tree is built before the barrier.** In all five states, `_p14_process_tree` runs
+before `_p14_security_log_barrier`. The tree comes from 4688 events in the same Security log. If
+those lag the way 4663 did, a web-view child is missing from the tree. Its TokenBroker write
+then counts as `foreign`, and the state reads a false zero, which is the very thing the barrier
+exists to prevent.
+
+### 1. One more `test:` commit, on top of `87043517`
+
+In each of the five states, move `process_tree = _p14_process_tree(proc.pid, since)` to just
+after the barrier succeeds, right before the one `_p14_fs_audit_check`. In `normal`, the idle and
+control trees built during the run stay where they are; they serve the network checks. Add one
+docstring line saying the tree comes after the barrier for the same reason as the query.
+
+### 2. Dispatch after I push all three
+
+As round 3 §3 says: arm A on `6ddf06d6…` and arm D on the pushed experiment commit, three runs
+each, quoting everything §3 lists. Then the record, committed alone.
+
+**Reply:** `241c-f270-round-4.md`.
