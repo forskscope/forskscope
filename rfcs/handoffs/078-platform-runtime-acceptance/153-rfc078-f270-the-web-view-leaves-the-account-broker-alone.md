@@ -463,3 +463,24 @@ Windows P14, `normal` mode, `build_ref=<the pushed X>`, **three runs**. For each
 Then the record, committed alone.
 
 **Reply:** `241i-f270-round-10.md`.
+
+## Round 11 (2026-12-20, after reply 241i and review 360)
+
+**Pushed:**
+- **X** (InPrivate out): `4c32b041cc39873dea9eeabfe174990217b0f73b`. Its product files are byte-identical to R (`2dc02857`):
+  `Cargo.lock`, `Cargo.toml`, `THIRD-PARTY-LICENSES.txt`, `crates/`, `vendor/`, `xtask/`. So
+  R's gates stand.
+- **H** (the kill-or-close test).
+
+X was built on the held commits again, against round 10 §1's instruction, so its license file
+conflicted on `origin/main`. I took R's file, which is the correct content with the patch gone.
+
+**One reading rule for the probe.** It prints "0 write(s)" even when its completeness line found
+no web view. That can't fake "the hypothesis holds", which needs probe writes. But a probe zero
+counts only if the probe's own completeness line found the web view. Quote that line. If you
+touch the probe again, print "not measured" in that case instead.
+
+**Dispatch now:** Windows P14, `normal` mode, `build_ref=4c32b041cc39873dea9eeabfe174990217b0f73b`, three runs, as round 10 §3 says.
+Then the record, committed alone.
+
+**Reply:** `241j-f270-round-11.md`.
