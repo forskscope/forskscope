@@ -2627,3 +2627,16 @@ what B5 round 3 lists. If activation still fails, quote the error in full and st
 third approach without a round.
 
 **Reply:** `235bd-b5-round-4.md`.
+
+## B5 round 5 (2026-12-21, after reply 235bd and review 370): dispatch
+
+The activation fix is pushed as you wrote it. Do the standing reset, and drop your local
+`a0ac79cc` when cherry-picking back; six held commits again. Then dispatch the same two runs,
+`case=p14m`, `build_ref=4c32b041cc39873dea9eeabfe174990217b0f73b`, normal and `--break`.
+- Quote what round 3 lists, plus each state's `Arguments=` and `ProcessId=`.
+- Say whether `connect(pid)` found the window by that pid. That tells us whether
+  `ActivateApplication` returns `forskscope.exe`'s own pid.
+- If activation fails, quote it in full and stop, as round 4 says. A failure after activation
+  is evidence: report it in full, and don't change the harness.
+
+**Reply:** `235be-b5-round-5.md`.
