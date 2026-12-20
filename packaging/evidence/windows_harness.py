@@ -6856,6 +6856,662 @@ def p14(binary, break_mode=False):
     return 0
 
 
+# ── P14M — the MSIX build's own watcher survival (handoff 146 B5, F269) ──────
+#
+# Handoff 152's round 2 left this honestly unsettled: "the packaged build's
+# watcher survival must be measured, not assumed, when B4 runs the MSIX
+# build." Handoff 146's B4, as written, covers only Flatpak, so nothing ever
+# measured it - B5 (review 364) is that missing unit. The question: in the
+# MSIX build, after a clean quit, does the `--internal-remove-temp-folders`
+# watcher (handoff 152 Part A) survive and remove the folder? A packaged
+# app runs in its own job and its own file-system view, and either could
+# kill the watcher or hide the folder.
+#
+# A throwaway, evidence-only package is built and signed here - never
+# `store-build.ps1`/`store-validate.ps1` themselves, so their own gates
+# (F103's tag check, Partner Center's real identity check) stay exactly as
+# they are, and this package is never uploaded or kept as an artifact. The
+# sign/install steps mirror `store-validate.ps1`'s own check 4 (same cert
+# subject, same `AllowAllTrustedApps` unlock, same `Add-AppxPackage`),
+# factored out here rather than changing that script's behaviour.
+#
+# Launched through `IApplicationActivationManager::ActivateApplication`
+# (AUMID `<PackageFamilyName>!App`, matching this manifest's own
+# `Application Id="App"`) because that is the one path that can pass CLI
+# arguments to a packaged full-trust app - the path a shortcut with
+# arguments takes. Plain `explorer shell:appsFolder\...` cannot pass any.
+# No built-in PowerShell cmdlet wraps this COM interface, so a short
+# `Add-Type` C#/COM-interop snippet declares just the one method this
+# needs, `ActivateApplication` - first in the interface's own vtable, so
+# the later two methods (`ActivateForFile`/`ActivateForProtocol`) can be
+# left undeclared without breaking the call. A standard, widely-used
+# pattern for this exact interface, not invented for this case.
+#
+# None of this - packaging, signing, installing, COM activation - has run
+# on a real Windows host from here. Every script is written to be exactly
+# as explicit and inspectable as `store-build.ps1`/`store-validate.ps1`
+# themselves, but it is unconfirmed until the real dispatch this case's
+# own reply asks for.
+
+_P14M_BUILD_PS1 = r"""
+param(
+    [Parameter(Mandatory = $true)][string]$BinaryPath,
+    [Parameter(Mandatory = $true)][string]$RepoRoot,
+    [Parameter(Mandatory = $true)][string]$StageDir,
+    [Parameter(Mandatory = $true)][string]$OutMsixPath
+)
+$ErrorActionPreference = "Stop"
+
+if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
+New-Item -ItemType Directory -Path $StageDir | Out-Null
+
+# Staged exactly as store-build.ps1 stages it - never calling that script,
+# so its own tag gate (F103) stays untouched and this package is never
+# uploaded or kept as an artifact. The manifest's own Version is used
+# unmodified: this case tests an arbitrary commit, not a released tag, so
+# there is nothing to compare it against.
+Copy-Item $BinaryPath (Join-Path $StageDir "forskscope.exe")
+Copy-Item (Join-Path $RepoRoot "packaging/windows/AppxManifest.xml") (Join-Path $StageDir "AppxManifest.xml")
+Copy-Item (Join-Path $RepoRoot "packaging/windows/Assets") (Join-Path $StageDir "Assets") -Recurse
+Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $StageDir "LICENSE")
+Copy-Item (Join-Path $RepoRoot "NOTICE") (Join-Path $StageDir "NOTICE")
+Copy-Item (Join-Path $RepoRoot "THIRD-PARTY-LICENSES.txt") (Join-Path $StageDir "THIRD-PARTY-LICENSES.txt")
+
+$MakeAppx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction Stop |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if (-not $MakeAppx) {
+    Write-Output "---ERROR---"
+    Write-Output "makeappx.exe not found under the Windows Kits SDK path"
+    exit 1
+}
+& $MakeAppx.FullName pack /d $StageDir /p $OutMsixPath /overwrite
+if ($LASTEXITCODE -ne 0) {
+    Write-Output "---ERROR---"
+    Write-Output "makeappx pack failed"
+    exit 1
+}
+Write-Output "---MSIX---"
+Write-Output $OutMsixPath
+"""
+
+_P14M_INSTALL_PS1 = r"""
+param(
+    [Parameter(Mandatory = $true)][string]$MsixPath
+)
+$ErrorActionPreference = "Stop"
+
+$MakeAppx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" -ErrorAction Stop |
+    Sort-Object FullName -Descending | Select-Object -First 1
+$UnpackDir = Join-Path ([System.IO.Path]::GetTempPath()) "forskscope-p14m-unpack"
+if (Test-Path $UnpackDir) { Remove-Item -Recurse -Force $UnpackDir }
+& $MakeAppx.FullName unpack /p $MsixPath /d $UnpackDir /overwrite
+if ($LASTEXITCODE -ne 0) { throw "makeappx unpack failed" }
+
+$Manifest = New-Object System.Xml.XmlDocument
+$Manifest.Load((Join-Path $UnpackDir "AppxManifest.xml"))
+$IdentityName = $Manifest.Package.Identity.Name
+$Publisher = $Manifest.Package.Identity.Publisher
+
+# From the certificate's own creation onward, anything that throws must
+# undo what it already set before this script exits - review 367 round 2:
+# a throw here used to leave the certificate imported and
+# AllowAllTrustedApps changed with nothing to undo it, since Python's own
+# _p14m_teardown never runs when _p14m_install_package itself raises (the
+# install dict it returns never existed). store-validate.ps1 opens its
+# own try right after the unlock - this mirrors that shape instead of
+# changing that script.
+try {
+    # Same shape as store-validate.ps1's own check 4: a separate,
+    # validation-only self-signed certificate: the throwaway package
+    # built above is signed with it here, never the real release signing
+    # identity.
+    $Cert = New-SelfSignedCertificate -Type Custom -Subject $Publisher `
+        -KeyUsage DigitalSignature -FriendlyName "ForskScope p14m validation-only cert (not for submission)" `
+        -CertStoreLocation "Cert:\CurrentUser\My" `
+        -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+
+    $PfxPath = Join-Path ([System.IO.Path]::GetTempPath()) "forskscope-p14m.pfx"
+    $PfxPasswordPlain = [guid]::NewGuid().ToString()
+    $PfxPassword = ConvertTo-SecureString -String $PfxPasswordPlain -Force -AsPlainText
+    Export-PfxCertificate -Cert $Cert -FilePath $PfxPath -Password $PfxPassword | Out-Null
+
+    $SignTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction Stop |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    & $SignTool.FullName sign /fd SHA256 /f $PfxPath /p $PfxPasswordPlain $MsixPath
+    if ($LASTEXITCODE -ne 0) { throw "signtool sign failed" }
+
+    $CertBytes = $Cert.Export("Cert")
+    $DerPath = Join-Path ([System.IO.Path]::GetTempPath()) "forskscope-p14m.cer"
+    [System.IO.File]::WriteAllBytes($DerPath, $CertBytes)
+    Import-Certificate -FilePath $DerPath -CertStoreLocation "Cert:\LocalMachine\TrustedPeople" | Out-Null
+
+    $UnlockKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+    $HadAllowAllTrustedApps = $false
+    $PreviousAllowAllTrustedApps = $null
+    if (Test-Path $UnlockKey) {
+        $ExistingProp = Get-ItemProperty -Path $UnlockKey -Name "AllowAllTrustedApps" -ErrorAction SilentlyContinue
+        if ($null -ne $ExistingProp) {
+            $HadAllowAllTrustedApps = $true
+            $PreviousAllowAllTrustedApps = $ExistingProp.AllowAllTrustedApps
+        }
+    }
+    if (-not (Test-Path $UnlockKey)) { New-Item -Path $UnlockKey -Force | Out-Null }
+    Set-ItemProperty -Path $UnlockKey -Name "AllowAllTrustedApps" -Value 1 -Type DWord
+
+    Add-AppxPackage -Path $MsixPath -ErrorAction Stop
+
+    $Pkg = Get-AppxPackage -Name $IdentityName
+    if (-not $Pkg) { throw "Add-AppxPackage succeeded but Get-AppxPackage found nothing" }
+
+    Remove-Item $PfxPath, $DerPath -ErrorAction SilentlyContinue
+
+    Write-Output "---INSTALLED---"
+    Write-Output "IdentityName=$IdentityName"
+    Write-Output "PackageFamilyName=$($Pkg.PackageFamilyName)"
+    Write-Output "InstallLocation=$($Pkg.InstallLocation)"
+    Write-Output "CertThumbprint=$($Cert.Thumbprint)"
+    Write-Output "HadAllowAllTrustedApps=$HadAllowAllTrustedApps"
+    Write-Output "PreviousAllowAllTrustedApps=$PreviousAllowAllTrustedApps"
+} catch {
+    # Undo exactly what _P14M_TEARDOWN_PS1 would, then rethrow - this
+    # script's own exit code/stderr still reports the real failure,
+    # Python still raises, but the machine is left as this script found
+    # it either way. $ErrorActionPreference is relaxed here only so one
+    # cleanup step failing (e.g. nothing to remove) can't itself throw
+    # and mask the others or the rethrow below.
+    $ErrorActionPreference = "Continue"
+    if ($IdentityName) {
+        Get-AppxPackage -Name $IdentityName -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue
+    }
+    if ($Cert) {
+        Remove-Item "Cert:\LocalMachine\TrustedPeople\$($Cert.Thumbprint)" -ErrorAction SilentlyContinue
+        Remove-Item "Cert:\CurrentUser\My\$($Cert.Thumbprint)" -ErrorAction SilentlyContinue
+    }
+    if ($PfxPath) { Remove-Item $PfxPath -ErrorAction SilentlyContinue }
+    if ($DerPath) { Remove-Item $DerPath -ErrorAction SilentlyContinue }
+    if ($HadAllowAllTrustedApps) {
+        Set-ItemProperty -Path $UnlockKey -Name "AllowAllTrustedApps" -Value $PreviousAllowAllTrustedApps -Type DWord -ErrorAction SilentlyContinue
+    } elseif ($UnlockKey -and (Test-Path $UnlockKey)) {
+        Remove-ItemProperty -Path $UnlockKey -Name "AllowAllTrustedApps" -ErrorAction SilentlyContinue
+    }
+    Write-Output "---ERROR---"
+    Write-Output "install failed, undone: $_"
+    throw
+}
+"""
+
+_P14M_ACTIVATE_PS1 = r"""
+param(
+    [Parameter(Mandatory = $true)][string]$PackageFamilyName,
+    [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Arguments
+)
+$ErrorActionPreference = "Stop"
+
+# No built-in cmdlet activates a packaged app with CLI arguments - this is
+# the standard, widely-used Add-Type/COM-interop shape for
+# IApplicationActivationManager (shobjidl.h), declaring only the one
+# method this needs. ActivateApplication is first in the real interface's
+# own vtable, so the two methods after it (ActivateForFile,
+# ActivateForProtocol) can be left undeclared without breaking the call.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+[ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IApplicationActivationManager
+{
+    void ActivateApplication([In] string appUserModelId, [In] string arguments, [In] uint options, [Out] out uint processId);
+}
+
+[ComImport, Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+public class ApplicationActivationManagerClass
+{
+}
+'@
+
+$Aumid = "$PackageFamilyName!App"
+$Aam = New-Object ApplicationActivationManagerClass
+$Iaam = [IApplicationActivationManager]$Aam
+[uint32]$ProcessId = 0
+$Iaam.ActivateApplication($Aumid, $Arguments, [uint32]0, [ref]$ProcessId)
+
+Write-Output "---ACTIVATED---"
+Write-Output "ProcessId=$ProcessId"
+Write-Output "Aumid=$Aumid"
+"""
+
+_P14M_TEARDOWN_PS1 = r"""
+param(
+    [Parameter(Mandatory = $true)][string]$IdentityName,
+    [string]$CertThumbprint,
+    [string]$HadAllowAllTrustedApps,
+    [string]$PreviousAllowAllTrustedApps
+)
+$ErrorActionPreference = "Continue"
+
+Get-AppxPackage -Name $IdentityName -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue
+
+if ($CertThumbprint) {
+    Remove-Item "Cert:\LocalMachine\TrustedPeople\$CertThumbprint" -ErrorAction SilentlyContinue
+    Remove-Item "Cert:\CurrentUser\My\$CertThumbprint" -ErrorAction SilentlyContinue
+}
+
+$UnlockKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+if ($HadAllowAllTrustedApps -eq "True") {
+    Set-ItemProperty -Path $UnlockKey -Name "AllowAllTrustedApps" -Value ([int]$PreviousAllowAllTrustedApps) -Type DWord -ErrorAction SilentlyContinue
+} else {
+    Remove-ItemProperty -Path $UnlockKey -Name "AllowAllTrustedApps" -ErrorAction SilentlyContinue
+}
+
+Write-Output "---TORNDOWN---"
+"""
+
+
+def _p14m_build_package(binary, scratch):
+    """Builds a throwaway, evidence-only MSIX from `binary` (the exact
+    commit-under-test build this case was given), staged exactly as
+    `store-build.ps1` stages it - see this section's own header comment
+    for why that script is never called. Raises `RuntimeError` (with the
+    script's own stdout/stderr) on any failure; returns the built
+    package's path otherwise."""
+    stage_dir = scratch / "p14m-stage"
+    msix_path = scratch / "p14m.msix"
+    script_path = scratch / "p14m-build.ps1"
+    script_path.write_text(_P14M_BUILD_PS1, encoding="utf-8")
+    r = subprocess.run(
+        [
+            "pwsh", "-NoProfile", "-File", str(script_path),
+            "-BinaryPath", str(binary),
+            "-RepoRoot", str(REPO_ROOT),
+            "-StageDir", str(stage_dir),
+            "-OutMsixPath", str(msix_path),
+        ],
+        capture_output=True, text=True, timeout=120,
+    )
+    if r.returncode != 0 or "---MSIX---" not in r.stdout:
+        raise RuntimeError(f"stdout={r.stdout!r} stderr={r.stderr!r}")
+    return str(msix_path)
+
+
+def _p14m_install_package(msix_path, scratch):
+    """Signs a throwaway copy with a validation-only self-signed
+    certificate and installs it - exactly `store-validate.ps1` check 4's
+    own setup half (same cert subject/key usage, same
+    `AllowAllTrustedApps` unlock, same `Add-AppxPackage`), factored out
+    here rather than changing that script's own behaviour. Raises
+    `RuntimeError` on any failure; returns a dict naming everything
+    `_p14m_teardown` needs to undo.
+
+    Round 2 (review 367): a failure partway through used to leave the
+    certificate imported and `AllowAllTrustedApps` changed with nothing
+    to undo it, since this function raising means `p14m()` never gets an
+    `install` dict to hand `_p14m_teardown`. Chose the script's own
+    `try`/`catch` (handoff 146 B5 round 2's first option, not the
+    print-every-field-as-known alternative): `_P14M_INSTALL_PS1` now
+    undoes the certificate, the package, the PFX/CER files and the
+    registry value itself, in its own `catch`, before rethrowing - this
+    function's own `RuntimeError` on a non-zero exit is then always safe,
+    with nothing left for `_p14m_teardown` to find."""
+    script_path = scratch / "p14m-install.ps1"
+    script_path.write_text(_P14M_INSTALL_PS1, encoding="utf-8")
+    r = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(script_path), "-MsixPath", str(msix_path)],
+        capture_output=True, text=True, timeout=120,
+    )
+    if r.returncode != 0 or "---INSTALLED---" not in r.stdout:
+        raise RuntimeError(f"stdout={r.stdout!r} stderr={r.stderr!r}")
+    fields = {}
+    for m in re.finditer(r"^(\w+)=(.*)$", r.stdout, re.MULTILINE):
+        fields[m.group(1)] = m.group(2)
+    print(f"p14m: installed {fields.get('IdentityName')!r} at {fields.get('InstallLocation')!r}, PackageFamilyName={fields.get('PackageFamilyName')!r}")
+    return {
+        "identity_name": fields.get("IdentityName"),
+        "package_family_name": fields.get("PackageFamilyName"),
+        "cert_thumbprint": fields.get("CertThumbprint"),
+        "had_allow_all_trusted_apps": fields.get("HadAllowAllTrustedApps"),
+        "previous_allow_all_trusted_apps": fields.get("PreviousAllowAllTrustedApps"),
+    }
+
+
+def _p14m_teardown(install, scratch):
+    """Best-effort: `Remove-AppxPackage`, the validation-only
+    certificate, and `AllowAllTrustedApps` restored to whatever this run
+    found - never raises, the same spirit as `store-validate.ps1`'s own
+    `finally` teardown, mirrored here rather than changing that script."""
+    if not install.get("identity_name"):
+        return
+    script_path = scratch / "p14m-teardown.ps1"
+    script_path.write_text(_P14M_TEARDOWN_PS1, encoding="utf-8")
+    try:
+        subprocess.run(
+            [
+                "pwsh", "-NoProfile", "-File", str(script_path),
+                "-IdentityName", install["identity_name"],
+                "-CertThumbprint", install.get("cert_thumbprint") or "",
+                "-HadAllowAllTrustedApps", install.get("had_allow_all_trusted_apps") or "False",
+                "-PreviousAllowAllTrustedApps", install.get("previous_allow_all_trusted_apps") or "0",
+            ],
+            capture_output=True, text=True, timeout=60,
+        )
+    except subprocess.SubprocessError:
+        pass
+
+
+def _p14m_activate(package_family_name, args, scratch):
+    """Launches the installed package with CLI arguments through
+    `IApplicationActivationManager::ActivateApplication` - see this
+    section's own header comment for why. Returns `(pid, error)`."""
+    script_path = scratch / "p14m-activate.ps1"
+    script_path.write_text(_P14M_ACTIVATE_PS1, encoding="utf-8")
+    r = subprocess.run(
+        ["pwsh", "-NoProfile", "-File", str(script_path), "-PackageFamilyName", package_family_name, "-Arguments", args],
+        capture_output=True, text=True, timeout=30,
+    )
+    if r.returncode != 0:
+        return None, f"activation failed: stdout={r.stdout!r} stderr={r.stderr!r}"
+    m = re.search(r"ProcessId=(\d+)", r.stdout)
+    if not m:
+        return None, f"activation produced no ProcessId: stdout={r.stdout!r} stderr={r.stderr!r}"
+    return int(m.group(1)), None
+
+
+def _p14m_quit_app(win, pid, timeout_s=LAUNCH_TIMEOUT_S):
+    """Same close-then-poll-liveness shape as `_p14_quit_app`, adapted
+    for a COM-activated process this harness never held a
+    `subprocess.Popen` handle for - only the `pid`
+    `IApplicationActivationManager` returned."""
+    import psutil  # noqa: PLC0415
+
+    try:
+        win.close()
+    except Exception:  # noqa: BLE001 - report via the liveness check below, not here
+        pass
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if not psutil.pid_exists(pid):
+            return True
+        time.sleep(POLL_INTERVAL_S)
+    return False
+
+
+def _p14m_terminate_pid(pid):
+    """Error-path cleanup for a COM-activated process, where this harness
+    has no `subprocess.Popen` handle to call `terminate()` on - best-
+    effort, like `terminate()`'s own `.kill()` fallback."""
+    import psutil  # noqa: PLC0415
+
+    try:
+        p = psutil.Process(pid)
+        p.terminate()
+        try:
+            p.wait(timeout=5)
+        except psutil.TimeoutExpired:
+            p.kill()
+    except psutil.Error:
+        pass
+
+
+def _p14m_candidate_temp_parents(localappdata, package_family_name):
+    """The two places a packaged app's `forskscope-private-<pid>`/
+    `forskscope-webview-<pid>` folder can land (handoff 146 B5 §4): plain
+    `%TEMP%` (this harness's own, unpackaged view - the same path the app
+    would use if the desktop-bridge redirection did not apply), and the
+    package's own redirected location, which Windows' file-system
+    virtualization maps `%TEMP%`/`%TMP%` to for a packaged process."""
+    return [
+        Path(tempfile.gettempdir()),
+        Path(localappdata) / "Packages" / package_family_name / "LocalCache" / "Local" / "Temp",
+    ]
+
+
+def _p14m_find_folder(name, parents):
+    """Returns every `parents/<name>` that actually exists as a
+    directory - never assumes which one the packaged app really used."""
+    return [p / name for p in parents if (p / name).is_dir()]
+
+
+def _p14m_find_watcher(app_pid):
+    """Handoff 146 B5 round 2 (review 367): finds `forskscope.exe`
+    processes whose own command line is `--internal-remove-temp-folders
+    <app_pid>` - not `ppid == app_pid` alone, which a reused pid or an
+    unrelated `forskscope.exe` child could also satisfy without being the
+    watcher at all. Falls back to the weaker ppid-only match, clearly
+    labeled as such, only if `psutil` can't read a candidate's own
+    command line (`AccessDenied`) - a packaged app's own child process
+    may run under different privilege than this harness expects, not
+    confirmed on real Windows yet. Returns a list of dicts: `pid`,
+    `ppid`, `cmdline` (`None` under the ppid fallback), `matched_by`
+    (`"cmdline"` or `"ppid (cmdline access denied)"`)."""
+    import psutil  # noqa: PLC0415
+
+    needle = str(app_pid)
+    found = []
+    for proc in psutil.process_iter(["pid", "ppid", "name"]):
+        try:
+            info = proc.info
+            if not info["name"] or info["name"].lower() != "forskscope.exe":
+                continue
+            try:
+                args = proc.cmdline()
+            except psutil.AccessDenied:
+                if info["ppid"] == app_pid:
+                    found.append({"pid": info["pid"], "ppid": info["ppid"], "cmdline": None, "matched_by": "ppid (cmdline access denied)"})
+                continue
+            for i, a in enumerate(args):
+                if a == "--internal-remove-temp-folders" and i + 1 < len(args) and args[i + 1] == needle:
+                    found.append({"pid": info["pid"], "ppid": info["ppid"], "cmdline": args, "matched_by": "cmdline"})
+                    break
+        except psutil.Error:
+            continue
+    return found
+
+
+def _p14m_poll_removal_and_watcher(folder_paths, app_pid, timeout_s=35, poll_s=1.0):
+    """Handoff 146 B5 §4/round 2: after a clean quit, poll for up to 35 s
+    (the watcher's own up-to-30 s retry budget, plus margin, matching
+    `_p14_poll_temp_folder_removed`'s own timeout) for every path in
+    `folder_paths` to disappear, and record every watcher
+    `_p14m_find_watcher` finds during that poll - command-line matched,
+    not parent-pid alone (review 367 round 2), the handoff's own "a
+    process listing taken each second" alternative to 4688/4689, since
+    nothing else here needs that audit subcategory enabled. Returns
+    `(removed, elapsed_seconds, sightings)`, `sightings` keyed by pid
+    with `ppid`/`matched_by`/`last_seen_s` (the last poll second it was
+    still there - an approximation of its exit time to within `poll_s`,
+    not a precise timestamp)."""
+    start = time.monotonic()
+    deadline = start + timeout_s
+    sightings = {}
+    while True:
+        now = time.monotonic() - start
+        for w in _p14m_find_watcher(app_pid):
+            rec = sightings.setdefault(w["pid"], {"ppid": w["ppid"], "matched_by": w["matched_by"], "last_seen_s": now})
+            rec["last_seen_s"] = now
+        still_there = [p for p in folder_paths if p.exists()]
+        if not still_there:
+            return True, now, sightings
+        if time.monotonic() >= deadline:
+            return False, now, sightings
+        time.sleep(poll_s)
+
+
+def _p14m_describe_sightings(sightings, elapsed, poll_s=1.0):
+    """Review 367 round 2's "whether it outlived the app": splits
+    `sightings` (from `_p14m_poll_removal_and_watcher`) into watcher pids
+    still seen up to the poll's own end (`elapsed`, within one `poll_s`)
+    versus ones that stopped being seen earlier than that - the latter
+    means the watcher itself exited before the folder was actually
+    removed (or before the poll gave up), a finding worth printing in its
+    own right either way."""
+    outlived = [pid for pid, rec in sightings.items() if rec["last_seen_s"] >= elapsed - poll_s]
+    exited_early = [pid for pid, rec in sightings.items() if rec["last_seen_s"] < elapsed - poll_s]
+    return f"sighting(s): {sightings!r}; outlived the app: {outlived!r}; exited before the poll ended: {exited_early!r}"
+
+
+def _p14m_state_private(binary, scratch, break_mode, install, localappdata):
+    """`--private`, watching `forskscope-private-<pid>` - handoff 146 B5
+    §4's first state. `--break` (an input, not the expected value): the
+    flag is omitted from the activation arguments entirely, so the
+    folder never gets created under that name and the unconditional
+    "existed while running" check below fails for that real reason, and
+    the positive control below it never runs (handoff B5 round 2: "no
+    branch passes only under --break").
+
+    Round 2 (review 367): before quitting, `_p14m_find_watcher` must find
+    a `forskscope.exe --internal-remove-temp-folders <pid>` process while
+    the app is still running - a distinct FAIL in the normal arm if it
+    doesn't, since without it "folder left, no sightings" after the quit
+    can't tell "the watcher never started" from "it was killed with the
+    app"."""
+    pfn = install["package_family_name"]
+    args = "" if break_mode else "--private"
+    proc_pid, err = _p14m_activate(pfn, args, scratch)
+    if err is not None:
+        return f"p14m --private: {err}"
+    try:
+        app, win = connect(proc_pid)
+    except RuntimeError as exc:
+        _p14m_terminate_pid(proc_pid)
+        return f"p14m --private: {exc}"
+    folder_name = f"forskscope-private-{proc_pid}"
+    candidates = _p14m_candidate_temp_parents(localappdata, pfn)
+    time.sleep(3)
+    found = _p14m_find_folder(folder_name, candidates)
+    during_names = {str(p): sorted(x.name for x in p.iterdir()) for p in found}
+    watcher_before_quit = _p14m_find_watcher(proc_pid)
+    quit_ok = _p14m_quit_app(win, proc_pid)
+    if not quit_ok:
+        _p14m_terminate_pid(proc_pid)
+        return "p14m --private: closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
+    if not found or not any(during_names.values()):
+        return f"p14m --private: {folder_name} did not exist, or held nothing, under either candidate ({[str(c) for c in candidates]!r}), while the app was running"
+    print(f"p14m --private: {folder_name} existed while running, under: {during_names!r}")
+    if not break_mode and not watcher_before_quit:
+        return f"p14m --private: no watcher while running (no forskscope.exe --internal-remove-temp-folders {proc_pid} found before the quit)"
+    print(f"p14m --private: watcher before quit: {watcher_before_quit!r}")
+    removed, elapsed, sightings = _p14m_poll_removal_and_watcher(found, proc_pid)
+    if not removed:
+        still = [str(p) for p in found if p.exists()]
+        return (
+            f"p14m --private: {still!r} still exists after {elapsed:.1f}s polling since a clean quit; "
+            f"forskscope.exe watcher {_p14m_describe_sightings(sightings, elapsed)}"
+        )
+    print(f"p14m --private: removed {elapsed:.1f}s after a clean quit; watcher {_p14m_describe_sightings(sightings, elapsed)}")
+    return None
+
+
+def _p14m_state_data_dir_not_writable(binary, scratch, break_mode, install, localappdata):
+    """`--data-dir` to a non-writable folder, watching
+    `forskscope-webview-<pid>` - handoff 146 B5 §4's second state, the
+    same `icacls /deny` shape P14's own `_p14_state_data_dir_not_writable`
+    uses. `--break` (an input): the folder is still created (it is an
+    input, not the condition under test), but the flag is omitted from
+    the activation arguments, so the app never points there, the
+    unconditional "existed while running" check below fails for that real
+    reason, and the positive control below it never runs (handoff B5
+    round 2: "no branch passes only under --break").
+
+    Round 2 (review 367): same pre-quit watcher positive control as
+    `_p14m_state_private` - see its own docstring for why."""
+    pfn = install["package_family_name"]
+    data_dir = scratch / "p14m-datadir-ro"
+    data_dir.mkdir()
+    subprocess.run(["icacls", str(data_dir), "/deny", "Everyone:(W,WD)"], capture_output=True, text=True)
+    try:
+        args = "" if break_mode else f'--data-dir "{data_dir}"'
+        proc_pid, err = _p14m_activate(pfn, args, scratch)
+        if err is not None:
+            return f"p14m --data-dir (non-writable): {err}"
+        try:
+            app, win = connect(proc_pid)
+        except RuntimeError as exc:
+            _p14m_terminate_pid(proc_pid)
+            return f"p14m --data-dir (non-writable): {exc}"
+        folder_name = f"forskscope-webview-{proc_pid}"
+        candidates = _p14m_candidate_temp_parents(localappdata, pfn)
+        time.sleep(3)
+        found = _p14m_find_folder(folder_name, candidates)
+        during_names = {str(p): sorted(x.name for x in p.iterdir()) for p in found}
+        watcher_before_quit = _p14m_find_watcher(proc_pid)
+        quit_ok = _p14m_quit_app(win, proc_pid)
+        if not quit_ok:
+            _p14m_terminate_pid(proc_pid)
+            return "p14m --data-dir (non-writable): closing the window did not make the process exit within the timeout - not falling back to terminate() silently"
+        if not found or not any(during_names.values()):
+            return f"p14m --data-dir (non-writable): {folder_name} did not exist, or held nothing, under either candidate ({[str(c) for c in candidates]!r}), while the app was running"
+        print(f"p14m --data-dir (non-writable): {folder_name} existed while running, under: {during_names!r}")
+        if not break_mode and not watcher_before_quit:
+            return f"p14m --data-dir (non-writable): no watcher while running (no forskscope.exe --internal-remove-temp-folders {proc_pid} found before the quit)"
+        print(f"p14m --data-dir (non-writable): watcher before quit: {watcher_before_quit!r}")
+        removed, elapsed, sightings = _p14m_poll_removal_and_watcher(found, proc_pid)
+        if not removed:
+            still = [str(p) for p in found if p.exists()]
+            return (
+                f"p14m --data-dir (non-writable): {still!r} still exists after {elapsed:.1f}s polling since a clean quit; "
+                f"forskscope.exe watcher {_p14m_describe_sightings(sightings, elapsed)}"
+            )
+        print(f"p14m --data-dir (non-writable): removed {elapsed:.1f}s after a clean quit; watcher {_p14m_describe_sightings(sightings, elapsed)}")
+        return None
+    finally:
+        subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
+
+
+def p14m(binary, break_mode=False):
+    """Handoff 146 B5 (F269, review 364): does the MSIX build's own
+    `--internal-remove-temp-folders` watcher (handoff 152 Part A) survive
+    a clean quit and still remove the folder, the same way the unpackaged
+    build's P14 already measures? Builds and installs one throwaway
+    package from `binary`, runs both states regardless of an earlier
+    failure (the same P14 round-5/review-313 shape: a `--break` run is
+    still evidence from every state, not just the first), then tears the
+    package down in `finally` either way."""
+    localappdata = os.environ.get("LOCALAPPDATA")
+    if not localappdata:
+        print("FAIL: LOCALAPPDATA is not set in this environment", file=sys.stderr)
+        return 1
+
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    with tempfile.TemporaryDirectory(dir=runner_temp) as scratch:
+        scratch = Path(scratch)
+        try:
+            msix_path = _p14m_build_package(binary, scratch)
+        except (RuntimeError, subprocess.SubprocessError) as exc:
+            print(f"FAIL: could not build the throwaway MSIX package: {exc}", file=sys.stderr)
+            return 1
+        print(f"p14m: built {msix_path}")
+
+        try:
+            install = _p14m_install_package(msix_path, scratch)
+        except (RuntimeError, subprocess.SubprocessError) as exc:
+            print(f"FAIL: could not sign/install the throwaway MSIX package: {exc}", file=sys.stderr)
+            return 1
+
+        failed = False
+        try:
+            states = [
+                ("p14m --private", lambda: _p14m_state_private(binary, scratch, break_mode, install, localappdata)),
+                ("p14m --data-dir (non-writable)", lambda: _p14m_state_data_dir_not_writable(binary, scratch, break_mode, install, localappdata)),
+            ]
+            for label, fn in states:
+                err = fn()
+                if err is not None:
+                    print(f"FAIL ({label}): {err}", file=sys.stderr)
+                    failed = True
+                else:
+                    print(f"OK ({label})")
+        finally:
+            _p14m_teardown(install, scratch)
+
+    if failed:
+        return 1
+    print(
+        "OK: the MSIX build's own watcher removes forskscope-private-<pid> and "
+        "forskscope-webview-<pid> within 35s of a clean quit, in both --private and a "
+        "non-writable --data-dir."
+    )
+    return 0
+
+
 CASES = {
     "p01": p01,
     "p02": p02,
@@ -6873,6 +7529,7 @@ CASES = {
     "p12": p12,
     "p13": p13,
     "p14": p14,
+    "p14m": p14m,
     "webview2_missing": webview2_missing,
 }
 
