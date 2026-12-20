@@ -217,9 +217,11 @@
    filter's clear button (its own glyph changes from "✕" to this same
    "×"), the Settings profile delete button, and the ignore-list
    badges' own remove buttons (§3). Replaces each one's own ad hoc
-   border/fill/size rule (`.tab-close`/`.search-close`/`.filter-clear`/
-   `.profile-delete` each keep their own class only as an identifying
-   hook now, not for appearance) and the general `button` rule's own
+   border/fill/size rule (`.tab-close`/`.filter-clear` each keep their
+   own class as an identifying hook, with their own layout rule below;
+   the search bar's close button and the Settings profile delete button
+   had nothing left to identify by class - F255, reply 231 - so those
+   two are gone) and the general `button` rule's own
    `min-height: var(--control-h)` (36px), which is what made the tab
    close button taller than its own 2.2rem (35.2px) `.tab-slot` -
    `cargo xtask layout-check`'s own overflow check caught this live
@@ -387,9 +389,9 @@ code.path-display {
    fill, via the base `button` rule) clears 4.5:1 with no help from
    opacity at all (9.4-13.1:1, measured), so both rules are simply gone. */
 /* RFC-097 stage 3 §5 (review 207 §3)'s own 24px floor is `.icon-btn`'s
-   own `min-width`/`min-height` now (RFC-099 §1) - `.profile-delete`
-   keeps its class only to identify the control, not for its own
-   appearance any more. */
+   own `min-width`/`min-height` now (RFC-099 §1). The delete button's
+   own `.profile-delete` class identified nothing else and is gone
+   (F255, reply 231) - `.icon-btn` alone styles it. */
 .add-profile-form { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin-top: .25rem; }
 .profile-check { display: flex; align-items: center; gap: .2rem; font-size: 12px; color: var(--muted); cursor: pointer; }
 /* F168 §2.2: nested one level deeper than .advanced-toggle, so it reads as

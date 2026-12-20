@@ -87,7 +87,7 @@ pub fn ExportDirReportModal(
                             },
                         }
                         button {
-                            class: "disclosure",
+                            class: "advanced-toggle",
                             onclick: move |_| { let v = *more_options.read(); more_options.set(!v); },
                             if *more_options.read() { {t(lang, "less")} } else { {t(lang, "more-options-2")} }
                         }

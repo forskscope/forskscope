@@ -524,5 +524,5 @@
   border-color: var(--control-border); border-style: dashed;
 }
 /* RFC-099 §1: `.icon-btn` (03-components.css) gives this its own
-   appearance now; `.search-close` keeps its class only to identify the
-   control. */
+   appearance. Its own `.search-close` class identified nothing else
+   and is gone (F255, reply 231). */

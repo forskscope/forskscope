@@ -233,39 +233,6 @@ struct AllowedHook {
 
 const ALLOWED_HOOKS: &[AllowedHook] = &[
     AllowedHook {
-        token: "search-close",
-        reason: "RFC-099 §1 (03-components.css's own comment): kept deliberately as \"an \
-                 identifying hook now, not for appearance\" once `.icon-btn` took over the \
-                 shared borderless-× style. Nothing in this repository selects it by name \
-                 today (no test, no layout-check probe) — this check would otherwise say the \
-                 class goes; flagged in reply 231 rather than removed unilaterally, since \
-                 RFC-099 kept it on purpose",
-        selected_by: "nothing today — an RFC-099 identifying hook with no current selector; \
-                      the owner's call whether to remove it or give it one",
-    },
-    AllowedHook {
-        token: "profile-delete",
-        reason: "RFC-099 §1 (03-components.css's own comment): the same identifying-hook \
-                 pattern as `.search-close`, same file/RFC, same gap",
-        selected_by: "nothing today — an RFC-099 identifying hook with no current selector; \
-                      the owner's call whether to remove it or give it one",
-    },
-    AllowedHook {
-        token: "deep-cancelled",
-        reason: "F255 triage (reply 231): a missing style (review 174 §2b added the state, \
-                 styled like neither sibling `.deep-scanning` nor `.deep-stats`) — the rule \
-                 itself needs the owner's approval first (handoff 142 item 1), not yet written",
-        selected_by: "nothing yet — pending the owner's verdict",
-    },
-    AllowedHook {
-        token: "disclosure",
-        reason: "F255 triage (reply 231): a missing style — the identical toggle pattern is \
-                 already styled under `.advanced-toggle` (03-components.css); these two call \
-                 sites render the browser's bare `button` instead. Rule pending the owner's \
-                 approval",
-        selected_by: "nothing yet — pending the owner's verdict",
-    },
-    AllowedHook {
         token: "toast-action",
         reason: "F255 triage (reply 231): uncertain, not confidently a missing style — a plain \
                  `button` inside `.toast` shares its background (`--surface-3`) with no second \

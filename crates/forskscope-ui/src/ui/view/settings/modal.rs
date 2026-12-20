@@ -569,7 +569,7 @@ pub fn SettingsModal() -> Element {
                                     }
                                     if !p.built_in {
                                         button {
-                                            class: "profile-delete icon-btn",
+                                            class: "icon-btn",
                                             title: t(lang, "delete-profile"),
                                             aria_label: t(lang, "delete-profile"),
                                             onclick: move |_| crate::state::remove_profile(&mut store, i),

@@ -115,7 +115,7 @@
    `is_selected` gate), so there is no resting-vs-hover state left to
    dim between. */
 .deep-compare-btn { padding: .15rem .4rem; font-size: 12px; border-radius: 4px; }
-.deep-scanning { padding: 1.5rem; text-align: center; color: var(--muted); }
+.deep-scanning, .deep-cancelled { padding: 1.5rem; text-align: center; color: var(--muted); }
 .deep-progress { color: var(--muted); }
 
 /* ── Status colours (F82: glyph/class/label vocabulary shared with the

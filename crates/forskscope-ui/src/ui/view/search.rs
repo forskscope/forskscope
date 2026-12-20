@@ -116,7 +116,7 @@ pub fn SearchBar() -> Element {
             }
 
             button {
-                class: "search-close icon-btn",
+                class: "icon-btn",
                 "aria-label": t(lang, "close-search-bar"),
                 onclick: move |_| {
                     let mut c = ctx.write();
