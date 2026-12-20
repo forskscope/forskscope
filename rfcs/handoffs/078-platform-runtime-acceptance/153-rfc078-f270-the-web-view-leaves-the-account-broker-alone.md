@@ -536,3 +536,25 @@ The verdict on P14, and on handoff 146's B3 P14 item, is mine. Then the record, 
 alone.
 
 **Reply:** `241k-f270-round-12.md`.
+
+## Round 13 (2026-12-20, after reply 241k and review 362)
+
+**Pushed:** the guides (word for word as specified; the anchor resolves) and the harness:
+- `_p14_fs_audit_check` returns the pid and image;
+- the excuse is exactly `.tbres` under `TokenBroker\Cache\` by `msedgewebview2.exe`, and
+  anything else under `TokenBroker\` still FAILs;
+- all five callers use the filtered list;
+- the kill probe is gone.
+
+You were right that a dispatch runs `main`'s harness, which is why §3 said to dispatch after I
+push.
+
+One case to watch, no change now: a 4663 event on the `Cache` folder itself, not a `.tbres` file
+in it, would FAIL as undisclosed. None of the write lists so far has had one. If it shows up,
+quote it, and I'll decide.
+
+**Dispatch now:** Windows P14, `normal` and `--break`, on
+`build_ref=4c32b041cc39873dea9eeabfe174990217b0f73b`. Quote what §3 lists, then the record,
+committed alone.
+
+**Reply:** `241l-f270-round-13.md`.
