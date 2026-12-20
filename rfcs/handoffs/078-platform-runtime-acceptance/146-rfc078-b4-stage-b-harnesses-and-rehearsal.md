@@ -2568,3 +2568,31 @@ or the watcher, so the binary is fine for this question.
 Then py_compile, the YAML check, and the reply. I push, then you dispatch as in B5 §2.
 
 **Reply:** `235bb-b5-round-2.md`.
+
+## B5 round 3 (2026-12-21, after reply 235bb and review 368): dispatch
+
+`p14m` is pushed with both round-2 changes, plus one change of mine in its own commit.
+- **The change:** `if not break_mode and not watcher_before_quit:` is now
+  `if not watcher_before_quit:`, in both states. Under `--break` the folder check fails first,
+  so the guard never ran, but it was a branch that passes only under `--break`. My round-2 text
+  ("in the normal arm") invited it.
+- **Do the standing reset first.** The pushed `p14m` replaces your local `e5cc69f1`, so drop it
+  when cherry-picking the held set back. There are six held commits again.
+
+**Dispatch** `case=p14m`, `build_ref=4c32b041cc39873dea9eeabfe174990217b0f73b`, normal and
+`--break`, one run each. The harness comes from `main`, which now holds `p14m`. Quote:
+- `BINARY-IDENTITY:`, `p14m: built`, `p14m: installed`;
+- for each state:
+  - where the folder was found;
+  - `watcher before quit` (with `matched_by`);
+  - the removal time, or the FAIL;
+  - the sightings line (outlived the app, or exited early);
+- `--break`'s two FAIL lines.
+
+**If the install or activation fails,** quote the `---ERROR---` text in full. Fix the
+instrument, but don't widen it: no other way to start the app, and no change to the package's
+contents. Say what you changed.
+
+Then the record, committed alone. Report evidence; the verdict is mine.
+
+**Reply:** `235bc-b5-round-3.md`.
