@@ -2495,3 +2495,22 @@ Then the record, committed alone. Report evidence; the verdict is mine.
 **Until B5 is decided,** the `0.206.0` changelog's F269 line names the Windows zip build only.
 
 **Reply:** `235f-b5-msix-watcher.md`.
+
+## B4 round 2 (2026-12-21, after reply 235ay and review 365)
+
+**The account holds.** I checked Flatpak's own history and the dev team session's commands. That
+session's first Flatpak command came at 22:08 on 2026-12-20, and every install after it set
+`FLATPAK_USER_DIR` to the scratch folder. The owner's installation gained nothing from it.
+
+**Missing from the reply.** One command added a remote, `local-cache`, pointing at the owner's
+own `~/.local/share/flatpak/repo`. The reply said that installation was only read with `list`
+and `remotes`. Nothing was pulled from it, since the installs came from Flathub.
+- **From now on,** no remote, source or path may point into the owner's installation. That
+  counts as using the owner's files (local-run safety rules).
+- **Every command that touches a home folder goes in the reply,** reads included.
+
+**The scratch installation is gone.** The machine restarted at 05:19 on 2026-12-21, which
+cleared it. When B4 runs, pull the runtimes again into a fresh scratch `FLATPAK_USER_DIR`. Take
+the before-listing first, as rule 4 says.
+
+**B5 is still open.** Its reply is `235f-b5-msix-watcher.md`.
