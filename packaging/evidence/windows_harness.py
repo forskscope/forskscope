@@ -7386,7 +7386,7 @@ def _p14m_state_private(binary, scratch, break_mode, install, localappdata):
     if not found or not any(during_names.values()):
         return f"p14m --private: {folder_name} did not exist, or held nothing, under either candidate ({[str(c) for c in candidates]!r}), while the app was running"
     print(f"p14m --private: {folder_name} existed while running, under: {during_names!r}")
-    if not break_mode and not watcher_before_quit:
+    if not watcher_before_quit:
         return f"p14m --private: no watcher while running (no forskscope.exe --internal-remove-temp-folders {proc_pid} found before the quit)"
     print(f"p14m --private: watcher before quit: {watcher_before_quit!r}")
     removed, elapsed, sightings = _p14m_poll_removal_and_watcher(found, proc_pid)
@@ -7440,7 +7440,7 @@ def _p14m_state_data_dir_not_writable(binary, scratch, break_mode, install, loca
         if not found or not any(during_names.values()):
             return f"p14m --data-dir (non-writable): {folder_name} did not exist, or held nothing, under either candidate ({[str(c) for c in candidates]!r}), while the app was running"
         print(f"p14m --data-dir (non-writable): {folder_name} existed while running, under: {during_names!r}")
-        if not break_mode and not watcher_before_quit:
+        if not watcher_before_quit:
             return f"p14m --data-dir (non-writable): no watcher while running (no forskscope.exe --internal-remove-temp-folders {proc_pid} found before the quit)"
         print(f"p14m --data-dir (non-writable): watcher before quit: {watcher_before_quit!r}")
         removed, elapsed, sightings = _p14m_poll_removal_and_watcher(found, proc_pid)
