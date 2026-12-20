@@ -47,8 +47,11 @@ forskscope --data-dir /path/to/folder <left> <right>
 ```
 
 Keeps settings, session and everything else ForskScope writes inside
-`<path>` instead of the platform's usual locations — nothing is written to
-your home folder. The folder is created if it does not exist. Combines
+`<path>` instead of the platform's usual locations — nothing of ForskScope's
+own is written to your home folder (on Windows, see
+[Running portably](../users/installation.md#running-portably) for the one
+exception outside its control). The folder is created if it does not exist.
+Combines
 with the normal startup forms: `--data-dir` is parsed out of the argument
 list before the file arguments are, the same way `--version` is, so
 `forskscope --data-dir /path/to/folder a.txt b.txt` still opens a

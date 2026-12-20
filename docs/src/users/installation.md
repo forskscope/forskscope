@@ -183,6 +183,13 @@ there: `--data-dir` and `--private` refuse to start rather than run with a
 promise that silently does not hold, and a `forskscope-data` folder is not
 looked for.
 
+On Windows, one thing outside ForskScope's control still touches your home
+folder: Microsoft's web view component (WebView2) may update a few small
+files in Windows' own account-token cache, `%LOCALAPPDATA%\Microsoft\TokenBroker`.
+Everything of ForskScope's own (settings, session, and the web view's data)
+stays in the folder you chose. ForskScope doesn't read those cache files and
+can't prevent the write.
+
 **A `forskscope-data` folder beside the program.** Create an empty folder
 named `forskscope-data` next to `forskscope`/`forskscope.exe` — the
 downloaded Linux and Windows binaries only; the program folder is not
