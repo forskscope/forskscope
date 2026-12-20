@@ -5296,14 +5296,22 @@ def _p14_fs_audit_check(roots, since, process_tree):
     """Queries the Security event log for 4663 (file-system object
     access) events logged at or after `since`, under any of `roots`,
     and splits them by whether the event's own Process ID is in
-    `process_tree`. Returns `(attributed, foreign)` - lists of object
-    (file path) strings. A `foreign` write is logged, never counted as
-    this process's own.
+    `process_tree`. Returns `(attributed, foreign)`. A `foreign` write
+    is logged, never counted as this process's own.
 
     Round 10 (review 318 §2): excludes the resolved, long-path %TEMP%
     folder, the same way `_p14_snapshot`'s own `exclude` does - it sits
     under %LOCALAPPDATA% but is where `--private`'s own data
-    legitimately lives by design, as `/tmp` does on Linux."""
+    legitimately lives by design, as `/tmp` does on Linux.
+
+    Round 12 (handoff 153, F270): `attributed` is now a list of
+    `(object, pid, image)` tuples, not bare object strings - the
+    disclosed-exception filter (`_p14_tokenbroker_check`) needs each
+    event's own `Process Name:` to tell WebView2's browser process
+    apart from `forskscope.exe` itself, and 4663's own event message
+    already carries it, the same field `_p14_report_attributed_write_
+    diagnostics` reads separately today. Every caller updated; none of
+    their pass conditions changed."""
     since_str = since.strftime("%Y-%m-%dT%H:%M:%S")
     script = f"""
 $events = Get-WinEvent -FilterHashtable @{{LogName='Security'; Id=4663; StartTime='{since_str}'}} -ErrorAction SilentlyContinue
@@ -5334,7 +5342,9 @@ foreach ($e in $events) {{ Write-Output "---EVENT---"; Write-Output $e.Message }
         except ValueError:
             continue
         if pid in process_tree:
-            attributed.append(obj)
+            name_m = re.search(r"Process Name:\s*(.+)", block)
+            image = name_m.group(1).strip() if name_m else "?"
+            attributed.append((obj, pid, image))
         else:
             foreign.append((pid, obj))
     return attributed, foreign
@@ -6000,17 +6010,44 @@ def _p14_tokenbroker_check(label, attributed, localappdata, since, launch_time, 
 
     `%LOCALAPPDATA%\\Microsoft\\TokenBroker\\` is Windows' own
     account-token cache - nothing in forskscope's own code reads or
-    writes it, or asks for any account/identity integration."""
+    writes it, or asks for any account/identity integration.
+
+    Round 12 (handoff 153, F270, RFC-091 amendment 2026-12-20): the
+    owner chose to disclose this rather than keep hunting for a
+    switch. Excuses exactly the disclosed shape - an object under
+    `TokenBroker\\Cache\\` ending in `.tbres`, written by
+    `msedgewebview2.exe` - and prints it as `F270 (disclosed, ...)`,
+    with the timing lines, same as before. Anything else under
+    `TokenBroker\\`, or a `.tbres` write by any other image
+    (`forskscope.exe` above all), still FAILs with the F270 message.
+    Returns `(error, attributed)`: `attributed` has the disclosed
+    writes removed (as bare object strings, like every caller already
+    expects) so a state's own broader checks don't see, and fail on,
+    the very write this function just excused."""
     tokenbroker_prefix = (str(Path(localappdata) / "Microsoft" / "TokenBroker").rstrip("\\") + "\\").lower()
-    matched = [obj for obj in attributed if obj.lower().startswith(tokenbroker_prefix)]
-    print(f"{label}: {len(matched)} TokenBroker write(s) attributed to this process tree")
-    if matched:
-        _p14_report_tokenbroker_event_timing(label, matched, since, launch_time, quit_time)
+    cache_prefix = tokenbroker_prefix + "cache\\"
+    disclosed = []
+    undisclosed = []
+    remaining = []
+    for obj, pid, image in attributed:
+        obj_lower = obj.lower()
+        if obj_lower.startswith(tokenbroker_prefix):
+            if obj_lower.startswith(cache_prefix) and obj_lower.endswith(".tbres") and image.lower().endswith("msedgewebview2.exe"):
+                disclosed.append(obj)
+                continue
+            undisclosed.append((obj, pid, image))
+            continue
+        remaining.append(obj)
+    if disclosed:
+        _p14_report_tokenbroker_event_timing(label, disclosed, since, launch_time, quit_time)
+    print(f"{label}: F270 (disclosed, RFC-091 amendment 2026-12-20): {len(disclosed)} write(s)")
+    if undisclosed:
         return (
             f"{label}: F270 - %LOCALAPPDATA%\\Microsoft\\TokenBroker\\ changed "
-            f"(attributed to this process tree): {matched!r}"
-        )
-    return None
+            f"(attributed to this process tree, not the disclosed exception - "
+            f"object/pid/image): {undisclosed!r}"
+        ), remaining
+    return None, remaining
 
 
 def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
@@ -6087,7 +6124,13 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
     reads the same Security log the barrier just proved is caught up,
     and building it too early could drop a late-arriving child,
     turning a real TokenBroker write into a false `foreign` zero, the
-    very thing the barrier exists to prevent."""
+    very thing the barrier exists to prevent.
+
+    Round 12 (handoff 153, F270, RFC-091 amendment 2026-12-20): see
+    `_p14_state_forskscope_data_folder`'s own docstring - the
+    disclosed TokenBroker write no longer fails this state either,
+    though it has never been observed here (`normal` never shut down
+    a web-view session the way the other states did)."""
     clear_config_dir(resolve_config_dir())
     since = datetime.now(timezone.utc)
     before = _p14_snapshot(roots)
@@ -6190,7 +6233,7 @@ def _p14_state_normal(binary, scratch, break_mode, roots, localappdata):
     ebwebview_foreign = [f for f in foreign if "\\forskscope\\ebwebview\\" in f[1].lower()]
     if ebwebview_foreign:
         return f"normal: instrument: {len(ebwebview_foreign)} write(s) under %LOCALAPPDATA%\\forskscope\\EBWebView\\ still unattributed after extending the tree: {ebwebview_foreign[:10]!r}"
-    tokenbroker_err = _p14_tokenbroker_check("normal", attributed, localappdata, since, launch_time, quit_time)
+    tokenbroker_err, attributed = _p14_tokenbroker_check("normal", attributed, localappdata, since, launch_time, quit_time)
     if tokenbroker_err is not None:
         return tokenbroker_err
 
@@ -6256,8 +6299,9 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
     window (`connect`/`_p14_quit_app`), not `terminate()` - round 9
     found every TokenBroker write in this state came 0.13-0.29s after
     a kill, never from a clean close. This state now tests the user's
-    own path; a dedicated `F270 kill probe` state, run last, is the
-    positive control for the kill hypothesis itself.
+    own path; a dedicated `F270 kill probe` state, run last, was the
+    positive control for the kill hypothesis itself - removed in round
+    12, its question answered (review 361: the hypothesis is false).
 
     Round 41 (handoff 153, F270): `_p14_tokenbroker_check` runs first,
     right after `process_tree` is available and before every other
@@ -6270,7 +6314,14 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
     call now feeds both the TokenBroker filter and the broad
     attribution check below it, instead of each running its own
     separate query - round 2 found the two could disagree when each
-    queried on its own."""
+    queried on its own.
+
+    Round 12 (handoff 153, F270, RFC-091 amendment 2026-12-20): the
+    disclosed TokenBroker write - `Cache\\*.tbres` by
+    `msedgewebview2.exe` - no longer fails this state; it comes out of
+    `attributed` inside `_p14_tokenbroker_check` itself, so the broad
+    attribution check below it never sees it either. Any other write
+    still fails both checks, same as before."""
     program_dir = scratch / "program"
     program_dir.mkdir()
     program_binary = program_dir / Path(binary).name
@@ -6306,7 +6357,7 @@ def _p14_state_forskscope_data_folder(binary, scratch, break_mode, roots, locala
             return webview_err
         attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
         foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
-        tokenbroker_err = _p14_tokenbroker_check("forskscope-data folder", attributed, localappdata, since, launch_time, quit_time)
+        tokenbroker_err, attributed = _p14_tokenbroker_check("forskscope-data folder", attributed, localappdata, since, launch_time, quit_time)
     finally:
         if not quit_ok and proc is not None:
             terminate(proc)
@@ -6345,7 +6396,11 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots, loc
     Round 3 (handoff 153, F270): one barrier-gated `_p14_fs_audit_check`
     call now feeds both the TokenBroker filter and the broad
     attribution check below it - see
-    `_p14_state_forskscope_data_folder`'s own docstring for why."""
+    `_p14_state_forskscope_data_folder`'s own docstring for why.
+
+    Round 12 (handoff 153, F270, RFC-091 amendment 2026-12-20): see
+    `_p14_state_forskscope_data_folder`'s own docstring - the
+    disclosed TokenBroker write no longer fails this state either."""
     data_dir = scratch / "datadir-new" / "not-yet-existing"
     proc = None
     quit_ok = False
@@ -6375,7 +6430,7 @@ def _p14_state_data_dir_not_yet_existing(binary, scratch, break_mode, roots, loc
             return webview_err
         attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
         foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
-        tokenbroker_err = _p14_tokenbroker_check("--data-dir (not-yet-existing)", attributed, localappdata, since, launch_time, quit_time)
+        tokenbroker_err, attributed = _p14_tokenbroker_check("--data-dir (not-yet-existing)", attributed, localappdata, since, launch_time, quit_time)
     finally:
         if not quit_ok and proc is not None:
             terminate(proc)
@@ -6415,6 +6470,10 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots, localap
     call now feeds both the TokenBroker filter and the broad
     attribution check below it - see
     `_p14_state_forskscope_data_folder`'s own docstring for why.
+
+    Round 12 (handoff 153, F270, RFC-091 amendment 2026-12-20): see
+    `_p14_state_forskscope_data_folder`'s own docstring - the
+    disclosed TokenBroker write no longer fails this state either.
 
     Round 25 (handoff 146, F266, review 333): `_p14_fs_audit_check`
     excludes the resolved `%TEMP%` folder by design (review 318 §2) -
@@ -6480,7 +6539,7 @@ def _p14_state_data_dir_not_writable(binary, scratch, break_mode, roots, localap
                 return webview_err
             attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
             foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
-            tokenbroker_err = _p14_tokenbroker_check("--data-dir (non-writable)", attributed, localappdata, since, launch_time, quit_time)
+            tokenbroker_err, attributed = _p14_tokenbroker_check("--data-dir (non-writable)", attributed, localappdata, since, launch_time, quit_time)
     finally:
         subprocess.run(["icacls", str(data_dir), "/reset"], capture_output=True, text=True)
         if not quit_ok and proc is not None:
@@ -6537,6 +6596,10 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
     call now feeds both the TokenBroker filter and the broad
     attribution check below it - see
     `_p14_state_forskscope_data_folder`'s own docstring for why.
+
+    Round 12 (handoff 153, F270, RFC-091 amendment 2026-12-20): see
+    `_p14_state_forskscope_data_folder`'s own docstring - the
+    disclosed TokenBroker write no longer fails this state either.
 
     Round 28 (handoff 146, F269) / handoff 152 Part B: the same
     lifecycle check as `--data-dir (non-writable)` -
@@ -6607,7 +6670,7 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
                 return webview_err
             attributed, foreign = _p14_fs_audit_check(roots, since, process_tree)
             foreign = [f for f in foreign if not f[1].lower().endswith(marker_name.lower())]
-            tokenbroker_err = _p14_tokenbroker_check("--private", attributed, localappdata, since, launch_time, quit_time)
+            tokenbroker_err, attributed = _p14_tokenbroker_check("--private", attributed, localappdata, since, launch_time, quit_time)
     finally:
         if not quit_ok and proc is not None:
             terminate(proc)
@@ -6642,56 +6705,6 @@ def _p14_state_private_ignores_existing_settings(binary, scratch, break_mode, ro
             f"parent was this app, still running: {watcher_pids!r}"
         )
     print(f"--private: {private_dir} removed {elapsed:.1f}s after a clean quit")
-    return None
-
-
-def _p14_state_f270_kill_probe(binary, scratch, roots, localappdata):
-    """Handoff 153 round 10 (F270): not a promise check, and `p14()`
-    never prints `OK`/`FAIL` for it or lets it affect the run's exit
-    status - it is the in-run positive control for round 9's own kill
-    hypothesis (review 359): every TokenBroker write round 9 found
-    came 0.13-0.29s after `terminate()`, never from a clean window
-    close, in either state that used to end that way. Must run last,
-    after every state above has already closed cleanly - a kill here
-    can't poison a state that hasn't run yet.
-
-    A fresh `forskscope-data` layout of its own (not shared with
-    `_p14_state_forskscope_data_folder`, which must not be killed any
-    more), launched, given the same 6s dwell every P14 state has
-    always used, then killed with `terminate()` - exactly how every
-    P14 state used to end, before this round. Then the same barrier,
-    tree, web-view completeness and one `_p14_fs_audit_check` query
-    every other state runs - never a second, separate query (handoff
-    153 round 3's own lesson, see `_p14_security_log_barrier`'s own
-    docstring)."""
-    program_dir = scratch / "kill-probe-program"
-    program_dir.mkdir()
-    program_binary = program_dir / Path(binary).name
-    shutil.copy2(binary, program_binary)
-    (program_dir / "forskscope-data").mkdir()
-
-    since = datetime.now(timezone.utc)
-    proc = launch(program_binary, [], scratch)
-    launch_time = datetime.now(timezone.utc).timestamp()
-    time.sleep(6)
-    terminate(proc)
-    quit_time = datetime.now(timezone.utc).timestamp()
-
-    marker_name, barrier_err = _p14_security_log_barrier(localappdata)
-    if barrier_err is not None:
-        print(f"F270 kill probe: {barrier_err}")
-        print("PROBE (F270 kill probe): not measured - the barrier itself failed")
-        return None
-    process_tree = _p14_process_tree(proc.pid, since)
-    process_tree, webview_err = _p14_extend_tree_with_webview("F270 kill probe", process_tree, since)
-    if webview_err is not None:
-        print(webview_err)
-    attributed, _foreign = _p14_fs_audit_check(roots, since, process_tree)
-    tokenbroker_prefix = (str(Path(localappdata) / "Microsoft" / "TokenBroker").rstrip("\\") + "\\").lower()
-    matched = [obj for obj in attributed if obj.lower().startswith(tokenbroker_prefix)]
-    if matched:
-        _p14_report_tokenbroker_event_timing("F270 kill probe", matched, since, launch_time, quit_time)
-    print(f"PROBE (F270 kill probe): {len(matched)} write(s)")
     return None
 
 
@@ -6761,10 +6774,25 @@ def p14(binary, break_mode=False):
     and `--data-dir (not-yet-existing)` now close through the real
     window, like every other state - they used to be the only two that
     ended with `terminate()`, and every TokenBroker write ever found
-    came moments after one. A sixth, `F270 kill probe`, runs last: the
+    came moments after one. A sixth, `F270 kill probe`, ran last: the
     only state still ended with `terminate()`, as the in-run positive
-    control for that hypothesis - never pass/fail, never affects this
+    control for that hypothesis - never pass/fail, never affected this
     function's own exit status.
+
+    Round 11 (review 361): the kill probe wrote nothing in three runs
+    while `forskscope-data folder`, now closing cleanly, wrote in all
+    three - the kill hypothesis is false. The write lands inside
+    Microsoft's own runtime, not a mechanism ForskScope can switch
+    off.
+
+    Round 12 (handoff 153, F270, RFC-091 amendment 2026-12-20): the
+    owner chose to disclose this rather than keep hunting for a
+    switch. `_p14_tokenbroker_check` now excuses exactly the disclosed
+    shape - `TokenBroker\\Cache\\*.tbres`, written by
+    `msedgewebview2.exe` - printing it as a labeled, non-failing count
+    instead of failing the state; anything else under `TokenBroker\\`,
+    or that same file written by another image, still fails. The kill
+    probe is removed - its question (round 11) is answered.
     """
     appdata = os.environ.get("APPDATA")
     localappdata = os.environ.get("LOCALAPPDATA")
@@ -6815,12 +6843,6 @@ def p14(binary, break_mode=False):
                 failed = True
             else:
                 print(f"OK ({label})")
-
-        # Handoff 153 round 10 (F270): must run last, after every state
-        # above has already closed cleanly - never prints OK/FAIL, never
-        # touches `failed`. See `_p14_state_f270_kill_probe`'s own
-        # docstring.
-        _p14_state_f270_kill_probe(binary, scratch, roots, localappdata)
 
     if failed:
         return 1
