@@ -2407,3 +2407,91 @@ No B3 work this round. Reply to handoff 153 at `241-f270-account-broker.md`.
 Through handoff 153, Windows P14 is accepted for `0.206.0` on `4c32b041`: `50625734699`, normal,
 every state OK; `50625743162`, `--break`, every state FAILed for its own reason. F266, F268 and
 F269 hold in those runs. F270 is disclosed, not fixed. P14 needs nothing more in B3.
+
+## B4: waits on the owner (2026-12-20, after reply 235e and review 364)
+
+**B4 waits, as its own text says.** The owner's draft `cargo-sources.json` is `[]`, and the
+manifest's git source reads `commit: (todo)`. Under Flathub's policy both are the owner's to
+write.
+- Stopping without touching either was right. So was the separate installation under
+  `FLATPAK_USER_DIR`, with the owner's own installation listed unchanged before and after.
+- **Keep that scratch installation** (about 5.6 GB) until B4 runs. Say where it is in the reply,
+  as a path relative to the repo or a scratch path, never a home-folder path.
+- **Local-run safety rule 4 applies to every local run, this one included:** list the four XDG
+  folders (`~/.config`, `~/.cache`, `~/.local/share`, `~/.local/state`, names and times only)
+  before and after. `flatpak-builder` keeps a cache in its working directory, and Flatpak tools
+  may write under `~/.cache` or `~/.local/share`. Give the after-listing now, and say whether a
+  before-listing was taken. If something appeared in those folders, name it, and don't remove it.
+
+## B5: the MSIX build's watcher (new, 2026-12-20, review 364)
+
+**Why.** F269's register entry and handoff 152 both say the MSIX build's watcher survival is
+"measured in B4". But B4, as I wrote it, covers only Flatpak, so no unit measures it. That's my
+gap. It matters for `0.206.0`: the changelog is to tell Windows users that earlier versions left
+`forskscope-private-<n>` behind. If the packaged build's watcher dies with the app, that would be
+untrue for Store users.
+
+**The question.** In the MSIX build, after a clean quit, does the
+`--internal-remove-temp-folders` watcher survive and remove the folder?
+- It's spawned with `CREATE_BREAKAWAY_FROM_JOB`, retried without it.
+- A packaged app runs in its own job and its own file-system view, and either could kill the
+  watcher or hide the folder.
+
+### 1. A new harness case, `p14m`, in one `test:` commit
+
+Add it to `CASES` and to `m5-evidence-windows.yml`'s `case` options.
+
+1. **Build a throwaway, evidence-only package from the binary under test.** Use `makeappx pack`
+   over a layout of that `forskscope.exe` plus `packaging/windows/AppxManifest.xml` and
+   `Assets\`, matching `store-build.ps1`'s layout step; read it and say how yours matches.
+   - Don't call `store-build.ps1`. Its tag gate (F103) must stay as it is, and this package is
+     never uploaded or kept as an artifact.
+   - If the manifest's `Version` must match something for `makeappx`, use the manifest as it
+     stands on the commit under test, unchanged.
+2. **Sign and install exactly as `store-validate.ps1` does:**
+   - a self-signed certificate for the manifest's publisher, in `LocalMachine\TrustedPeople`;
+   - `AllowAllTrustedApps`, with its previous value restored;
+   - `Add-AppxPackage`.
+
+   Undo all of it in `finally`: `Remove-AppxPackage`, remove the certificate, restore the
+   setting. Factor that into a shared function if you can do it without changing
+   `store-validate.ps1`'s behavior; otherwise mirror it and say so.
+3. **Start the packaged app with arguments** through `IApplicationActivationManager::ActivateApplication`
+   (`<PackageFamilyName>!App`, the arguments, `AO_NONE`). It returns the process id. That's the
+   path a shortcut with arguments takes. Plain `explorer shell:appsFolder` can't pass arguments.
+4. **Two states, like P14's:**
+   - `--private`, watching `forskscope-private-<pid>`;
+   - `--data-dir <a non-writable folder>`, watching `forskscope-webview-<pid>`.
+
+   For each state:
+   - **Find the folder in both places it can be,** and print which one held it:
+     - `%TEMP%`;
+     - the package's redirected location, `%LOCALAPPDATA%\Packages\<PackageFamilyName>\LocalCache\Local\Temp`
+       and anything else `Get-AppxPackage`'s install data points to. An MSIX app's writes to
+       `AppData` can be redirected.
+   - It must exist and hold something while the app runs.
+   - **Quit cleanly** by closing the window (pywinauto by pid, as P14 does).
+   - Then, for up to 35 s, poll for the folder's removal. Also record whether a
+     `forskscope.exe --internal-remove-temp-folders <pid>` process was alive after the app's own
+     process exited, with its pid, its parent pid and the time it exited, from 4688/4689 or a
+     process listing taken each second.
+   - FAIL if the folder is still there after 35 s, quoting the watcher lines.
+5. **`--break`:** omit `--private` and `--data-dir` (inputs only), so the folders never exist and
+   the "existed while running" checks fail. No branch passes only under `--break`.
+
+py_compile, and YAML-check the workflow.
+
+### 2. Dispatch after I push it
+
+`case=p14m`, `build_ref=4c32b041cc39873dea9eeabfe174990217b0f73b` (main's product, unchanged
+since), normal and `--break`, one run each. Quote:
+- `BINARY-IDENTITY:`;
+- the packaging and install lines;
+- for each state: where the folder was found, the watcher lines, and the removal time or FAIL;
+- `--break`'s failure lines.
+
+Then the record, committed alone. Report evidence; the verdict is mine.
+
+**Until B5 is decided,** the `0.206.0` changelog's F269 line names the Windows zip build only.
+
+**Reply:** `235f-b5-msix-watcher.md`.
