@@ -7042,8 +7042,7 @@ try {
 
 _P14M_ACTIVATE_PS1 = r"""
 param(
-    [Parameter(Mandatory = $true)][string]$PackageFamilyName,
-    [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Arguments
+    [Parameter(Mandatory = $true)][string]$PackageFamilyName
 )
 $ErrorActionPreference = "Stop"
 
@@ -7053,6 +7052,16 @@ $ErrorActionPreference = "Stop"
 # method this needs. ActivateApplication is first in the real interface's
 # own vtable, so the two methods after it (ActivateForFile,
 # ActivateForProtocol) can be left undeclared without breaking the call.
+#
+# Round 4 (review 369, after real CI found both of round 3's fixes
+# unsound): the cast happens in C#, not PowerShell -
+# ApplicationActivationManagerClass stays empty, with no base list (a
+# [ComImport] class that lists the interface would have to declare every
+# member `extern`, or CS0535; even compiling, PowerShell would look
+# ActivateApplication up on the class, where it isn't). A C# cast on a COM
+# object is a QueryInterface, which the static P14mActivator helper does
+# once, inside Add-Type's own compiled code, never in PowerShell's type
+# system at all.
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -7067,17 +7076,35 @@ public interface IApplicationActivationManager
 public class ApplicationActivationManagerClass
 {
 }
+
+public static class P14mActivator
+{
+    public static uint Activate(string aumid, string args)
+    {
+        var m = (IApplicationActivationManager)new ApplicationActivationManagerClass();
+        uint pid;
+        m.ActivateApplication(aumid, args, 0, out pid);
+        return pid;
+    }
+}
 '@
 
+# Round 4: the arguments never go through a script parameter at all - a
+# value starting with "-" (--data-dir "<path>") reached pwsh's own -File
+# parameter binder as a second, unrecognized parameter name regardless of
+# how it was passed on the command line, and the embedded quotes from
+# Python's own command-line quoting made it worse. Reading it from the
+# child's environment means no binder ever sees it.
+$Arguments = $env:P14M_ACTIVATE_ARGS
+if ($null -eq $Arguments) { $Arguments = "" }
+
 $Aumid = "$PackageFamilyName!App"
-$Aam = New-Object ApplicationActivationManagerClass
-$Iaam = [IApplicationActivationManager]$Aam
-[uint32]$ProcessId = 0
-$Iaam.ActivateApplication($Aumid, $Arguments, [uint32]0, [ref]$ProcessId)
+[uint32]$ProcessId = [P14mActivator]::Activate($Aumid, $Arguments)
 
 Write-Output "---ACTIVATED---"
 Write-Output "ProcessId=$ProcessId"
 Write-Output "Aumid=$Aumid"
+Write-Output "Arguments=$Arguments"
 """
 
 _P14M_TEARDOWN_PS1 = r"""
@@ -7200,15 +7227,30 @@ def _p14m_teardown(install, scratch):
 def _p14m_activate(package_family_name, args, scratch):
     """Launches the installed package with CLI arguments through
     `IApplicationActivationManager::ActivateApplication` - see this
-    section's own header comment for why. Returns `(pid, error)`."""
+    section's own header comment for why. Returns `(pid, error)`.
+
+    Round 4 (review 369, after real CI): `args`, for the `--data-dir`
+    state, is itself `--data-dir "<path>"` - a value starting with `-`,
+    with embedded quotes once Python's own command-line quoting touches
+    it. Passed as a script parameter at all (any form - a separate argv
+    element, or `-Arguments:value`), it still goes through pwsh's own
+    `-File` parameter binder, which read the leading `--data-dir` as a
+    second, unrecognized parameter name on real CI: "Missing an argument
+    for parameter 'Arguments'". `P14M_ACTIVATE_ARGS` in the child's own
+    environment never reaches any parameter binder at all - the script
+    reads it directly and echoes it back (`Arguments=`), so the run's own
+    output shows exactly what the app received."""
     script_path = scratch / "p14m-activate.ps1"
     script_path.write_text(_P14M_ACTIVATE_PS1, encoding="utf-8")
+    env = dict(os.environ)
+    env["P14M_ACTIVATE_ARGS"] = args
     r = subprocess.run(
-        ["pwsh", "-NoProfile", "-File", str(script_path), "-PackageFamilyName", package_family_name, "-Arguments", args],
-        capture_output=True, text=True, timeout=30,
+        ["pwsh", "-NoProfile", "-File", str(script_path), "-PackageFamilyName", package_family_name],
+        capture_output=True, text=True, timeout=30, env=env,
     )
     if r.returncode != 0:
         return None, f"activation failed: stdout={r.stdout!r} stderr={r.stderr!r}"
+    print(f"p14m: activate stdout: {r.stdout!r}")
     m = re.search(r"ProcessId=(\d+)", r.stdout)
     if not m:
         return None, f"activation produced no ProcessId: stdout={r.stdout!r} stderr={r.stderr!r}"
