@@ -2596,3 +2596,34 @@ contents. Say what you changed.
 Then the record, committed alone. Report evidence; the verdict is mine.
 
 **Reply:** `235bc-b5-round-3.md`.
+
+## B5 round 4 (2026-12-21, after reply 235bc and review 369)
+
+Runs `50681375160`/`50681383570`: the package was built and installed,
+then activation failed in every state. That's an instrument failure, with no evidence about the
+product yet. Reported correctly, with no record commit.
+
+`f5e28b7c` stays unpushed. Replace both of its fixes with ones that don't depend on how
+PowerShell handles them:
+
+1. **Do the cast in C#, not in PowerShell.**
+   - Keep `ApplicationActivationManagerClass` empty, with no base list. A `[ComImport]` class
+     that lists the interface normally has to declare every member as `extern`, or it doesn't
+     compile (CS0535). Even if it compiles, PowerShell would look the method up on the class,
+     where it doesn't exist.
+   - Add a static helper to the same `Add-Type` block, for example
+     `public static class P14mActivator { public static uint Activate(string aumid, string args) { var m = (IApplicationActivationManager)new ApplicationActivationManagerClass(); uint pid; m.ActivateApplication(aumid, args, 0, out pid); return pid; } }`.
+     A C# cast on a COM object is a `QueryInterface`.
+   - The script calls `[P14mActivator]::Activate($Aumid, $Arguments)`.
+2. **Don't pass the arguments through the script's parameters at all.** Python sets them in the
+   child's environment, `P14M_ACTIVATE_ARGS`. The script reads `$env:P14M_ACTIVATE_ARGS`, so no
+   binder sees a leading `-` or the embedded quotes. Drop the `-Arguments` parameter.
+   - The script prints `Arguments=<value>` next to `ProcessId=`, and Python prints that line, so
+     the run shows exactly what the app received.
+
+Amend into `f5e28b7c` (subject: `fix: p14m's activation - the cast in C#, the arguments by
+environment`), run py_compile, and reply. I push, then you dispatch the same two runs, quoting
+what B5 round 3 lists. If activation still fails, quote the error in full and stop; don't try a
+third approach without a round.
+
+**Reply:** `235bd-b5-round-4.md`.
