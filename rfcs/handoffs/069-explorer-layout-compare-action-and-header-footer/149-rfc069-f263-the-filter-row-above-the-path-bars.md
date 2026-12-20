@@ -137,3 +137,19 @@ after approval.
 
 **Reply:** `.git-exclude/review-request/238c-f263-approved-pictures.md`, once the owner has
 answered.
+
+## Round 4 (2026-12-21): the owner approved the pictures
+
+The owner reviewed and accepted both pictures on 2026-12-21. These are the files in
+`.git-exclude/review-request/evidence-238b/`, as they are now:
+- `explorer.png` → `packaging/linux/screenshots/explorer.png`;
+- `screenshot-explorer.png` → `docs/src/assets/screenshot-explorer.png`.
+
+**Commit them alone**, as `docs: F263, the Explorer pictures with the filter row (handoff 149,
+owner-approved)`. Copy them byte for byte, with no re-encode and no crop, and check each with
+`cmp` against its evidence file. Run `mdbook build docs`.
+- Hold it with the other local commits, and name it in the reply. I push it.
+- The metainfo screenshot URL moves at the `0.206.0` cut, as round 3 says. Not now.
+- **Don't touch F263's status** in the register.
+
+**Reply:** `.git-exclude/review-request/238c-f263-approved-pictures.md`.
