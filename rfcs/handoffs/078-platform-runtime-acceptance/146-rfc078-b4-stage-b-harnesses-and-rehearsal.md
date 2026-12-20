@@ -2640,3 +2640,17 @@ The activation fix is pushed as you wrote it. Do the standing reset, and drop yo
   is evidence: report it in full, and don't change the harness.
 
 **Reply:** `235be-b5-round-5.md`.
+
+## B5: done (2026-12-21, review 371)
+
+Run `50684302601` (normal, on `4c32b041`): in both states the activated pid's own window was
+found, and the folder existed while running, under plain `%TEMP%`. The watcher was found before
+the quit by its command line, running from the package's `WindowsApps` folder. The folder was
+gone at the first poll after a clean quit. `50684310555` (`--break`) failed both states, because
+the folder never existed.
+
+The removal is the watcher's. The app doesn't remove these folders itself on Windows: released
+`0.205.0` left them, measured in handoff 152. And the watcher was the one remover running.
+
+**F269 holds for the Store package too,** and the changelog's line covers both builds. B5 needs
+nothing more. B4 still waits on the owner's Flathub files.
