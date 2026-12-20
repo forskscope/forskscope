@@ -2528,3 +2528,43 @@ the before-listing first, as rule 4 says.
   `rfcs/handoffs/091-portable-and-private-modes/152-rfc091-f266-f269-a-watcher-removes-the-temporary-folder.md`.
 - **The `235f` name was taken; my mistake.** B5's reply is now `235ba-b5-msix-watcher.md`, changed
   in the B5 section above.
+
+## B5 round 2 (2026-12-21, after reply 235ba and review 367)
+
+`fad81721` (`p14m`) is not pushed yet. Two changes first, amended into that one `test:` commit.
+
+1. **A failed install must undo what it set.** `_P14M_INSTALL_PS1` imports the certificate into
+   `LocalMachine\TrustedPeople` and sets `AllowAllTrustedApps`, then runs `Add-AppxPackage`. If
+   anything throws after those steps, the script exits, `_p14m_install_package` raises, and
+   `p14m()` returns without `_p14m_teardown`, because the install dict never existed.
+   `store-validate.ps1` opens its `try` right after the unlock.
+   - Wrap everything from the certificate's creation to the end in the script's own
+     `try`/`catch`. The `catch` removes the package (if any), both certificate copies, and the
+     PFX/CER files, restores `AllowAllTrustedApps` as `_P14M_TEARDOWN_PS1` does, then rethrows.
+   - Or print each teardown field as soon as it's known, and have Python run the teardown on
+     failure too.
+   - Say which you chose.
+2. **A positive control for the watcher.** The watcher starts at launch
+   (`temp_watcher::ensure_started`, from `register_temp_folder_for_removal`), so it's there
+   while the app runs.
+   - **Before the quit,** list processes and find `forskscope.exe` whose command line is
+     `--internal-remove-temp-folders <app pid>`. Print its pid, parent pid and command line.
+   - **Not seen in the normal arm:** a distinct FAIL line, `p14m <state>: no watcher while
+     running`. Without it, "folder left, no sightings" can't tell "never started" from "killed at
+     quit".
+   - **During the 35 s poll,** match by that command line, not by parent pid alone, and print the
+     watcher's last-seen second and whether it outlived the app.
+   - **psutil can't read the command line** (access denied): fall back to parent pid, and say so
+     in the line.
+
+Under `--break`, no watcher starts (no folder is registered). The "existed while running" check
+fails first, as now. The watcher control runs only after that check passes, so no branch passes
+only under `--break`.
+
+**Noted, no change:** the evidence build has no `FORSKSCOPE_CHANNEL=store`. That label only feeds
+the About dialog and the update check (`update_check.rs`, `about.rs`), not the temporary folders
+or the watcher, so the binary is fine for this question.
+
+Then py_compile, the YAML check, and the reply. I push, then you dispatch as in B5 §2.
+
+**Reply:** `235bb-b5-round-2.md`.
