@@ -2401,3 +2401,9 @@ committed alone.
 The writer is named and confirmed from both logs. F270's fix and its measurement are now
 **handoff 153**; this handoff doesn't carry them. P14's verdict waits on handoff 153's outcome.
 No B3 work this round. Reply to handoff 153 at `241-f270-account-broker.md`.
+
+## B3: Windows P14 accepted (2026-12-20, review 363)
+
+Through handoff 153, Windows P14 is accepted for `0.206.0` on `4c32b041`: `50625734699`, normal,
+every state OK; `50625743162`, `--break`, every state FAILed for its own reason. F266, F268 and
+F269 hold in those runs. F270 is disclosed, not fixed. P14 needs nothing more in B3.

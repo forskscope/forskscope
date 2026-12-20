@@ -558,3 +558,16 @@ quote it, and I'll decide.
 committed alone.
 
 **Reply:** `241l-f270-round-13.md`.
+
+## Closed (2026-12-20, review 363)
+
+Runs `50625734699` (normal) and `50625743162` (`--break`) on `4c32b041`, read by me:
+- **normal:** every state OK. The web view was found and in the tree, 5 of 5, everywhere.
+  `forskscope-data folder` showed 4 disclosed writes. No undisclosed TokenBroker write, and no
+  `instrument:` line.
+- **`--break`:** every state FAILed for its own known reason, and the disclosed filter hid none.
+  `forskscope-data folder`'s failure lists the EBWebView home writes.
+
+**P14 is accepted for `0.206.0`. F270 is disclosed** (RFC-091 amendment 2026-12-20). This
+handoff is closed. The record's verdict sentence was changed to cite this review: a reply and a
+record report evidence, and the verdict is the architect's.
