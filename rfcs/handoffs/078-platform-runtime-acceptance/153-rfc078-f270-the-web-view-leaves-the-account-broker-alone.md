@@ -484,3 +484,55 @@ touch the probe again, print "not measured" in that case instead.
 Then the record, committed alone.
 
 **Reply:** `241j-f270-round-11.md`.
+
+## Round 12 (2026-12-20, after review 361 and the owner's decision)
+
+**Pushed:** the record `5ed6cb09`. **The owner chose to tell users** (2026-12-20). The promise
+change is RFC-091's amendment of 2026-12-20, which I wrote; read it first. This round puts it
+into the guides and the harness, then P14 gets its verdict.
+
+### 1. A `docs:` commit: the guides, exact text
+
+- **`docs/src/users/installation.md`**, in the paragraph introducing the three ways. After the
+  macOS sentences, ending "…a `forskscope-data` folder is not looked for.", add:
+
+  > On Windows, one thing outside ForskScope's control still touches your home folder:
+  > Microsoft's web view component (WebView2) may update a few small files in Windows' own
+  > account-token cache, `%LOCALAPPDATA%\Microsoft\TokenBroker`. Everything of ForskScope's own
+  > (settings, session, and the web view's data) stays in the folder you chose. ForskScope
+  > doesn't read those cache files and can't prevent the write.
+
+- **`docs/src/intermediate/cli.md`**, under `--data-dir`: change "— nothing is written to your
+  home folder." to "— nothing of ForskScope's own is written to your home folder (on Windows,
+  see [Running portably](../users/installation.md#running-portably) for the one exception
+  outside its control)." Check the anchor still resolves.
+
+Nothing else: README and the site say "keeps everything of its own", which stays true. Run the
+docs gates (`cargo xtask` checks that walk `docs/`, and mdbook if CI builds it).
+
+### 2. A `test:` commit: P14 counts the disclosed write instead of failing on it
+
+1. `_p14_fs_audit_check` also returns each attributed event's pid and `Process Name:` image.
+   Update every caller; their pass conditions don't change.
+2. **Excuse exactly F270's write:** an attributed write whose object is under
+   `%LOCALAPPDATA%\Microsoft\TokenBroker\Cache\` and ends in `.tbres`, **and** whose image ends
+   in `msedgewebview2.exe`. Print `<state>: F270 (disclosed, RFC-091 amendment 2026-12-20): <n>
+   write(s)` with the timing lines, and leave it out of the state's other checks.
+3. **Anything else under `TokenBroker\`, or any such write by another image** (`forskscope.exe`
+   above all), still FAILs, with the F270 message.
+4. **Remove the kill probe.** Its question is answered. Keep the two clean closes; they're the
+   user's path.
+5. `--break` touches inputs only. Check that no branch passes only under `--break`.
+
+### 3. P14's acceptance runs (dispatch after I push both)
+
+Windows P14, `normal` **and** `--break`, on `build_ref=4c32b041cc39873dea9eeabfe174990217b0f73b`
+(main's product is unchanged since then). For each run, quote:
+- `BINARY-IDENTITY:`;
+- every state's completeness line, the F270 disclosed count and OK or FAIL;
+- `--break`'s failure lines.
+
+The verdict on P14, and on handoff 146's B3 P14 item, is mine. Then the record, committed
+alone.
+
+**Reply:** `241k-f270-round-12.md`.

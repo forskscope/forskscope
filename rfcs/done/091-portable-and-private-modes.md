@@ -353,3 +353,35 @@ guide doesn't claim otherwise.
     gone after a clean quit;
   - Linux: state 6 still OK;
   - `--break` fails the same checks.
+
+## Amendment, 2026-12-20: Windows' account-token cache is outside the promise, and disclosed (F270)
+
+**Status: accepted by the owner, 2026-12-20.** For `0.206.0`. Implemented by handoff 153.
+
+**The gap.** On Windows, Microsoft's web view component, WebView2 (runtime 158), writes a few
+small files to Windows' own account-token cache, `%LOCALAPPDATA%\Microsoft\TokenBroker\Cache\*.tbres`,
+in the user's home folder. The writer is the web view's browser process, a child of ForskScope.
+It happens with a `forskscope-data` folder, `--data-dir` and `--private` alike. It happens about
+once per test run, as one web-view session shuts down, whether the window is closed or the app is
+killed.
+
+**What was tried.** Handoff 153, eleven rounds of Windows P14 measurement:
+- disabling 4 undocumented features, then 29: neither stopped it, and the 29 moved the web view
+  outside ForskScope's process tree;
+- WebView2's InPrivate mode, through a patched `dioxus-desktop`: it didn't stop it;
+- killing the app is not the cause: a clean close also wrote, and a deliberate kill didn't.
+
+No supported WebView2 option exists (WebView2Feedback #5760, open). The trigger is inside
+Microsoft's runtime.
+
+**The decision.** The owner chose to tell users rather than refuse these modes on Windows, which
+would have followed the macOS precedent (§ Non-goals and `installation.md`). The promise, on
+Windows, is that everything **of ForskScope's own** stays in the chosen folder: settings,
+session, and the web view's data. Windows' account-token cache is Windows' file, which
+ForskScope neither reads nor can prevent. `installation.md` and the CLI guide say so.
+
+**How it stays honest.** Windows P14 keeps counting these writes. Only `.tbres` files under that
+folder, written by `msedgewebview2.exe` in ForskScope's tree, are excused. Any other write to the
+home folder still fails, and so does one of these by `forskscope.exe` itself. If a future
+runtime stops writing them, the count shows it, and this amendment and the guides' sentence come
+out.
