@@ -2494,7 +2494,7 @@ Then the record, committed alone. Report evidence; the verdict is mine.
 
 **Until B5 is decided,** the `0.206.0` changelog's F269 line names the Windows zip build only.
 
-**Reply:** `235f-b5-msix-watcher.md`.
+**Reply:** `235ba-b5-msix-watcher.md`.
 
 ## B4 round 2 (2026-12-21, after reply 235ay and review 365)
 
@@ -2513,4 +2513,18 @@ and `remotes`. Nothing was pulled from it, since the installs came from Flathub.
 cleared it. When B4 runs, pull the runtimes again into a fresh scratch `FLATPAK_USER_DIR`. Take
 the before-listing first, as rule 4 says.
 
-**B5 is still open.** Its reply is `235f-b5-msix-watcher.md`.
+**B5 is still open.** Its reply is `235ba-b5-msix-watcher.md`.
+
+## B4 round 3 (2026-12-21, after reply 235az and review 366)
+
+- **The `local-cache` command is now disclosed.** It failed ("no summary file") and pulled
+  nothing, and the new rule is acknowledged. That's settled.
+- **B5 is in this file** (the section above), pushed as `b7ab15fe`. The reply couldn't find it
+  because local `main` was two pushes behind `origin/main` (`b7ab15fe`, `516fc343`). **Do the
+  standing reset before every round:** back up, `git reset --hard origin/main`, cherry-pick back
+  the six held commits in order, then check with `git range-diff` and the whole-tree diff. Then
+  read this file from the reset tree.
+- **Handoff 152 exists:**
+  `rfcs/handoffs/091-portable-and-private-modes/152-rfc091-f266-f269-a-watcher-removes-the-temporary-folder.md`.
+- **The `235f` name was taken; my mistake.** B5's reply is now `235ba-b5-msix-watcher.md`, changed
+  in the B5 section above.
