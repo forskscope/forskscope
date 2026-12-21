@@ -33,8 +33,10 @@ green `cargo audit` here means *reviewed and accepted*, not *clean*.
 ## Re-verification, 2026-12-21 (handoff 143 round 2, F271)
 
 The daily `audit.yml` scheduled workflow had been red since 2026-11-22 with nobody tying it to a
-finding (F271, process note below). `cargo audit` against `main` on 2026-12-21 reported **3
-vulnerabilities**, all `serde_json` 1.0.150:
+finding (F271, process note below). `audit.yml` scans two lockfiles — the root's and
+`xtask/Cargo.lock`, `xtask`'s own separate workspace — and this re-verification's first pass
+(2026-12-21) covered only the root one. `cargo audit` against `main`'s root lockfile on
+2026-12-21 reported **3 vulnerabilities**, all `serde_json` 1.0.150:
 
 - **RUSTSEC-2026-0649**, "Deserializing RawValue from Map skips JSON validation" — published
   2026-12-07, fixed in 1.0.157.
@@ -74,14 +76,31 @@ title:**
   the bump either; it closes `cargo audit` and removes code none of our callers could have
   triggered regardless.
 
-**The fix:** `cargo update -p serde_json --precise 1.0.157`. Nothing else moved (`cargo update`'s
-own output: `Updating serde_json v1.0.150 -> v1.0.157`, "212 unchanged dependencies behind
-latest"). `cargo xtask third-party-licenses` regenerated clean — same MIT license text, only the
-version string in the file's own crate list changed.
+**The fix (root lockfile):** `cargo update -p serde_json --precise 1.0.157`. Nothing else moved
+(`cargo update`'s own output: `Updating serde_json v1.0.150 -> v1.0.157`, "212 unchanged
+dependencies behind latest"). `cargo xtask third-party-licenses` regenerated clean — same MIT
+license text, only the version string in the file's own crate list changed.
 
-`cargo audit` today, after the bump: **EXIT=0**, 0 vulnerabilities. The same 5 warnings as
-2026-12-07's re-verification (3 `unmaintained`, 2 `unsound` — `fxhash`, `paste`,
+`cargo audit --file Cargo.lock` after the bump: **EXIT=0**, 0 vulnerabilities. The same 5
+warnings as 2026-12-07's re-verification (3 `unmaintained`, 2 `unsound` — `fxhash`, `paste`,
 `proc-macro-error`, `glib`, `rand`), same versions, same paths, unchanged by this bump.
+
+**xtask's own lockfile, round 3 (2026-12-22):** the scheduled `audit.yml` run on `8323c42b`
+(2026-12-21) failed on its second scan — `xtask/Cargo.lock` still had `serde_json` 1.0.154, with
+the same three advisories, since round 2 only bumped the root lockfile and neither the dev team
+nor I ran `cargo audit` against xtask's own. **Reachability:** xtask is build tooling and never
+ships; it parses JSON only from local subprocess output and local files it writes itself —
+`cargo-about`'s report (`third_party_licenses.rs`), `cargo metadata`'s schema and output
+(`json_schema.rs`), and `niri msg`'s own IPC plus its own `layout-check` evidence `.jsonl`
+(`layout_check.rs`) — never a `Value` from outside the repo. Its `serde_json` has the same
+`default`/`std`-only feature set as the root's (`cargo tree -e features -i serde_json` inside
+`xtask/`), so -0649/-0650 are equally not compiled in, and the same `grep` for a `bool`-keyed map
+finds nothing under `xtask/src/` either — -0659 was never reachable there regardless. Fixed the
+same way: `cargo update --manifest-path xtask/Cargo.toml -p serde_json --precise 1.0.157`
+(`Updating serde_json v1.0.154 -> v1.0.157`, "20 unchanged dependencies behind latest"; nothing
+else moved). `cargo audit --file xtask/Cargo.lock` after: **EXIT=0**, 0 vulnerabilities — 3
+`yanked` warnings remain (`serde`/`serde_core`/`serde_derive` 1.0.229), pre-existing and
+untouched by this bump, out of this round's scope.
 
 **Process, for the record (F271):** a failing scheduled workflow (`audit.yml`) went unnoticed
 for a month because nobody checked its run history outside the days someone happened to run
