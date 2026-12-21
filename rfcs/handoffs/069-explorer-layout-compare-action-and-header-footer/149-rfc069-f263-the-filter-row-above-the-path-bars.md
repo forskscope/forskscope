@@ -153,3 +153,9 @@ owner-approved)`. Copy them byte for byte, with no re-encode and no crop, and ch
 - **Don't touch F263's status** in the register.
 
 **Reply:** `.git-exclude/review-request/238c-f263-approved-pictures.md`.
+
+## Closed (2026-12-21, review 374)
+
+The pictures commit is pushed, byte-identical to the approved files (checked with `cmp`), and
+`mdbook build` is clean. One item remains, at the `0.206.0` cut: the metainfo screenshot URL.
+That belongs to the cut's own checklist, not this handoff.
