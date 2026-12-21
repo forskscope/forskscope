@@ -119,3 +119,56 @@ These are known now, whatever the shape:
 - `cargo xtask layout-check` for any visible change;
 - compare test names with `-- --list`, not totals;
 - **every log ends with its exit status.**
+
+## Stage 1 review and the stage 2 decision (2026-12-22, review 379)
+
+**The measurement was good.** The baseline confirms the scoping: the container takes focus with
+no role, the rows are unnamed `table row`, and no event fires. `tree`/`treeitem` collapse to
+`section` on WebKitGTK (dumped, not assumed). Shape B's focus event carries the row's whole
+name. Two things worth keeping: the pointer confound in screenshot diffs, and the `use_effect`
+that doesn't fire on a prop.
+
+**Shape B, roving focus, is chosen,** with these settled now:
+
+1. **Rows keep `role="row"`.** It already maps to `table row`, and `treeitem` collapses on this
+   bridge. Folder rows get `aria-expanded`. Measure whether AT-SPI shows `EXPANDABLE`/
+   `EXPANDED`, and report it either way.
+2. **One Tab stop per pane, never two:**
+   - **A pane with a selected row:** that row has `tabindex="0"`. Every other row and the
+     container have `-1`.
+   - **A pane with nothing selected:** the container is the stop, `tabindex="0"`, with an
+     `aria-label` naming the side. Reuse the column header's catalog id, so no new text.
+   - The keys still reach the container by bubbling; no key handling moves.
+3. **F272, new, fixed here:** `Down`/`Up` do nothing until a row is selected
+   (`handle_key`'s `active_idx?`, `dioxus-swdir-tree-core` 0.7.2, unchanged upstream on its
+   default branch).
+   - In our `onkeydown`, before `handle_key`: with nothing selected in the focused pane,
+     `Down` selects the first visible row and `Up` the last, just as `Home`/`End` already do.
+     Focus then moves to that row (rule 2).
+   - This is the one key change allowed in this handoff. It's F272's, not F257's. Unit-test
+     it, and show it in the proof: three `Down` presses from a cold pane, each announced.
+4. **The status image is hidden from the accessibility tree** (`aria-hidden="true"`) inside
+   a row, because the row's name already says the status. Its tooltip stays.
+5. **The row name** is built by one `ui-logic` function, "file name, status", through
+   `split_bidi_marks`. Unit tests cover both languages and a bidi name. **Live, on Linux:** a
+   fixture file whose name holds RLO shows the marker in the AT-SPI name.
+6. **Stage 1's "`changed.txt`" with no status:** find out why, and every name in the proof
+   must have both parts. A row still being compared says so ("Not compared yet" or whatever
+   the label is today); it's never empty.
+7. **Deep Compare's grid rows:** say whether they're named. Report only.
+
+**Windows:** approved for stage 2's proof, as a new case in `m5-evidence-windows.yml` on
+`build_ref` (handoff 137's UIA shape). I push the case before you dispatch it. Stage 1 needs
+no Windows run, because the choice doesn't depend on it.
+
+**Proof (stage 2), each 3 of 3:**
+- Linux AT-SPI: a cold pane, three `Down` presses, each a focus event carrying "name, status".
+  `F6`, then `Down`, gives the same on the other pane.
+- One Tab stop per pane.
+- Windows UIA: `FocusChanged` carrying the same name.
+- Falsify: remove the name, and the test fails.
+
+`layout-check` is required if anything is visible (the focus ring on a row). Everything else
+is as listed above under "Stage 2" and "Checks". Then handoff 145 Part 3 can start.
+
+**Reply:** `.git-exclude/review-request/230a-f257-stage-2.md`.
