@@ -10,11 +10,13 @@ to at release time; re-verify (not necessarily re-write) each disposition
 against the actual cut commit's dependency graph before Gate D.
 **Review date:** 2026-08-11 (original dispositions below); layout amended
 2026-08-13; re-verified 2026-12-06, handoff 139 round 2 (F252), against the
-tree at `c737efe3`; **re-verified again 2026-12-07, handoff 143 (F258), against
-the tree after the chrono → jiff migration** — see "Re-verification,
-2026-12-07" below for what moved.
-**Reviewer:** implementer (M4-C1 handoff, 2026-08-11); dev team (2026-12-06
-and 2026-12-07 re-verifications), pending owner/architect sign-off.
+tree at `c737efe3`; re-verified again 2026-12-07, handoff 143 (F258), against
+the tree after the chrono → jiff migration; **re-verified again 2026-12-21,
+handoff 143 round 2 (F271), after `serde_json` 1.0.150 → 1.0.157** — see
+"Re-verification, 2026-12-21" below for what moved.
+**Reviewer:** implementer (M4-C1 handoff, 2026-08-11); dev team (2026-12-06,
+2026-12-07 and 2026-12-21 re-verifications), pending owner/architect
+sign-off.
 
 `cargo audit` currently exits 0 while reporting **5 warnings** — 3
 `unmaintained`, 2 `unsound` — plus 2 further advisories suppressed outright in
@@ -27,6 +29,64 @@ reachability statement, owner, review date, and upgrade trigger in the
 release evidence."* Per advisory N5: *"keep policy-pass distinct from a
 clean advisory set."* This document is that distinction, made explicit. A
 green `cargo audit` here means *reviewed and accepted*, not *clean*.
+
+## Re-verification, 2026-12-21 (handoff 143 round 2, F271)
+
+The daily `audit.yml` scheduled workflow had been red since 2026-11-22 with nobody tying it to a
+finding (F271, process note below). `cargo audit` against `main` on 2026-12-21 reported **3
+vulnerabilities**, all `serde_json` 1.0.150:
+
+- **RUSTSEC-2026-0649**, "Deserializing RawValue from Map skips JSON validation" — published
+  2026-12-07, fixed in 1.0.157.
+- **RUSTSEC-2026-0650**, "Parsing Value from untrusted input can overflow stack" — published
+  2026-12-07, fixed in 1.0.157.
+- **RUSTSEC-2026-0659**, "Deserialization of `bool` in a map key can produce non-UTF-8 error
+  message" — published 2026-12-08, fixed in 1.0.156.
+
+2026-12-07's own re-verification (above) ran the day after -0649/-0650 were published and didn't
+catch them.
+
+**Reachability, read against the vendored `serde_json` 1.0.157 source, not just each advisory's
+title:**
+
+- **-0649 and -0650 both require the `raw_value` Cargo feature.** Both center on
+  `"$serde_json::private::RawValue"`, the magic field name `raw_value`'s `RawValue` type uses
+  internally; -0649's trigger is deserializing a `RawValue` *from* a `Map<String, Value>`
+  already holding untrusted data, and -0650's is the same token bypassing the 128-deep nesting
+  guard while parsing into `Value`. In the vendored source
+  (`~/.cargo/registry/.../serde_json-1.0.157/src/de.rs`), `deserialize_raw_value` and
+  `ignore_raw_value` are `#[cfg(feature = "raw_value")]`, and so is the `deserialize_newtype_struct`
+  dispatch that recognizes the token and calls them (lines ~1281, ~1293, ~1844-1847, ~2412-2415).
+  `cargo tree -i serde_json -e features` shows no crate in this workspace reaching `raw_value`
+  (or `arbitrary_precision`/`preserve_order`) — the code these two advisories describe is not
+  compiled into our binary at all, regardless of what any caller parses.
+- **-0659 is not feature-gated** (`MapKey::deserialize_bool` in `de.rs` is unconditional), but it
+  needs a direct JSON-text deserialize into a Rust map with a `bool` key type
+  (`HashMap<bool, _>`/`BTreeMap<bool, _>`), with an object key starting non-ASCII.
+  `grep -rn "HashMap<bool\|BTreeMap<bool\|Map<bool" crates/` finds nothing anywhere in this
+  workspace — there is no such type to deserialize into.
+- **Every one of our own `serde_json::from_str`/`from_slice` call sites** —
+  `forskscope-commands/src/mcp/jsonrpc.rs` (the MCP client's JSON-RPC, into `Value`),
+  `update_check.rs` (GitHub's response, into a one-field `LatestRelease { tag_name: String }`,
+  never `Value`), and `forskscope-desktop`'s `persist/schema/{settings,session,repository}.rs`
+  (local files the user owns, into `Value`) — never touch `RawValue` and never deserialize into
+  a bool-keyed map. None of the three advisories had a reachable path in this codebase before
+  the bump either; it closes `cargo audit` and removes code none of our callers could have
+  triggered regardless.
+
+**The fix:** `cargo update -p serde_json --precise 1.0.157`. Nothing else moved (`cargo update`'s
+own output: `Updating serde_json v1.0.150 -> v1.0.157`, "212 unchanged dependencies behind
+latest"). `cargo xtask third-party-licenses` regenerated clean — same MIT license text, only the
+version string in the file's own crate list changed.
+
+`cargo audit` today, after the bump: **EXIT=0**, 0 vulnerabilities. The same 5 warnings as
+2026-12-07's re-verification (3 `unmaintained`, 2 `unsound` — `fxhash`, `paste`,
+`proc-macro-error`, `glib`, `rand`), same versions, same paths, unchanged by this bump.
+
+**Process, for the record (F271):** a failing scheduled workflow (`audit.yml`) went unnoticed
+for a month because nobody checked its run history outside the days someone happened to run
+`cargo audit` locally. From now on, check `audit.yml`'s last run at any review that touches
+dependencies, and at release prep.
 
 ## Re-verification, 2026-12-07 (handoff 143, F258)
 
