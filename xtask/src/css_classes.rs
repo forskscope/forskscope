@@ -223,31 +223,16 @@ const NOT_A_CLASS_SITE: &[(&str, &str)] = &[("keyboard.rs", "String")];
 /// styles them, nothing needs to, and something else (a test, a script,
 /// `layout-check`) still selects them by name, so they aren't dead code
 /// either. **Not** where a missing style waits on the owner's approval —
-/// see `main`'s own doc comment / reply 231 for why these specific five
-/// are here for now instead of styled or removed.
+/// that waits unlisted, as a failing check, until it is styled or removed
+/// (F255's own five triage entries, worked through in handoff 142, ended
+/// here: none of them turned out to need this list).
 struct AllowedHook {
     token: &'static str,
     reason: &'static str,
     selected_by: &'static str,
 }
 
-const ALLOWED_HOOKS: &[AllowedHook] = &[
-    AllowedHook {
-        token: "update-check",
-        reason: "F255 triage (reply 231): a missing style — this `div` wraps the Check-for-\
-                 updates button and its message with no layout rule, unlike every other row in \
-                 the same About grid (`.about-grid`/`.about-key`). Rule pending the owner's \
-                 approval",
-        selected_by: "nothing yet — pending the owner's verdict",
-    },
-    AllowedHook {
-        token: "update-check-message",
-        reason: "F255 triage (reply 231): a missing style — a bare `<p>` with browser-default \
-                 margins in a modal that otherwise controls every spacing value itself. Rule \
-                 pending the owner's approval",
-        selected_by: "nothing yet — pending the owner's verdict",
-    },
-];
+const ALLOWED_HOOKS: &[AllowedHook] = &[];
 
 // ── Collecting every class token the Rust source can emit ───────────────
 

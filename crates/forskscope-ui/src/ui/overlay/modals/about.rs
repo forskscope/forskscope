@@ -183,11 +183,11 @@ pub fn AboutModal() -> Element {
                     }
                 }
                 if in_flatpak {
-                    p { class: "update-check-message",
+                    p {
                         {t(lang, "updates-come-from-flathub-through-your-software-centre")}
                     }
                 } else {
-                    div { class: "update-check",
+                    div {
                         button {
                             disabled: checking,
                             onclick: move |_| {
@@ -203,7 +203,7 @@ pub fn AboutModal() -> Element {
                         }
                         if let Some(state) = &*update_state.read() {
                             if !matches!(state, UpdateCheckState::Checking) {
-                                p { class: "update-check-message", "{update_check_message(lang, state)}" }
+                                p { "{update_check_message(lang, state)}" }
                             }
                             if let UpdateCheckState::NewerAvailable { latest, .. } = state {
                                 {newer_available_action(lang, channel, *latest)}
