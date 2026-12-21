@@ -117,3 +117,33 @@ message. It was accepted by the owner on 2026-12-07.
 `.git-exclude/review-request/234-f256-f259.md`, evidence in `234-evidence/`. Parts 1–2 may come
 as a first reply (`234`), and part 3 as `234b`.
 **Commit on local `main`; I check it and push it.**
+
+## Round 2 (2026-12-22, after reply 234 and review 378)
+
+**Parts 1 and 2 are right in substance.** The mapping table matches the standard library. The
+platform guards are correct: OS codes 32 and 33 count only under `cfg!(windows)`, and 5 only
+under `cfg!(unix)`. Reporting nine direct constructions instead of forcing six was right. Each
+rule's test fails when the rule is removed. Two decisions, then I push.
+
+1. **Side not known: the label stays "Comparison failed",** the existing text, whatever the kind.
+   - The proposal to fill `{ $side }` with "a" gives "the a file". Any filler would be a guess,
+     and the handoff said the label must not guess.
+   - Folder rows already keep "Comparison failed", so this adds no new text.
+   - The function from (kind, side) returns that existing id when the side is `NotKnown`.
+   - A test: `NotKnown` with each of the five kinds gives "Comparison failed", in both
+     languages.
+2. **`{ $side }` gets its own two catalog ids,** with no case change in code.
+   - The amendment says the column header uses "the same words", not the same ids. Changing a
+     translated string's case in Rust is fragile: it breaks for a language that capitalizes
+     nouns, and it's invisible to translators.
+   - Add `failed-row-side-left` and `failed-row-side-right`: `left`/`right` and `左`/`右`. Remove
+     every `to_lowercase()` on catalog text.
+   - The label test builds `{ $side }` from those ids.
+
+Amend both into your F256/F259 commit, and keep its subject. Gates as before, plus xtask's
+**clippy** (`-D warnings`) and `TZ=UTC cargo test` (CI's zone). The i18n snapshot and the
+documents still come with Part 3.
+
+**Part 3 still waits for handoff 141's stage 2.** I'm reviewing report 230 (F257) now.
+
+**Reply:** `.git-exclude/review-request/234a-f256-f259-round-2.md`.
