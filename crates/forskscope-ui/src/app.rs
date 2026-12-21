@@ -719,7 +719,6 @@ fn Toast(lang: crate::state::Lang, notice: crate::state::Notice) -> Element {
             }
             if let Some(action) = action {
                 button {
-                    class: "toast-action",
                     autofocus: takes_focus,
                     "aria-describedby": if takes_focus { "{msg_id}" },
                     onclick: move |e| {

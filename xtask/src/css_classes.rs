@@ -233,15 +233,6 @@ struct AllowedHook {
 
 const ALLOWED_HOOKS: &[AllowedHook] = &[
     AllowedHook {
-        token: "toast-action",
-        reason: "F255 triage (reply 231): uncertain, not confidently a missing style — a plain \
-                 `button` inside `.toast` shares its background (`--surface-3`) with no second \
-                 opinion from a live screenshot this round (the harness's own AT-SPI click \
-                 didn't reach the toast reliably). Flagged for the owner's judgement, not \
-                 resolved either way yet",
-        selected_by: "nothing yet — pending the owner's verdict",
-    },
-    AllowedHook {
         token: "update-check",
         reason: "F255 triage (reply 231): a missing style — this `div` wraps the Check-for-\
                  updates button and its message with no layout rule, unlike every other row in \
