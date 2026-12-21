@@ -367,10 +367,7 @@ fn strip_cfg_test_modules(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
     let mut consumed = 0usize; // byte offset of `rest`'s start within the original `src`, for panic messages
-    loop {
-        let Some(found_rel) = rest.find(marker) else {
-            break;
-        };
+    while let Some(found_rel) = rest.find(marker) {
         // Only a real attribute when it starts its own line (only
         // whitespace since the previous newline) — a doc comment that
         // merely *mentions* "`#[cfg(test)]`" mid-sentence (several do, in
@@ -739,6 +736,15 @@ fn parse_literal_or_interpolated(content: &str) -> ClassSite {
     }
 }
 
+/// What [`collect_rust_tokens`] returns: each token with its `(file, line)`
+/// sites, the interpolations it couldn't resolve, and the `(file, expr)`
+/// pairs it looked up against [`DYNAMIC_CLASSES`].
+pub type RustTokens = (
+    BTreeMap<String, Vec<(PathBuf, usize)>>,
+    Vec<UnresolvedInterpolation>,
+    BTreeSet<(String, String)>,
+);
+
 /// Every class token `crates/forskscope-ui/src/**/*.rs` can emit, each
 /// with every `(file, line)` of a `class: ` site it came from (so a
 /// token with no matching selector can be reported by site, not just by
@@ -746,13 +752,7 @@ fn parse_literal_or_interpolated(content: &str) -> ClassSite {
 /// none); and every `(file, expr)` this scan actually looked up against
 /// [`DYNAMIC_CLASSES`] (used to find a stale entry that matches no real
 /// site — see `check`).
-pub fn collect_rust_tokens(
-    ui_src: &Path,
-) -> (
-    BTreeMap<String, Vec<(PathBuf, usize)>>,
-    Vec<UnresolvedInterpolation>,
-    BTreeSet<(String, String)>,
-) {
+pub fn collect_rust_tokens(ui_src: &Path) -> RustTokens {
     let mut tokens: BTreeMap<String, Vec<(PathBuf, usize)>> = BTreeMap::new();
     let mut unresolved = Vec::new();
     let mut looked_up: BTreeSet<(String, String)> = BTreeSet::new();
