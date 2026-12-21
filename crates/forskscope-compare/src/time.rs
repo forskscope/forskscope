@@ -114,20 +114,12 @@ mod tests {
 
     #[test]
     fn the_system_zone_resolves_on_this_machine() {
-        // Not a fixed-zone assertion (CI's own zone, unlike the test
-        // above, isn't known ahead of time) — only that resolution
-        // itself succeeds, i.e. doesn't silently land on `Etc/Unknown`.
-        let zone =
-            TimeZone::try_system().expect("this machine's own system time zone must resolve");
-        assert_ne!(
-            zone.to_offset(JAN).seconds(),
-            0,
-            "a zero offset here could be a genuine UTC system, or it could be \
-             TimeZone::unknown()'s own silent UTC fallback - try_system() \
-             returning Ok at all is this test's real assertion; see this \
-             module's own doc comment on TimeZone::system()'s fallback for \
-             what to do if that ever needs to be told apart"
-        );
+        // Only that resolution succeeds. The zone itself is the machine's:
+        // CI runs on UTC and this project's own machine doesn't, so no
+        // offset is asserted. A zero offset can't tell a real UTC system
+        // from `TimeZone::system()`'s silent `Etc/Unknown` fallback;
+        // `try_system()` returning `Ok` is what this test checks.
+        TimeZone::try_system().expect("this machine's own system time zone must resolve");
     }
 
     #[test]
