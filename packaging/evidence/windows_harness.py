@@ -4226,6 +4226,20 @@ def f257(binary, break_mode=False):
     one from the press before it, and the "file name, status" shape,
     not just the sequence's last press.
 
+    **`F6` must move real focus, not just the pane label (round 6, review
+    384).** The prior version sent `F6` once and asserted real focus had
+    *not* moved - accepted in round 5 without reading closely enough
+    (review 384's own words): `focused_pane` already tracked which pane
+    Tab's own jump had reached, so this case's `F6` flipped it back to a
+    pane real focus never left, same shape as the Windows `Down` miss
+    round 4 fixed - a screen reader hears the new pane's name while arrow
+    keys keep acting on the old one. The product fix
+    (`jump_focus_to_pane`) moves `F6` to the other pane's own entry point,
+    the same target Tab's own jump uses, so this case now presses `F6`
+    twice (left pane's selected row, then back to the right pane's own
+    stop) and checks each press lands on a *different* `aid`, not only
+    that the reported side changed.
+
     **Verify's keyboard reachability is not exercised.** Review 380's
     decision 1 (ported from the Linux fix) only changes anything once a
     selected row is showing a `RowStatusKind::MetadataMatch` "Verify"
@@ -4366,24 +4380,52 @@ def f257(binary, break_mode=False):
                     return 1
                 print(f"  Tab reached the right pane: aid={aid!r} name={name!r}", file=sys.stderr)
 
-                # ── F6 (zero events on its own, same as Linux) + one     ──
-                # ──   Down on the now-focused right pane                 ──
-                win.type_keys("{F6}")
-                time.sleep(0.3)
-                still_side, still_aid, still_name = _f257_find_focused_candidate(win)
-                if still_side != side or still_aid != aid:
+                # ── Round 6 (F257, review 384): F6 used to flip which    ──
+                # ──   pane a Down acted on without moving real focus -   ──
+                # ──   the product fix (`jump_focus_to_pane`) now moves   ──
+                # ──   F6 to the other pane's own entry point, the same   ──
+                # ──   target Tab's own jump uses, so this checks F6      ──
+                # ──   lands on a *different* aid each time, not only     ──
+                # ──   that the reported side differs. `prev_aid` here    ──
+                # ──   is the left pane's own selected row from the       ──
+                # ──   3-Down loop above (or, under `--break`, the left   ──
+                # ──   fallback it never left - unreachable in practice,  ──
+                # ──   since that mode already fails the shape check      ──
+                # ──   above before execution ever reaches this point).   ──
+                f6_side, f6_aid, f6_name = _f257_press_once_and_wait(win, "{F6}", aid)
+                if f6_side != "left":
+                    print(f"FAIL: F6 from the right pane's stop did not land on a left-pane candidate (got {f6_side!r})", file=sys.stderr)
+                    return 1
+                if f6_aid != prev_aid:
                     print(
-                        f"FAIL: F6 alone moved real focus (was side={side!r} aid={aid!r}, "
-                        f"now side={still_side!r} aid={still_aid!r}) - it must only flip which pane "
-                        f"the next arrow key acts on",
+                        f"FAIL: F6 did not land on the left pane's own selected row "
+                        f"(expected aid={prev_aid!r}, got {f6_aid!r})",
                         file=sys.stderr,
                     )
                     return 1
-                r_side, r_aid, r_name = _f257_press_once_and_wait(win, "{DOWN}", aid)
+                if not f6_name or ", " not in f6_name:
+                    print(f"FAIL: F6's own left-pane row name does not carry 'file name, status' (got {f6_name!r})", file=sys.stderr)
+                    return 1
+                print(f"  F6 from the right stop: aid={f6_aid!r} name={f6_name!r}", file=sys.stderr)
+
+                f6b_side, f6b_aid, f6b_name = _f257_press_once_and_wait(win, "{F6}", f6_aid)
+                if f6b_side != "right":
+                    print(f"FAIL: F6 again did not return to a right-pane candidate (got {f6b_side!r})", file=sys.stderr)
+                    return 1
+                if f6b_aid != aid:
+                    print(
+                        f"FAIL: F6 again did not return to the right pane's own stop "
+                        f"(expected aid={aid!r}, got {f6b_aid!r})",
+                        file=sys.stderr,
+                    )
+                    return 1
+                print(f"  F6 again: back to the right stop: aid={f6b_aid!r} name={f6b_name!r}", file=sys.stderr)
+
+                r_side, r_aid, r_name = _f257_press_once_and_wait(win, "{DOWN}", f6b_aid)
                 if r_side != "right":
                     print(f"FAIL: Down after F6 did not land on a right-pane candidate (got {r_side!r})", file=sys.stderr)
                     return 1
-                if r_aid == aid:
+                if r_aid == f6b_aid:
                     print(f"FAIL: Down after F6 left focus on the same candidate as before ({r_aid!r})", file=sys.stderr)
                     return 1
                 if not r_name or ", " not in r_name:
@@ -4399,8 +4441,9 @@ def f257(binary, break_mode=False):
     print(
         "OK: Tab reaches the left pane's own fallback cold; three Downs each select a row and "
         "move real keyboard focus onto it, carrying its own 'file name, status'; Tab reaches the "
-        "right pane's own single stop; F6 alone moves no focus; Down on the right pane then does "
-        "the same. Verify's own keyboard reachability not exercised here (see docstring)."
+        "right pane's own single stop; F6 moves real focus to the left pane's own selected row; "
+        "F6 again returns it to the right pane's own stop; Down on the right pane then does the "
+        "same as the left. Verify's own keyboard reachability not exercised here (see docstring)."
     )
     return 0
 
