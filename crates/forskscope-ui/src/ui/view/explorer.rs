@@ -665,7 +665,7 @@ fn start_tier2_verify(
 }
 
 /// Which pane currently receives keyboard events (RFC-061).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusedPane {
     Left,
     Right,

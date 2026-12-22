@@ -594,6 +594,11 @@ code.path-display {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   box-shadow: inset 3px 0 0 0 var(--accent);
 }
+/* Handoff 141 stage 2 (F257): the row itself can now take real DOM focus
+   (roving tabindex), so it needs its own ring - `.deep-row:focus-visible`'s
+   own rule (`12-view-directory-report.css`), unstyled before this would
+   otherwise fall back to the platform's default outline. */
+.tree-row:focus-visible { outline: var(--focus-ring) solid var(--focus); outline-offset: -2px; }
 /* F212: `.tree-caret` is a `<span role="button">` for a folder row (still
    a plain `<span>` for a file row) - unchanged from a plain span, visually,
    since `role`/`aria-*`/`tabindex` carry no rendering weight of their own. */

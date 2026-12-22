@@ -6,15 +6,18 @@
 //! packs each side and pairs by index (`pair_by_index`). Keyboard events go to the
 //! focused pane in both layouts.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use dioxus::html::input_data::keyboard_types::{Key, Modifiers};
 use dioxus::prelude::*;
+use dioxus_swdir_tree::keyboard::TreeKey;
 use dioxus_swdir_tree::{DirectoryTree, DirectoryTreeEvent, ScanRequest, SelectionMode};
 use forskscope_compare::IgnoreRules;
 use forskscope_compare::dir::EqualityEvidence;
-use forskscope_ui_logic::AlignedRow;
+use forskscope_ui_logic::{AlignedRow, RowStatusKind};
 
 use super::{DigestKey, FocusedPane, PickKind, Tier1Map, row_evidence, start_tier2_verify};
 use crate::i18n::t;
@@ -54,19 +57,136 @@ pub fn ExplorerTree(
     let l_root = left_dir.read().cloned();
     let r_root = right_dir.read().cloned();
 
+    // Handoff 141 stage 2 (F257, decision 2): the selected row's own DOM
+    // id on each side, if any - `None` means that pane has nothing
+    // selected, so its fallback element (below) is the Tab stop instead.
+    // At most one id per side: `rows.iter()` order, first match, so a
+    // multi-selection (Shift+arrow) still yields exactly one roving stop,
+    // never two.
+    let left_selected_id = rows
+        .iter()
+        .find_map(|(l, _)| l.as_ref().filter(|d| d.is_selected))
+        .map(|d| row_dom_id("l", &d.abs_path));
+    let right_selected_id = rows
+        .iter()
+        .find_map(|(_, r)| r.as_ref().filter(|d| d.is_selected))
+        .map(|d| row_dom_id("r", &d.abs_path));
+
+    // Handoff 141 stage 2 round 2 (F257, review 380 finding 1): the
+    // selected row's own "Verify" button DOM id, if that row is showing
+    // one (`RowStatusKind::MetadataMatch`, RFC-080 tier 2 - the same
+    // check `TreeRow` itself makes to render the button) - `None` means
+    // that pane's stop has no further control inside it. Mirrors the same
+    // per-side digest/tier1 lookup `row_evidence` the row loop below makes
+    // for the same row.
+    let left_verify_id = rows
+        .iter()
+        .find_map(|(l, _)| l.as_ref().filter(|d| d.is_selected))
+        .and_then(|row| {
+            let status = row_evidence(
+                digest_map
+                    .read()
+                    .get(&DigestKey::Common(row.rel_path.clone()))
+                    .cloned(),
+                &tier1_map.read(),
+                &l_root,
+                &r_root,
+                &row.rel_path,
+            );
+            let kind = status.as_ref().map(RowStatusKind::from_evidence);
+            (kind == Some(RowStatusKind::MetadataMatch))
+                .then(|| verify_dom_id(&row_dom_id("l", &row.abs_path)))
+        });
+    let right_verify_id = rows
+        .iter()
+        .find_map(|(_, r)| r.as_ref().filter(|d| d.is_selected))
+        .and_then(|row| {
+            let common = digest_map
+                .read()
+                .get(&DigestKey::Common(row.rel_path.clone()))
+                .cloned();
+            let right_only = digest_map
+                .read()
+                .get(&DigestKey::RightOnly(row.rel_path.clone()))
+                .cloned();
+            let status = row_evidence(
+                common.or(right_only),
+                &tier1_map.read(),
+                &l_root,
+                &r_root,
+                &row.rel_path,
+            );
+            let kind = status.as_ref().map(RowStatusKind::from_evidence);
+            (kind == Some(RowStatusKind::MetadataMatch))
+                .then(|| verify_dom_id(&row_dom_id("r", &row.abs_path)))
+        });
+
+    // Tracks whether DOM focus currently sits on either side's own
+    // "Verify" button (`TreeRow`'s new `on_verify_focus`, below) - Tab
+    // dispatch (`dispatch_tab_between_panes`) needs this to tell "on the
+    // stop" from "on the control inside it" apart, since both live under
+    // the same `focused_pane` side.
+    let mut focus_on_verify = use_signal(|| None::<FocusedPane>);
+
+    // Moves real DOM focus to the newly-selected row (decision 2's roving
+    // focus). `use_effect` watching `rows` never fired past the first
+    // render here (the same thing RFC-103 round 3 hit in `diff.rs` - a
+    // plain argument is invisible to effect tracking on its own); kept
+    // outside Dioxus's reactivity instead, compared directly in the
+    // render body (`diff.rs`'s own `last_on_screen_revision` shape).
+    let last_selected_ids = use_hook(|| {
+        Rc::new(RefCell::new((
+            left_selected_id.clone(),
+            right_selected_id.clone(),
+        )))
+    });
+    {
+        let mut last = last_selected_ids.borrow_mut();
+        if last.0 != left_selected_id {
+            last.0 = left_selected_id.clone();
+            if let Some(id) = left_selected_id.clone() {
+                spawn(focus_row_by_id(id));
+            }
+        }
+        if last.1 != right_selected_id {
+            last.1 = right_selected_id.clone();
+            if let Some(id) = right_selected_id.clone() {
+                spawn(focus_row_by_id(id));
+            }
+        }
+    }
+
+    // Clones for `onkeydown`'s own `move` closure, below - the originals
+    // are still needed after it, for the fallback divs' `tabindex` and
+    // each row's `tab_stop`.
+    let left_selected_id_for_tab = left_selected_id.clone();
+    let right_selected_id_for_tab = right_selected_id.clone();
+    let left_verify_id_for_tab = left_verify_id.clone();
+    let right_verify_id_for_tab = right_verify_id.clone();
+
     rsx! {
         div {
             id: "explorer-tree",
             class: "explorer-tree",
-            tabindex: "0",
             onkeydown: move |e: Event<KeyboardData>| {
-                use dioxus_swdir_tree::keyboard::{Modifiers as CM, TreeKey, handle_key};
+                use dioxus_swdir_tree::keyboard::{Modifiers as CM, handle_key};
 
                 if e.key() == Key::F6 {
                     e.prevent_default();
                     // Drop read guard before calling set (E0502).
                     let next = focused_pane.read().toggle();
                     focused_pane.set(next);
+                    return;
+                }
+                if dispatch_tab_between_panes(
+                    &e,
+                    focused_pane,
+                    focus_on_verify,
+                    left_selected_id_for_tab.clone(),
+                    right_selected_id_for_tab.clone(),
+                    left_verify_id_for_tab.clone(),
+                    right_verify_id_for_tab.clone(),
+                ) {
                     return;
                 }
                 if dispatch_go_up(
@@ -95,7 +215,8 @@ pub fn ExplorerTree(
                 if focused_pane.read().is_left() {
                     // Evaluate the event while holding the read guard, then drop
                     // before calling write (E0502).
-                    let ev = handle_key(&tree_l.read(), tk, mods);
+                    let tk = cold_start_override(&tree_l.read(), tk);
+                    let ev = skip_root_selection(&tree_l.read(), handle_key(&tree_l.read(), tk, mods));
                     if let Some(ev) = ev {
                         e.prevent_default();
                         match ev {
@@ -112,7 +233,8 @@ pub fn ExplorerTree(
                         }
                     }
                 } else {
-                    let ev = handle_key(&tree_r.read(), tk, mods);
+                    let tk = cold_start_override(&tree_r.read(), tk);
+                    let ev = skip_root_selection(&tree_r.read(), handle_key(&tree_r.read(), tk, mods));
                     if let Some(ev) = ev {
                         e.prevent_default();
                         match ev {
@@ -130,6 +252,27 @@ pub fn ExplorerTree(
                     }
                 }
             },
+
+            // Handoff 141 stage 2 (F257, decision 2): each pane's Tab
+            // stop when it has nothing selected - `tabindex="-1"` the
+            // moment a row takes the stop instead (`left_selected_id`/
+            // `right_selected_id`, above), so a pane never offers two.
+            // `.sr-only`: a real, focusable element, just not part of the
+            // visible grid. The label reuses the pane's own column-header
+            // catalog id (`left-pane`/`right-pane`), so this adds no new
+            // text.
+            div {
+                id: "explorer-tree-fallback-left",
+                class: "sr-only",
+                tabindex: if left_selected_id.is_none() { "0" } else { "-1" },
+                aria_label: t(lang, "left-pane"),
+            }
+            div {
+                id: "explorer-tree-fallback-right",
+                class: "sr-only",
+                tabindex: if right_selected_id.is_none() { "0" } else { "-1" },
+                aria_label: t(lang, "right-pane"),
+            }
 
             if rows.is_empty() {
                 div { class: "explorer-empty",
@@ -184,6 +327,9 @@ pub fn ExplorerTree(
                                         let verify_l_root = l_root.clone();
                                         let verify_r_root = r_root.clone();
                                         let verify_rules = rules.clone();
+                                        let this_row_id = row_dom_id("l", &row.abs_path);
+                                        let this_tab_stop =
+                                            left_selected_id.as_deref() == Some(this_row_id.as_str());
                                         rsx! {
                                             TreeRow {
                                                 lang,
@@ -191,6 +337,7 @@ pub fn ExplorerTree(
                                                 is_dir, is_expanded: row.is_expanded,
                                                 is_selected: row.is_selected, depth: row.depth,
                                                 status, is_binary, binary_enabled,
+                                                row_id: this_row_id, tab_stop: this_tab_stop,
                                                 on_toggle: move |_| {
                                                     if let Some(r) = tree_l.write().on_toggled(&p_tgl) { scans_l.send(r); }
                                                     digest_map.write().clear();
@@ -219,6 +366,9 @@ pub fn ExplorerTree(
                                                         verify_rules.clone(), lang,
                                                         tier1_map, digest_map, tier1_epoch, tier1_announcement,
                                                     );
+                                                },
+                                                on_verify_focus: move |focused: bool| {
+                                                    focus_on_verify.set(if focused { Some(FocusedPane::Left) } else { None });
                                                 },
                                             }
                                         }
@@ -256,6 +406,9 @@ pub fn ExplorerTree(
                                         let verify_l_root = l_root.clone();
                                         let verify_r_root = r_root.clone();
                                         let verify_rules = rules.clone();
+                                        let this_row_id = row_dom_id("r", &row.abs_path);
+                                        let this_tab_stop =
+                                            right_selected_id.as_deref() == Some(this_row_id.as_str());
                                         rsx! {
                                             TreeRow {
                                                 lang,
@@ -263,6 +416,7 @@ pub fn ExplorerTree(
                                                 is_dir, is_expanded: row.is_expanded,
                                                 is_selected: row.is_selected, depth: row.depth,
                                                 status, is_binary, binary_enabled,
+                                                row_id: this_row_id, tab_stop: this_tab_stop,
                                                 on_toggle: move |_| {
                                                     if let Some(r) = tree_r.write().on_toggled(&p_tgl) { scans_r.send(r); }
                                                     digest_map.write().clear();
@@ -292,6 +446,9 @@ pub fn ExplorerTree(
                                                         tier1_map, digest_map, tier1_epoch, tier1_announcement,
                                                     );
                                                 },
+                                                on_verify_focus: move |focused: bool| {
+                                                    focus_on_verify.set(if focused { Some(FocusedPane::Right) } else { None });
+                                                },
                                             }
                                         }
                                     }
@@ -303,6 +460,144 @@ pub fn ExplorerTree(
             }
         }
     }
+}
+
+/// Handoff 141 stage 2 (F257, decision 2): a stable DOM id for the row at
+/// `abs_path` on `side` ("l"/"r") - built from a hash rather than the raw
+/// path, so every character a file name can hold (quotes, unicode, a bidi
+/// control) is safe to embed as an HTML `id` and in the `document.
+/// getElementById` call `focus_row_by_id` makes from it, with no escaping
+/// of its own to get wrong.
+fn row_dom_id(side: &str, abs_path: &Path) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    abs_path.hash(&mut hasher);
+    format!("tree-row-{side}-{:x}", hasher.finish())
+}
+
+/// Handoff 141 stage 2 round 2 (F257, review 380 finding 1): the DOM id of
+/// the "Verify" button inside the row `row_id` names - a stable suffix on
+/// the row's own id, so it needs no hashing of its own.
+fn verify_dom_id(row_id: &str) -> String {
+    format!("{row_id}-verify")
+}
+
+/// Moves real DOM focus to the row `id` names (decision 2's roving
+/// focus, and round 2's Tab jump). `id` is built by [`row_dom_id`]/
+/// [`verify_dom_id`] or one of the two fixed fallback ids, never raw
+/// path text, so no escaping of its own is needed here.
+///
+/// Round 3 (F257, review 381): two keys pressed close enough together
+/// spawn two of these calls before either's own `eval` round-trip
+/// resolves, and nothing guarantees the earlier one's JS reaches the
+/// webview and completes before the later one's does - left unguarded,
+/// whichever happens to finish last wins, which can leave focus on a
+/// now-stale row (confirmed live, reply 230b's own logs: a miss
+/// followed by a hit lands two rows past where the miss's own row
+/// should have put it). A shared JS-side "latest requested" id guards
+/// every call, even one already in flight, against ever winning once
+/// superseded. Separately, the target row's own `tabindex="0"` patch
+/// (`TreeRow`'s `tab_stop` prop) is applied by this same render but
+/// isn't guaranteed to have reached the real DOM yet when this call's
+/// `eval` first runs - a single unretried `getElementById` can find
+/// nothing and silently no-op, leaving focus wherever it was before
+/// (reply 230b's cold-start "still on the Left pane stop" finding). A
+/// bounded retry across animation frames covers this.
+async fn focus_row_by_id(id: String) {
+    let _ = dioxus::document::eval(&focus_row_script(&id)).await;
+}
+
+/// The JS `focus_row_by_id` runs, pulled out so its shape (the guard
+/// variable, the id, the bounded retry) can be checked without a live
+/// webview. The guard/retry logic's own correctness can only be proven
+/// live - the race it closes only exists under real async scheduling
+/// against a real DOM; see reply 230c.
+fn focus_row_script(id: &str) -> String {
+    format!(
+        "window.__forskscopeFocusTarget = '{id}'; \
+         (function tryFocus(n) {{ \
+             if (window.__forskscopeFocusTarget !== '{id}') return; \
+             const el = document.getElementById('{id}'); \
+             if (el) {{ el.focus(); if (document.activeElement === el) return; }} \
+             if (n > 0) requestAnimationFrame(function() {{ tryFocus(n - 1); }}); \
+         }})(20);"
+    )
+}
+
+/// F272 (handoff 141 stage 2, decision 3): `dioxus-swdir-tree-core`'s own
+/// `handle_key` starts every arrow/Home/End/Enter/Space case but Home/End
+/// from `active_idx?` — with nothing selected yet, `Down`/`Up` silently
+/// do nothing (measured, reply 230). `true` when `tree` has no row
+/// selected, or its selection points at a row that is no longer visible —
+/// the same condition `handle_key`'s own `active_idx` computes.
+fn has_no_active_row(tree: &DirectoryTree) -> bool {
+    let rows = tree.visible_rows();
+    tree.selected_path()
+        .and_then(|active| rows.iter().position(|(node, _)| node.path == active))
+        .is_none()
+}
+
+/// From a cold pane (`has_no_active_row`), `Down` acts like `Home` and
+/// `Up` acts like `End` — the same first/last-row fallback `Home`/`End`
+/// already give, for the two keys a user reaching for arrow navigation
+/// tries first. Falsify by removing this: a fresh pane's `Down` is then
+/// unchanged, and `handle_key`'s own `active_idx?` returns `None` — the
+/// view, and the AT-SPI proof, does not move.
+fn cold_start_override(tree: &DirectoryTree, key: TreeKey) -> TreeKey {
+    if has_no_active_row(tree) {
+        match key {
+            TreeKey::Down => return TreeKey::Home,
+            TreeKey::Up => return TreeKey::End,
+            _ => {}
+        }
+    }
+    key
+}
+
+/// Round 3 (F257, review 381): `handle_key`'s own `Home`/`End` reach
+/// `rows.first()`/`.last()` on `dioxus_swdir_tree_core`'s own
+/// `visible_rows()`, which — by that crate's own documented design
+/// ("visiting the root and, beneath every directory that is expanded
+/// and loaded, its children") — starts with the tree's own root. This
+/// app never renders the root as a row (`explorer.rs`'s own
+/// `left_flat`/`right_flat` build filters it out before anything
+/// reaches `compute_aligned_rows`; `selected_dirs`'s empty-relative-
+/// path filter is the same reason), so a `Selected` event naming the
+/// root leaves nothing visibly selected, nothing focusable, and
+/// nothing AT-SPI can report. Root-caused live this round (reply
+/// 230c's own debug logging): review 381's "lands two rows on" and
+/// "still on the Left pane stop" findings were both this — a cold
+/// pane's first `Down`, via `cold_start_override`'s own Home mapping,
+/// landing on the invisible root — not a harness/timing issue. The
+/// same bug reaches literal `Home`/`End` too, cold start or not; this
+/// fixes both at once.
+///
+/// Root is always `visible_rows()`'s first entry, never its last
+/// unless it is the only one (an empty expanded directory) — so a
+/// `Selected` event naming the root can only have come from `Home`
+/// (`End` only reaches root when there is nothing else to be last),
+/// and the fix is the same either way: use the first row after it, or
+/// `None` if there isn't one, exactly matching `handle_key`'s own
+/// `rows.first()?`/`.last()?` behavior for a childless tree.
+fn skip_root_selection(
+    tree: &DirectoryTree,
+    ev: Option<DirectoryTreeEvent>,
+) -> Option<DirectoryTreeEvent> {
+    let DirectoryTreeEvent::Selected { path, mode, .. } = ev.as_ref()? else {
+        return ev;
+    };
+    if *path != tree.config().root_path {
+        return ev;
+    }
+    let mode = *mode;
+    let rows = tree.visible_rows();
+    let (node, _) = rows.get(1)?;
+    Some(DirectoryTreeEvent::Selected {
+        path: node.path.clone(),
+        is_dir: node.is_dir,
+        mode,
+    })
 }
 
 /// What a double-click on a file compares it with, in both layouts (handoff 071 §1):
@@ -385,6 +680,104 @@ mod dblclick_tests {
         let got = dblclick_counterpart(true, &l.join("same.txt"), Some(&pick), &l, &r);
         assert_eq!(got, Some((l.join("same.txt"), r.join("picked.txt"))));
     }
+}
+
+/// Handoff 141 stage 2 (F257, decision 2; round 2, review 380 finding 1):
+/// a pane's Tab group is its own stop (the selected row, or its
+/// `.sr-only` fallback), plus the focusable control inside that stop's
+/// row, if it has one (today, only the "Verify" button, which review 380
+/// found this function had made unreachable by intercepting every Tab
+/// unconditionally - on `main` it is a plain `<button>` with no
+/// `tabindex`, so native Tab already reaches it and Enter/Space already
+/// activate it).
+///
+/// - **Tab**, from the stop, with a control in its row: left un-prevented
+///   - native Tab already reaches the control, since it is the very next
+///     focusable element in that row's own DOM order.
+/// - **Tab**, from the group's last element (the control, or the stop
+///   itself when it has none): jumps to the other pane's stop - or, if
+///   this is already the last pane in that direction (the right pane),
+///   left un-prevented so native Tab exits the tree.
+/// - **Shift+Tab**, from a control: left un-prevented - native Shift+Tab
+///   already returns to that control's own row, immediately before it in
+///   DOM order.
+/// - **Shift+Tab**, from a stop: jumps to the other pane's group, at its
+///   *last* element (its control, if it has one, else its stop) - or, if
+///   this is already the first pane in that direction (the left pane),
+///   left un-prevented so native Shift+Tab exits the tree.
+///
+/// The native Tab traversal this leans on for the first and third cases
+/// above would not, on its own, correctly reach *across* panes either
+/// (the two panes' rows interleave in document order, one `.aligned-row`
+/// at a time - confirmed live, reply 230a: Tab from a row partway down
+/// the list landed on the page's own scroll pane) - only the two jump
+/// cases call `e.prevent_default()`; the two "let native handle it" cases
+/// are *within* one row's own small, reliable DOM neighborhood, never
+/// across the interleaved list.
+///
+/// `focus_on_verify` tracks which side's control (if any) currently holds
+/// real DOM focus (`TreeRow`'s own `on_verify_focus`, set by the button's
+/// `onfocus`/`onblur`) - `focused_pane` alone cannot tell "on the stop"
+/// from "on the control inside it" apart, since both share the same side.
+///
+/// Returns `true` whenever `e` is `Tab` - the caller's `TreeKey` dispatch
+/// is never reached for it either way, whether or not this function
+/// itself calls `e.prevent_default()`.
+fn dispatch_tab_between_panes(
+    e: &Event<KeyboardData>,
+    mut focused_pane: Signal<FocusedPane>,
+    focus_on_verify: Signal<Option<FocusedPane>>,
+    left_selected_id: Option<String>,
+    right_selected_id: Option<String>,
+    left_verify_id: Option<String>,
+    right_verify_id: Option<String>,
+) -> bool {
+    if e.key() != Key::Tab {
+        return false;
+    }
+    let shift = e.modifiers().shift();
+    let side = *focused_pane.read();
+    let on_control = *focus_on_verify.read() == Some(side);
+    let current_verify_id = match side {
+        FocusedPane::Left => &left_verify_id,
+        FocusedPane::Right => &right_verify_id,
+    };
+
+    if !shift {
+        if !on_control && current_verify_id.is_some() {
+            // The stop has its own control, not yet reached: native.
+            return true;
+        }
+        // The group's last element: jump forward, unless this is already
+        // the last pane in that direction.
+        if side == FocusedPane::Right {
+            return true;
+        }
+        e.prevent_default();
+        focused_pane.set(FocusedPane::Right);
+        let target =
+            right_selected_id.unwrap_or_else(|| "explorer-tree-fallback-right".to_string());
+        spawn(focus_row_by_id(target));
+        return true;
+    }
+
+    if on_control {
+        // Back to this control's own row: native.
+        return true;
+    }
+    // A stop, leaving backward: jump to the other pane's group, at its
+    // last element, unless this is already the first pane in that
+    // direction.
+    if side == FocusedPane::Left {
+        return true;
+    }
+    e.prevent_default();
+    focused_pane.set(FocusedPane::Left);
+    let target = left_verify_id
+        .or(left_selected_id)
+        .unwrap_or_else(|| "explorer-tree-fallback-left".to_string());
+    spawn(focus_row_by_id(target));
+    true
 }
 
 /// Alt+↑: go up one directory in the focused pane. Returns `true` when `e` was
@@ -518,6 +911,205 @@ fn apply_picked_folder(
         navigate_to(picked, true, store, left_hist, left_dir);
     } else {
         navigate_to(picked, false, store, right_hist, right_dir);
+    }
+}
+
+/// F272 (handoff 141 stage 2): a real, scanned `DirectoryTree` over a
+/// fresh fixture folder, expanded at the root, exactly as `handle_key`'s
+/// own crate tests build one (`dioxus-swdir-tree-core`'s
+/// `tests/keyboard.rs::expanded_tree`) — `expand_blocking` is a real,
+/// synchronous scan, not a stand-in.
+#[cfg(test)]
+fn cold_start_fixture_tree(tag: &str) -> DirectoryTree {
+    let root = std::env::temp_dir().join(format!("fsk-ui-cold-start-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), "a").unwrap();
+    std::fs::write(root.join("b.txt"), "b").unwrap();
+    std::fs::write(root.join("c.txt"), "c").unwrap();
+    let mut tree = DirectoryTree::new(root.clone());
+    tree.expand_blocking(&root).expect("root scan");
+    tree
+}
+
+#[cfg(test)]
+mod cold_start_tests {
+    use super::*;
+
+    /// F272 falsification: a fresh tree has nothing selected —
+    /// `has_no_active_row` must say so, or `cold_start_override` would
+    /// never kick in and `Down` from a cold pane stays silently inert
+    /// (the bug reply 230 found).
+    #[test]
+    fn a_fresh_tree_has_no_active_row() {
+        let tree = cold_start_fixture_tree("fresh");
+        assert!(has_no_active_row(&tree));
+    }
+
+    #[test]
+    fn once_a_row_is_selected_it_has_an_active_row() {
+        let mut tree = cold_start_fixture_tree("selected");
+        let rows = tree.visible_rows();
+        let (node, _) = rows.first().unwrap();
+        let path = node.path.clone();
+        drop(rows);
+        tree.on_selected(&path, false, SelectionMode::Replace);
+        assert!(!has_no_active_row(&tree));
+    }
+
+    /// Decision 3's own wording: from a cold pane, `Down` acts like
+    /// `Home`. Falsify by returning `key` unchanged in the `Down` arm:
+    /// this fails, since `TreeKey` has no `PartialEq`-free way to pass
+    /// silently — the assertion below requires the substitution.
+    #[test]
+    fn a_cold_pane_turns_down_into_home() {
+        let tree = cold_start_fixture_tree("down-to-home");
+        assert_eq!(cold_start_override(&tree, TreeKey::Down), TreeKey::Home);
+    }
+
+    #[test]
+    fn a_cold_pane_turns_up_into_end() {
+        let tree = cold_start_fixture_tree("up-to-end");
+        assert_eq!(cold_start_override(&tree, TreeKey::Up), TreeKey::End);
+    }
+
+    /// F257 round 3 (review 381): the live proof found a cold pane's
+    /// *first* `Down` selecting nothing at all — not stale, not off by
+    /// one, nothing: `handle_key`'s own `Home` (what cold `Down` maps
+    /// to) lands on `visible_rows()`'s own first entry, the tree's own
+    /// root — a path this app never renders as a row — so without
+    /// `skip_root_selection`'s own fix, this is exactly `rows.first()`,
+    /// not the first *real* row. Runs the same chain `onkeydown` does
+    /// (`cold_start_override`, `handle_key`, `skip_root_selection`,
+    /// then `on_selected`) end to end, with no Dioxus signal/DOM/async
+    /// layer in between.
+    #[test]
+    fn a_cold_panes_first_down_selects_the_first_real_row_not_the_root() {
+        use dioxus_swdir_tree::keyboard::{Modifiers as CM, handle_key};
+        let mut tree = cold_start_fixture_tree("first-down");
+        assert!(has_no_active_row(&tree), "fixture must start cold");
+        let root = tree.config().root_path.clone();
+        let first_real_row = tree.visible_rows()[1].0.path.clone();
+
+        let tk = cold_start_override(&tree, TreeKey::Down);
+        assert_eq!(tk, TreeKey::Home, "cold Down must become Home");
+        let ev = skip_root_selection(
+            &tree,
+            handle_key(
+                &tree,
+                tk,
+                CM {
+                    shift: false,
+                    ctrl: false,
+                },
+            ),
+        );
+        let Some(DirectoryTreeEvent::Selected { path, is_dir, mode }) = ev else {
+            panic!("a cold pane's Down must select the first real row, got {ev:?}");
+        };
+        assert_ne!(path, root, "must not select the tree's own invisible root");
+        assert_eq!(path, first_real_row);
+
+        tree.on_selected(&path, is_dir, mode);
+        assert!(
+            !has_no_active_row(&tree),
+            "on_selected(the first real row) must leave the tree with an active row"
+        );
+    }
+
+    /// Without `skip_root_selection`, `handle_key(Home)` on a cold tree
+    /// names the root directly — the exact bug reply 230c found live.
+    #[test]
+    fn handle_key_home_alone_would_have_selected_the_invisible_root() {
+        use dioxus_swdir_tree::keyboard::{Modifiers as CM, handle_key};
+        let tree = cold_start_fixture_tree("home-alone");
+        let ev = handle_key(
+            &tree,
+            TreeKey::Home,
+            CM {
+                shift: false,
+                ctrl: false,
+            },
+        );
+        assert_eq!(
+            ev,
+            Some(DirectoryTreeEvent::Selected {
+                path: tree.config().root_path.clone(),
+                is_dir: true,
+                mode: SelectionMode::Replace,
+            }),
+            "documents the bug skip_root_selection exists to correct"
+        );
+    }
+
+    /// A selection that already names a real row is untouched.
+    #[test]
+    fn skip_root_selection_leaves_a_real_rows_own_selection_alone() {
+        let tree = cold_start_fixture_tree("real-row-untouched");
+        let real_row = tree.visible_rows()[1].0.path.clone();
+        let ev = Some(DirectoryTreeEvent::Selected {
+            path: real_row.clone(),
+            is_dir: false,
+            mode: SelectionMode::Replace,
+        });
+        assert_eq!(skip_root_selection(&tree, ev.clone()), ev);
+    }
+
+    /// `None` (nothing to select) and non-`Selected` events pass through
+    /// unchanged — this only ever rewrites a `Selected` naming the root.
+    #[test]
+    fn skip_root_selection_leaves_none_and_other_events_alone() {
+        let tree = cold_start_fixture_tree("none-and-toggle");
+        assert_eq!(skip_root_selection(&tree, None), None);
+        let root = tree.config().root_path.clone();
+        let toggled = Some(DirectoryTreeEvent::Toggled(root));
+        assert_eq!(skip_root_selection(&tree, toggled.clone()), toggled);
+    }
+
+    /// An expanded directory with no children has no real row to fall
+    /// back to — `None`, the same as `handle_key`'s own `rows.first()?`
+    /// on an empty tree, not a panic or a silent re-selection of root.
+    #[test]
+    fn skip_root_selection_is_none_when_the_root_has_no_children() {
+        let root = std::env::temp_dir().join(format!(
+            "fsk-ui-explorer-tree-skip-root-empty-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut tree = DirectoryTree::new(root.clone());
+        tree.expand_blocking(&root).expect("root scan");
+        let selected_root = Some(DirectoryTreeEvent::Selected {
+            path: root,
+            is_dir: true,
+            mode: SelectionMode::Replace,
+        });
+        assert_eq!(skip_root_selection(&tree, selected_root), None);
+    }
+
+    /// Once something is selected, `Down`/`Up` must reach
+    /// `dioxus-swdir-tree-core`'s own `handle_key` unchanged — this is
+    /// F272's own fix, not a general Down/Up remap.
+    #[test]
+    fn once_selected_down_and_up_pass_through_unchanged() {
+        let mut tree = cold_start_fixture_tree("passthrough");
+        let rows = tree.visible_rows();
+        let (node, _) = rows.first().unwrap();
+        let path = node.path.clone();
+        drop(rows);
+        tree.on_selected(&path, false, SelectionMode::Replace);
+        assert_eq!(cold_start_override(&tree, TreeKey::Down), TreeKey::Down);
+        assert_eq!(cold_start_override(&tree, TreeKey::Up), TreeKey::Up);
+    }
+
+    /// Every other key is untouched by this override, cold pane or not.
+    #[test]
+    fn keys_other_than_down_and_up_are_never_overridden() {
+        let tree = cold_start_fixture_tree("other-keys");
+        assert_eq!(cold_start_override(&tree, TreeKey::Home), TreeKey::Home);
+        assert_eq!(cold_start_override(&tree, TreeKey::End), TreeKey::End);
+        assert_eq!(cold_start_override(&tree, TreeKey::Enter), TreeKey::Enter);
+        assert_eq!(cold_start_override(&tree, TreeKey::Left), TreeKey::Left);
+        assert_eq!(cold_start_override(&tree, TreeKey::Right), TreeKey::Right);
+        assert_eq!(cold_start_override(&tree, TreeKey::Space), TreeKey::Space);
     }
 }
 
@@ -794,6 +1386,267 @@ mod tests {
 
             assert!(handled, "Ctrl+O must be recognized as this view's binding");
         });
+    }
+
+    // ── Tab between panes (handoff 141 stage 2, F257, decision 2; round 2,
+    //    review 380 finding 1) ───────────────────────────────────────────
+
+    /// Small helper so each test only states the inputs it cares about.
+    #[allow(clippy::too_many_arguments)]
+    fn run_tab(
+        side: FocusedPane,
+        shift: bool,
+        on_control: Option<FocusedPane>,
+        left_selected_id: Option<&str>,
+        right_selected_id: Option<&str>,
+        left_verify_id: Option<&str>,
+        right_verify_id: Option<&str>,
+    ) -> (bool, FocusedPane) {
+        with_test_store(|_store| {
+            let focused_pane = Signal::new_in_scope(side, ScopeId::ROOT);
+            let focus_on_verify = Signal::new_in_scope(on_control, ScopeId::ROOT);
+            let e = key_event(
+                Key::Tab,
+                if shift {
+                    Modifiers::SHIFT
+                } else {
+                    Modifiers::empty()
+                },
+            );
+            let handled = dioxus_core::Runtime::current().in_scope(ScopeId::ROOT, || {
+                dispatch_tab_between_panes(
+                    &e,
+                    focused_pane,
+                    focus_on_verify,
+                    left_selected_id.map(String::from),
+                    right_selected_id.map(String::from),
+                    left_verify_id.map(String::from),
+                    right_verify_id.map(String::from),
+                )
+            });
+            (handled, *focused_pane.read())
+        })
+    }
+
+    /// Decision 2's own fix: Tab leaving the left pane's stop (no control
+    /// in its row) must land in the right pane, so the logical
+    /// `focused_pane` follows it too - arrow keys right after a Tab must
+    /// act on the pane Tab just moved real focus into. Falsify by
+    /// removing the `focused_pane.set(..)` call: this fails (`focused_pane`
+    /// still reads `Left`).
+    #[test]
+    fn tab_from_the_left_pane_moves_the_focused_pane_to_the_right() {
+        let (handled, side) = run_tab(
+            FocusedPane::Left,
+            false,
+            None,
+            None,
+            Some("right-row"),
+            None,
+            None,
+        );
+        assert!(handled, "Tab must be recognized as this view's binding");
+        assert_eq!(side, FocusedPane::Right);
+    }
+
+    /// Review 380 finding 1: a stop whose row shows a "Verify" button (not
+    /// yet reached) must be left to native Tab order, not jumped past -
+    /// `focused_pane` stays on the left. Falsify by dropping the
+    /// `current_verify_id.is_some()` guard: this fails (jumps to the right
+    /// pane instead of letting native Tab reach the button).
+    #[test]
+    fn tab_from_a_stops_own_verify_button_is_left_to_native_tab_order() {
+        let (handled, side) = run_tab(
+            FocusedPane::Left,
+            false,
+            None,
+            None,
+            None,
+            Some("left-verify"),
+            None,
+        );
+        assert!(handled);
+        assert_eq!(
+            side,
+            FocusedPane::Left,
+            "must not jump while native Tab can still reach the control"
+        );
+    }
+
+    /// Once focus is already on the control itself (the group's last
+    /// element), Tab jumps to the other pane's stop, same as a stop with
+    /// no control at all.
+    #[test]
+    fn tab_from_the_verify_control_itself_still_jumps_to_the_other_pane() {
+        let (handled, side) = run_tab(
+            FocusedPane::Left,
+            false,
+            Some(FocusedPane::Left),
+            None,
+            Some("right-row"),
+            Some("left-verify"),
+            None,
+        );
+        assert!(handled);
+        assert_eq!(side, FocusedPane::Right);
+    }
+
+    /// Tab leaving the pane whose stop is already *last* in that direction
+    /// (forward from the right pane) is reported handled but must not
+    /// touch `focused_pane` or jump anywhere - the browser's own
+    /// traversal exits the widget on its own.
+    #[test]
+    fn tab_forward_from_the_right_pane_leaves_focused_pane_unchanged() {
+        let (handled, side) = run_tab(FocusedPane::Right, false, None, None, None, None, None);
+        assert!(handled);
+        assert_eq!(side, FocusedPane::Right);
+    }
+
+    /// Even from the right pane's own control, forward Tab still exits
+    /// natively - there is no further pane to jump to.
+    #[test]
+    fn tab_forward_from_the_right_panes_own_verify_control_also_exits_natively() {
+        let (handled, side) = run_tab(
+            FocusedPane::Right,
+            false,
+            Some(FocusedPane::Right),
+            None,
+            None,
+            None,
+            Some("right-verify"),
+        );
+        assert!(handled);
+        assert_eq!(side, FocusedPane::Right);
+    }
+
+    /// The reverse direction: Shift+Tab leaving the right pane's stop
+    /// moves `focused_pane` back to the left.
+    #[test]
+    fn shift_tab_from_the_right_pane_moves_the_focused_pane_to_the_left() {
+        let (handled, side) = run_tab(
+            FocusedPane::Right,
+            true,
+            None,
+            Some("left-row"),
+            None,
+            None,
+            None,
+        );
+        assert!(handled);
+        assert_eq!(side, FocusedPane::Left);
+    }
+
+    /// Shift+Tab from a focused control returns to its own row natively -
+    /// it must not jump panes.
+    #[test]
+    fn shift_tab_from_a_verify_control_is_left_to_native_tab_order() {
+        let (handled, side) = run_tab(
+            FocusedPane::Right,
+            true,
+            Some(FocusedPane::Right),
+            Some("left-row"),
+            None,
+            None,
+            Some("right-verify"),
+        );
+        assert!(handled);
+        assert_eq!(
+            side,
+            FocusedPane::Right,
+            "must not jump while native Shift+Tab can still reach the control's own row"
+        );
+    }
+
+    /// Shift+Tab leaving the pane whose stop is already *first* in that
+    /// direction (the left pane) is reported handled but must not touch
+    /// `focused_pane` - the browser's own traversal exits the widget on
+    /// its own.
+    #[test]
+    fn shift_tab_from_the_left_pane_leaves_focused_pane_unchanged() {
+        let (handled, side) = run_tab(FocusedPane::Left, true, None, None, None, None, None);
+        assert!(handled);
+        assert_eq!(side, FocusedPane::Left);
+    }
+
+    /// Being on a control always wins over being on the "first pane"
+    /// exit rule - Shift+Tab from the left pane's own control is still
+    /// native (back to its row), not an exit.
+    #[test]
+    fn shift_tab_from_the_left_panes_own_verify_control_is_still_native() {
+        let (handled, side) = run_tab(
+            FocusedPane::Left,
+            true,
+            Some(FocusedPane::Left),
+            None,
+            None,
+            Some("left-verify"),
+            None,
+        );
+        assert!(handled);
+        assert_eq!(side, FocusedPane::Left);
+    }
+
+    #[test]
+    fn a_key_other_than_tab_is_not_this_bindings_concern() {
+        with_test_store(|_store| {
+            let focused_pane = Signal::new_in_scope(FocusedPane::Left, ScopeId::ROOT);
+            let focus_on_verify = Signal::new_in_scope(None, ScopeId::ROOT);
+            let e = key_event(Key::ArrowDown, Modifiers::empty());
+            let handled = dioxus_core::Runtime::current().in_scope(ScopeId::ROOT, || {
+                dispatch_tab_between_panes(
+                    &e,
+                    focused_pane,
+                    focus_on_verify,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            });
+            assert!(
+                !handled,
+                "a non-Tab key must not be claimed by this binding"
+            );
+        });
+    }
+
+    /// F257 round 3 (review 381): the script's own guard reads and writes
+    /// the *same* target id it later checks itself against — this only
+    /// catches a copy-paste/format-string slip between the three
+    /// occurrences, not the race the guard exists to close (that needs a
+    /// live webview; see reply 230c).
+    #[test]
+    fn the_focus_script_guards_itself_with_the_same_id_it_targets() {
+        let script = focus_row_script("tree-row-l-abc123");
+        assert_eq!(
+            script.matches("tree-row-l-abc123").count(),
+            3,
+            "the guard assignment, the guard check, and getElementById should \
+             all name the same id: {script}"
+        );
+    }
+
+    /// The retry exists to cover the target row's own DOM patch not having
+    /// landed yet when this first runs (reply 230b's cold-start finding) —
+    /// without it, a single early `getElementById` miss would silently
+    /// give up.
+    #[test]
+    fn the_focus_script_retries_across_animation_frames() {
+        let script = focus_row_script("tree-row-r-def456");
+        assert!(
+            script.contains("requestAnimationFrame"),
+            "a target not yet in the DOM needs more than one attempt: {script}"
+        );
+    }
+
+    /// Two different targets must not collide on the same literal script,
+    /// or the guard comparison would be meaningless.
+    #[test]
+    fn the_focus_script_differs_for_a_different_target() {
+        assert_ne!(
+            focus_row_script("tree-row-l-one"),
+            focus_row_script("tree-row-l-two")
+        );
     }
 
     // F100 falsification 1/2 for Open-folder, on the half that can run

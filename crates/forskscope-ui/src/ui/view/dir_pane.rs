@@ -655,6 +655,15 @@ pub fn TreeRow(
     is_selected: bool,
     depth: u32,
     status: Option<EqualityEvidence>,
+    /// Handoff 141 stage 2 (F257, decision 2): a stable DOM id for this
+    /// row, so roving focus (`ExplorerTree`'s own `use_hook`) can move
+    /// real focus to it by id once it becomes `tab_stop`.
+    row_id: String,
+    /// `true` when this row is its pane's one roving-focus Tab stop
+    /// (decision 2: the selected row if there is one, `false` on every
+    /// other row — the pane's own fallback element takes the stop
+    /// instead when nothing is selected).
+    tab_stop: bool,
     /// `true` when this file was sniffed as binary (RFC-066).
     #[props(default = false)]
     is_binary: bool,
@@ -669,6 +678,12 @@ pub fn TreeRow(
     /// tier-1 match state (`RowStatusKind::MetadataMatch`) — see §3's
     /// placement rule in `start_tier2_verify`'s caller.
     on_verify: EventHandler<()>,
+    /// Handoff 141 stage 2 round 2 (F257, review 380 finding 1): fires
+    /// `true` when the "Verify" button gains real DOM focus, `false` when
+    /// it loses it - `ExplorerTree`'s own Tab dispatch
+    /// (`dispatch_tab_between_panes`) needs this to tell "on the stop"
+    /// from "on the control inside it" apart.
+    on_verify_focus: EventHandler<bool>,
 ) -> Element {
     let indent = depth * 16;
     let caret = if !is_dir {
@@ -709,9 +724,35 @@ pub fn TreeRow(
     // `status_kind_label` above is the `Lang`-aware layer this file still
     // owns.
     let status_kind = status.as_ref().map(RowStatusKind::from_evidence);
+
+    // Handoff 141 stage 2 (F257, decision 5): the row's own accessible
+    // name, "file name, status" - built once, here, so every row (binary-
+    // blocked, a real status, or none yet) gets the same shape. Decision
+    // 6: a status that hasn't arrived yet (`status_kind` is `None` - the
+    // digest scan hasn't reached this row, reply 230's "changed.txt" case)
+    // still gets a status half, never an empty one - the same wording a
+    // row already shows once it's confirmed still computing.
+    let status_label_for_name = if binary_blocked {
+        t(
+            lang,
+            "binary-file-binary-comparison-is-off-enable-it-in-settings",
+        )
+    } else if let Some(kind) = status_kind {
+        status_kind_label(kind, lang, is_dir)
+    } else {
+        t(lang, "comparing")
+    };
+    let accessible_name =
+        forskscope_ui_logic::explore::row_name::row_accessible_name(&name, &status_label_for_name);
+    let row_tabindex = if tab_stop { "0" } else { "-1" };
+
     rsx! {
         div {
             class: "{rc}", role: "row", style: "padding-left: {indent}px",
+            id: "{row_id}",
+            tabindex: "{row_tabindex}",
+            aria_label: "{accessible_name}",
+            aria_expanded: if is_dir { if is_expanded { "true" } else { "false" } },
             onclick:       move |_| { if !binary_blocked { on_select.call(()); } },
             ondoubleclick: move |_| { if !binary_blocked { on_dblclick.call(()); } },
             if is_dir {
@@ -745,23 +786,23 @@ pub fn TreeRow(
                 span { class: "tree-caret", aria_hidden: "true", "{caret}" }
             }
             span { class: "tree-icon",  "{icon}" }
-            // F235: this row's own accessible name comes from its text
-            // content (no separate `aria_label` override), so marking the
-            // label here covers both the visible text and the row's own
-            // name, the same way diff rows already work via `BidiText`.
+            // F235: marking the visible label with `BidiText` keeps a bidi
+            // control from reordering the text a sighted user reads.
+            // Handoff 141 stage 2 (F257, decision 5): the row's own
+            // accessible *name* is the `aria_label` set above, not this
+            // span's content (`role="row"` doesn't compute a name from
+            // descendants on every platform this app targets, measured
+            // reply 230) - this is the visible rendering only.
             span { class: "tree-label", BidiText { text: name.clone(), lang } }
             if binary_blocked {
-                // F74 review 072 §3: `title` on a bare `span` (role
-                // `generic`) is not reliably surfaced as accessible text -
-                // a screen reader announces the text content ("bin")
-                // instead. `role: "img"` exposes the span as a named node
-                // whose `aria_label` replaces that content, which is what
-                // actually substitutes the label. `title` kept for the
+                // Handoff 141 stage 2 (F257, decision 4): hidden from the
+                // accessibility tree - the row's own name (above) already
+                // says the status, so a screen reader stepping into the
+                // row's children would hear it twice. `title` kept for the
                 // mouse tooltip.
                 span {
                     class: "tree-status st-binary",
-                    role: "img",
-                    aria_label: t(lang, "binary-file-binary-comparison-is-off-enable-it-in-settings"),
+                    aria_hidden: "true",
                     title: t(lang, "binary-file-binary-comparison-is-off-enable-it-in-settings"),
                     "bin"
                 }
@@ -773,8 +814,7 @@ pub fn TreeRow(
                     rsx! {
                         span {
                             class: "tree-status {cls}",
-                            role: "img",
-                            aria_label: "{label}",
+                            aria_hidden: "true",
                             title: "{label}",
                             "{glyph}"
                         }
@@ -788,9 +828,12 @@ pub fn TreeRow(
             // verify rather than also firing the row's own `on_select`.
             if status_kind == Some(RowStatusKind::MetadataMatch) {
                 button {
+                    id: "{row_id}-verify",
                     class: "tree-verify-btn",
                     title: t(lang, "read-every-byte-to-find-out-for-certain"),
                     onclick: move |e| { e.stop_propagation(); on_verify.call(()); },
+                    onfocus: move |_| on_verify_focus.call(true),
+                    onblur: move |_| on_verify_focus.call(false),
                     {t(lang, "verify")}
                 }
             }
@@ -1357,8 +1400,9 @@ mod tests {
                 lang: Lang::En, path: PathBuf::from("/tmp/folder"),
                 is_dir: true, is_expanded: false, is_selected: false, depth: 0,
                 status: None,
+                row_id: "test-row".to_string(), tab_stop: false,
                 on_toggle: move |_| {}, on_select: move |_| {},
-                on_dblclick: move |_| {}, on_verify: move |_| {},
+                on_dblclick: move |_| {}, on_verify: move |_| {}, on_verify_focus: move |_| {},
             }
         }
     }
@@ -1369,8 +1413,9 @@ mod tests {
                 lang: Lang::En, path: PathBuf::from("/tmp/folder"),
                 is_dir: true, is_expanded: true, is_selected: false, depth: 0,
                 status: None,
+                row_id: "test-row".to_string(), tab_stop: false,
                 on_toggle: move |_| {}, on_select: move |_| {},
-                on_dblclick: move |_| {}, on_verify: move |_| {},
+                on_dblclick: move |_| {}, on_verify: move |_| {}, on_verify_focus: move |_| {},
             }
         }
     }
@@ -1381,8 +1426,9 @@ mod tests {
                 lang: Lang::En, path: PathBuf::from("/tmp/file.txt"),
                 is_dir: false, is_expanded: false, is_selected: false, depth: 0,
                 status: None,
+                row_id: "test-row".to_string(), tab_stop: false,
                 on_toggle: move |_| {}, on_select: move |_| {},
-                on_dblclick: move |_| {}, on_verify: move |_| {},
+                on_dblclick: move |_| {}, on_verify: move |_| {}, on_verify_focus: move |_| {},
             }
         }
     }
@@ -1476,8 +1522,9 @@ mod tests {
                     lang: Lang::En, path: PathBuf::from("/tmp/invoice\u{202E}fdp.exe"),
                     is_dir: false, is_expanded: false, is_selected: false, depth: 0,
                     status: None,
+                    row_id: "test-row".to_string(), tab_stop: false,
                     on_toggle: move |_| {}, on_select: move |_| {},
-                    on_dblclick: move |_| {}, on_verify: move |_| {},
+                    on_dblclick: move |_| {}, on_verify: move |_| {}, on_verify_focus: move |_| {},
                 }
             }
         }
@@ -1500,6 +1547,111 @@ mod tests {
         assert!(
             texts.iter().any(|t| t.contains("RLO")),
             "expected the RLO marker token among the rendered text nodes: {texts:?}"
+        );
+    }
+
+    // ── TreeRow's own accessible name and roving focus (handoff 141 stage 2,
+    //    F257) ──────────────────────────────────────────────────────────────
+
+    fn tree_row_with(row_id: &str, tab_stop: bool, is_dir: bool, is_expanded: bool) -> Element {
+        rsx! {
+            TreeRow {
+                lang: Lang::En, path: PathBuf::from("/tmp/report.txt"),
+                is_dir, is_expanded, is_selected: false, depth: 0,
+                status: None,
+                row_id: row_id.to_string(), tab_stop,
+                on_toggle: move |_| {}, on_select: move |_| {},
+                on_dblclick: move |_| {}, on_verify: move |_| {}, on_verify_focus: move |_| {},
+            }
+        }
+    }
+
+    /// Decision 5: the row's own name is "file name, status" - here with
+    /// no status evidence yet (decision 6's fallback), "report.txt,
+    /// Comparing…"-shaped text, never just the file name alone. Falsify
+    /// by reverting the row's `aria_label` to nothing: this fails to find
+    /// any `aria-label` naming the file at all.
+    #[test]
+    fn the_rows_own_name_carries_both_the_file_name_and_a_status() {
+        fn root() -> Element {
+            tree_row_with("test-row", false, false, false)
+        }
+        let attrs = tree_row_attrs(root);
+        let name = attrs
+            .iter()
+            .find(|(n, v)| *n == "aria-label" && v.starts_with("report.txt"))
+            .map(|(_, v)| v.clone());
+        assert!(
+            name.as_deref()
+                .is_some_and(|n| n.len() > "report.txt, ".len()),
+            "expected the row's own aria-label to carry \"report.txt\" and a \
+             status after it, got {name:?} among {attrs:?}"
+        );
+    }
+
+    /// Decision 2: `tab_stop` is the only thing that puts this row in Tab
+    /// order (`tabindex="0"`) - every other row stays `"-1"`, reachable
+    /// only by the roving-focus `document.getElementById` call, never by
+    /// Tab.
+    #[test]
+    fn tab_stop_controls_the_rows_own_tabindex() {
+        fn stop() -> Element {
+            tree_row_with("test-row", true, false, false)
+        }
+        fn not_stop() -> Element {
+            tree_row_with("test-row", false, false, false)
+        }
+        assert!(
+            tree_row_attrs(stop)
+                .iter()
+                .any(|(n, v)| *n == "tabindex" && v == "0"),
+            "a row that is its pane's tab stop must have tabindex=\"0\""
+        );
+        assert!(
+            tree_row_attrs(not_stop)
+                .iter()
+                .any(|(n, v)| *n == "tabindex" && v == "-1"),
+            "a row that is not its pane's tab stop must have tabindex=\"-1\""
+        );
+    }
+
+    /// Decision 2: the row's own DOM `id` is exactly the `row_id` prop,
+    /// so `ExplorerTree`'s roving-focus `document.getElementById` call
+    /// reaches the right element.
+    #[test]
+    fn the_rows_dom_id_is_the_row_id_prop() {
+        fn root() -> Element {
+            tree_row_with("tree-row-l-deadbeef", false, false, false)
+        }
+        assert!(
+            tree_row_attrs(root)
+                .iter()
+                .any(|(n, v)| *n == "id" && v == "tree-row-l-deadbeef"),
+            "expected id=\"tree-row-l-deadbeef\" on the row"
+        );
+    }
+
+    /// Decision 1: a folder row carries `aria-expanded` on the row
+    /// itself (not only its caret button), reflecting `is_expanded`.
+    #[test]
+    fn a_folder_row_carries_aria_expanded_matching_is_expanded() {
+        fn expanded() -> Element {
+            tree_row_with("test-row", false, true, true)
+        }
+        fn collapsed() -> Element {
+            tree_row_with("test-row", false, true, false)
+        }
+        assert!(
+            tree_row_attrs(expanded)
+                .iter()
+                .any(|(n, v)| *n == "aria-expanded" && v == "true"),
+            "an expanded folder row must carry aria-expanded=\"true\""
+        );
+        assert!(
+            tree_row_attrs(collapsed)
+                .iter()
+                .any(|(n, v)| *n == "aria-expanded" && v == "false"),
+            "a collapsed folder row must carry aria-expanded=\"false\""
         );
     }
 

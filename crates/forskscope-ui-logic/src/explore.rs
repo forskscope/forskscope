@@ -6,6 +6,7 @@ pub mod deep_filter;
 pub mod dir_verdict;
 pub mod failed_row;
 pub mod home_access;
+pub mod row_name;
 pub mod status;
 pub mod sync_panes;
 pub mod tier1_trigger;
