@@ -172,3 +172,72 @@ no Windows run, because the choice doesn't depend on it.
 is as listed above under "Stage 2" and "Checks". Then handoff 145 Part 3 can start.
 
 **Reply:** `.git-exclude/review-request/230a-f257-stage-2.md`.
+
+## Stage 2, round 2 (2026-12-22, after reply 230a and review 380)
+
+`80bdd02e` is **not pushed.** Decisions 1, 3, 4, 5, 6 and 7 are accepted as built. Three
+changes, then the proof.
+
+### 1. Tab must not take the Verify button away
+
+`dispatch_tab_between_panes` intercepts every Tab inside the tree. On `main`, the Verify button
+(`tree-verify-btn`) is a plain `<button>` with no `tabindex`, so Tab reaches it, and Enter and
+Space activate it natively. The reply says it "had no other keyboard path", and that's wrong:
+this change would take away a working keyboard path. Rule:
+- **A pane's Tab group is its stop, plus the focusable controls inside that stop's row**
+  (today, only Verify).
+- **Tab:** from the stop, with a control in its row → native, to the control. From the group's
+  last element → the other pane's stop, or native out of the tree if this is the last pane in
+  that direction.
+- **Shift+Tab:** from a control → native, back to its row. From a stop → the other pane's
+  group, at its **last** element, or native out.
+- Unit-test each case, including a row with Verify and one without. Live: Tab reaches Verify on
+  a `MetadataMatch` row, and Enter on it starts the verify.
+
+### 2. The guide sentence
+
+In `accessibility.md`:
+- **No "(handoff 141, F257)":** user guides don't cite internal records.
+- **No "real focus":** that's jargon.
+- **Don't let the new claim sit under "Measured with WebKitGTK 2.54.3 and Orca".** You measured
+  AT-SPI events, not Orca's speech. Put the measurement sentence back on the claim it was made
+  for, and state the new one plainly. For example: "Moving to a row with ↓ or ↑ reads its name
+  and its status together, for example "report.txt, Different"."
+- Quote the final paragraph in the reply.
+
+### 3. Keystroke delivery: the proof needs it reliable
+
+About half of the `wtype` keys had no effect, so nothing was proven 3 of 3. That has to be
+settled before calling the proof done. A dropped key is either the harness or the product, and
+the next step decides which:
+- **Before each key** (the GUI rules already require this): check that the compositor's focused
+  window is the app (`niri msg -j focused-window`, its pid against yours), and that AT-SPI's
+  focused element is the one you expect. Log both.
+- **If the window isn't focused,** it's the harness. Try the X11 backend
+  (`session.sh --backend x11`) with `xdotool key --window <id>`, which targets the window
+  directly. Prove it first with a positive control: one `Down` from a selected row moves the
+  selection, 10 of 10.
+- **If the window is focused and a key still has no effect,** it's a product timing question.
+  Stop and report it with the logs.
+- **At most three attempts at the delivery itself,** and say which one held.
+
+### 4. Windows UIA
+
+Write the case: `f257` in `windows_harness.py`, plus its option in `m5-evidence-windows.yml`.
+- An Explorer pair from a fixture, with UIA's `SendKeys` or pywinauto keyboard input.
+- **Cold-start:** Tab into the left pane, three `Down` presses, and `FocusChanged` each time
+  with the name "file, status".
+- **Panes:** Tab to the right pane's stop. Then `F6` and `Down`.
+- **Verify:** reach it by Tab (from round 2's fixture, if a `MetadataMatch` row is
+  practical on CI; otherwise say so).
+- **`--break`** omits the cold-start `Down` presses (inputs only).
+
+Commit it on its own, as `test: ...`. I push it, and you dispatch it on the `build_ref` of the
+pushed F257 commit.
+
+### Order
+
+Amend 1 and 2 into `80bdd02e`. Then step 3 live on Linux, and commit 4. Reply with all of it. I
+push the product and the case together, and you dispatch.
+
+**Reply:** `.git-exclude/review-request/230b-f257-stage-2-round-2.md`.
