@@ -794,33 +794,12 @@ pub fn TreeRow(
             // descendants on every platform this app targets, measured
             // reply 230) - this is the visible rendering only.
             span { class: "tree-label", BidiText { text: name.clone(), lang } }
-            if binary_blocked {
-                // Handoff 141 stage 2 (F257, decision 4): hidden from the
-                // accessibility tree - the row's own name (above) already
-                // says the status, so a screen reader stepping into the
-                // row's children would hear it twice. `title` kept for the
-                // mouse tooltip.
-                span {
-                    class: "tree-status st-binary",
-                    aria_hidden: "true",
-                    title: t(lang, "binary-file-binary-comparison-is-off-enable-it-in-settings"),
-                    "bin"
-                }
-            } else if let Some(kind) = status_kind {
-                {
-                    let label = status_kind_label(kind, lang, is_dir);
-                    let cls = kind.css_class();
-                    let glyph = kind.glyph();
-                    rsx! {
-                        span {
-                            class: "tree-status {cls}",
-                            aria_hidden: "true",
-                            title: "{label}",
-                            "{glyph}"
-                        }
-                    }
-                }
-            }
+            // F273 (handoff 154): Verify now comes *before* the status
+            // column in DOM order, not after - the status mark is always
+            // this row's last flex child, so it always lands in the same
+            // fixed-width trailing column regardless of whether a row also
+            // shows a button (visual order and Tab order agree; the button
+            // isn't itself in Tab order - see its own comment above).
             // RFC-080 tier 2 (handoff 060 §3): offered only on a row already
             // at the tier-1 match state — a row proven `Different` needs no
             // verification, and a row at `NotCompared` has no tier-1 result
@@ -835,6 +814,37 @@ pub fn TreeRow(
                     onfocus: move |_| on_verify_focus.call(true),
                     onblur: move |_| on_verify_focus.call(false),
                     {t(lang, "verify")}
+                }
+            }
+            if binary_blocked {
+                // Handoff 141 stage 2 (F257, decision 4): hidden from the
+                // accessibility tree - the row's own name (above) already
+                // says the status, so a screen reader stepping into the
+                // row's children would hear it twice. `title` kept for the
+                // mouse tooltip.
+                div { class: "tree-status-col",
+                    span {
+                        class: "tree-status st-binary",
+                        aria_hidden: "true",
+                        title: t(lang, "binary-file-binary-comparison-is-off-enable-it-in-settings"),
+                        "bin"
+                    }
+                }
+            } else if let Some(kind) = status_kind {
+                {
+                    let label = status_kind_label(kind, lang, is_dir);
+                    let cls = kind.css_class();
+                    let glyph = kind.glyph();
+                    rsx! {
+                        div { class: "tree-status-col",
+                            span {
+                                class: "tree-status {cls}",
+                                aria_hidden: "true",
+                                title: "{label}",
+                                "{glyph}"
+                            }
+                        }
+                    }
                 }
             }
         }
