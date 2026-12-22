@@ -383,3 +383,18 @@ Windows builds here aren't reproducible byte for byte. Each run's line identifie
 binary, which is all it's for.
 
 **Reply:** `.git-exclude/review-request/230f-f257-f6-moves-focus.md`.
+
+## Stage 2, round 7 (2026-12-23, after reply 230f and review 385)
+
+**Pushed:** the `F6` fix and the updated case, unchanged.
+- `F6` and Tab's jump share `jump_focus_to_pane`, and a click sets its row's pane.
+- The tests assert the target id, and the falsification failed on exactly that.
+- **Linux:** 3 of 3 fresh launches, 6 of 6 steps each, checked by node identity; the XDG folders
+  unchanged.
+
+**Dispatch:** case `f257`, normal and `--break`, with `build_ref=312baff0545de3523570ad7bfccb3b12d38b0adc`.
+- Quote each run's `BINARY-IDENTITY:` line and result line.
+- Normal must pass; `--break` must fail at the "file name, status" check.
+- A failure is a finding: report it with the log, and don't re-dispatch.
+
+**Reply:** `.git-exclude/review-request/230g-f257-windows-runs-2.md`.
