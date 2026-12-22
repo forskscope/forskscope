@@ -320,3 +320,21 @@ the full SHA of `c9fe5d54`. Quote each run's `BINARY-IDENTITY:` line.
 
 **Next:** handoff 154 (F273) can start now; F257's row code is on `main`. Handoff 145 Part 3
 too, but take them one at a time: F273 first, because it's small.
+
+## Stage 2, round 5 (2026-12-22, after reply 230d and review 383)
+
+**The Windows case is pushed** (`1df693f6`), with one change of mine on top (`68280565`).
+- `_f257_press_once_and_wait` returned as soon as *any* candidate had focus. If the move
+  landed after the first 0.3 s poll, it returned the row that still held focus from before the
+  press, and the case would report a false "same candidate" FAIL.
+- It now takes `prev_aid` and waits for focus to leave it. It's still one press; a miss still
+  returns the unchanged candidate, and every call site rejects it.
+
+**Dispatch now:** `m5-evidence-windows.yml`, case `f257`, normal and `--break`, with
+`build_ref=5ef9a096d831aff9887361988cad21f6b96df3e9` (F257 and F273 both included).
+- Quote each run's `BINARY-IDENTITY:` line and its result line.
+- Normal must pass, and `--break` must fail at the "file name, status" check.
+- A failure on the normal run is a finding: report it with the log. No re-dispatch without my
+  word.
+
+**Reply:** `.git-exclude/review-request/230e-f257-windows-runs.md`.
