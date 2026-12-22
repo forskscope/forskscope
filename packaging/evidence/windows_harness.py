@@ -4034,6 +4034,371 @@ def p07(binary, break_mode=False):
     return 0
 
 
+# ── F257 — Explorer rows heard (handoff 141 stage 2, round 2) ───────────────
+
+
+def _f257_fixture(scratch_path):
+    """Two independent directories, `left`/`right` (not a shared parent -
+    unlike `_p07_fixture`, this exercises the Explorer panes already
+    pointed at two *different* roots, the same shape `linux_harness.py`'s
+    own `dirs/status-all` fixture uses for this handoff's Linux proof),
+    each holding one file per status this case needs a real, distinct
+    name for: equal, changed (distinct content each side), left-only,
+    right-only. No directory/binary/symlink rows - this case is about the
+    row's own accessible *name* carrying "file, status", not every status
+    kind; a minimal fixture keeps the row sequence Down walks through
+    predictable."""
+    left = scratch_path / "left"
+    right = scratch_path / "right"
+    left.mkdir(parents=True)
+    right.mkdir(parents=True)
+    (left / "equal.txt").write_text("EQUAL-CONTENT\n")
+    (right / "equal.txt").write_text("EQUAL-CONTENT\n")
+    (left / "changed.txt").write_text("LEFT-CHANGED-CONTENT\n")
+    (right / "changed.txt").write_text("RIGHT-CHANGED-CONTENT\n")
+    (left / "left-only.txt").write_text("LEFT-ONLY-CONTENT\n")
+    (right / "right-only.txt").write_text("RIGHT-ONLY-CONTENT\n")
+    return left, right
+
+
+def _seed_f257_settings(config_dir, left_dir, right_dir):
+    """Like `_seed_explorer_settings`, but the two panes get two
+    *different* remembered roots - `_f257_fixture`'s own shape, not
+    `_p07_fixture`'s shared-parent one."""
+    fixture = json.loads(SETTINGS_V2_FIXTURE.read_text())
+    fixture["payload"]["last_left_dir"] = str(left_dir)
+    fixture["payload"]["last_right_dir"] = str(right_dir)
+    fixture["payload"]["remember_explorer_dirs"] = True
+    fixture["payload"]["language"] = "en"
+    fixture["payload"]["explorer_compact"] = False
+    now = int(time.time())
+    fixture["created_unix"] = now
+    fixture["updated_unix"] = now
+    (config_dir / "settings.json").write_text(json.dumps(fixture))
+
+
+def _f257_side_of_automation_id(aid):
+    """`row_dom_id`/the two `.sr-only` fallback divs' own fixed ids
+    (`tree.rs`) - which pane's roving-focus group a candidate belongs to,
+    read off its UIA AutomationId (WebView2's own mapping of the HTML
+    `id` attribute, already relied on by `rowprobe`'s `describe()`).
+    `None` for anything else in the tree."""
+    if aid.startswith("tree-row-l-") or aid == "explorer-tree-fallback-left":
+        return "left"
+    if aid.startswith("tree-row-r-") or aid == "explorer-tree-fallback-right":
+        return "right"
+    return None
+
+
+def _f257_find_focused_candidate(win):
+    """The one roving-focus candidate (a row or a pane's own `.sr-only`
+    fallback) that currently reports `HasKeyboardFocus`, if any -
+    `(side, automation_id, name)`, or `(None, None, None)` if none of
+    this handoff's own candidates currently holds focus (an ordinary
+    toolbar/pathbar control might, between presses)."""
+    try:
+        candidates = win.descendants()
+    except Exception:  # noqa: BLE001
+        candidates = []
+    for d in candidates:
+        try:
+            aid = d.element_info.automation_id or ""
+        except Exception:  # noqa: BLE001
+            continue
+        side = _f257_side_of_automation_id(aid)
+        if side is None:
+            continue
+        if has_keyboard_focus(d):
+            try:
+                name = d.window_text()
+            except Exception:  # noqa: BLE001
+                name = "<error reading name>"
+            return side, aid, name
+    return None, None, None
+
+
+def _f257_press_until_candidate_focused(win, key, max_presses, poll_s=0.3, settle_polls=6):
+    """Sends `key` to `win` (its own UIA-level `set_focus()` plus a
+    synthesized keystroke - `type_keys`, same primitive `set_value_text`
+    falls back to) up to `max_presses` times, polling after each for one
+    of this handoff's own candidates (a row, or a pane's `.sr-only`
+    fallback) to report `HasKeyboardFocus`. Content-based, not a fixed
+    press count - this module's own documented reason (Tab order through
+    the toolbar/pathbar is not assumed to match Linux's own measured
+    count, which was never claimed to carry over to a different engine's
+    chrome). Returns `(presses_taken, side, automation_id, name)`. or
+    `(None, None, None, None)` if nothing is found within the budget."""
+    for attempt in range(1, max_presses + 1):
+        win.type_keys(key)
+        for _ in range(settle_polls):
+            time.sleep(poll_s)
+            side, aid, name = _f257_find_focused_candidate(win)
+            if side is not None:
+                return attempt, side, aid, name
+    return None, None, None, None
+
+
+def _f257_press_once_and_wait(win, key, poll_s=0.3, settle_polls=6):
+    """Round 4 (F257, review 382): sends `key` to `win` exactly **once**,
+    then polls up to `settle_polls` times for one of this handoff's own
+    candidates to report `HasKeyboardFocus`. `None, None, None` if the
+    one press produces no such change within the budget - a real
+    `FAIL`, not retried.
+
+    `_f257_press_until_candidate_focused`'s own retry-until-focused loop
+    is right where the number of stops is genuinely unknown (the
+    cold-start Tab-walk from the window's own start, through however
+    many toolbar/pathbar controls a given build's chrome has) - but
+    used for `Down`/pane-to-pane `Tab`, it silently retries past the
+    exact miss this handoff's own round 3 product fix exists to catch
+    (a key that lands with no focus move at all): accepted in round 3
+    without reading closely enough (review 382's own words), since the
+    only check that ran was on the *last* successful press, never on
+    whether an earlier one in the same loop had silently needed a
+    resend. This helper and every call site below it only asks once,
+    wait once."""
+    win.type_keys(key)
+    for _ in range(settle_polls):
+        time.sleep(poll_s)
+        side, aid, name = _f257_find_focused_candidate(win)
+        if side is not None:
+            return side, aid, name
+    return None, None, None
+
+
+def f257(binary, break_mode=False):
+    """Handoff 141 stage 2 round 2 (F257): the Windows UIA counterpart to
+    the Linux AT-SPI proof (reply 230a/230b) - a cold pane's Down/Up
+    (F272) selects a row and moves real keyboard focus onto it, carrying
+    "file name, status" as that row's own accessible name; one Tab
+    between the two panes' own single stops; `F6` switches which pane the
+    next arrow key acts on.
+
+    **Not a literal `AutomationFocusChanged` event subscription.** This
+    harness has no existing precedent anywhere for subscribing to a raw
+    UIA COM event (`IUIAutomationFocusChangedEventHandler`, via
+    `comtypes`) - every other case here is poll-based (`wait_for_tokens`
+    and friends). The observable this handoff actually cares about -
+    which element gains keyboard focus, and what name it carries - is
+    read the same way `p11` already reads a modal's starting focus:
+    `has_keyboard_focus()`, UIA's `HasKeyboardFocus` property, polled
+    after each keystroke rather than pushed by an event handler. This is
+    weaker than a genuine `FocusChanged` subscription (a transition this
+    polling happens to miss between polls would go unnoticed), and that
+    gap is reported here rather than glossed over.
+
+    **Reaches each candidate by UIA AutomationId, not control type.**
+    `rowprobe`'s own finding (round 8, `48177585048`) is that a
+    `.tree-row` maps to `control_type='DataItem'` - but so do an unknown
+    number of *other* elements in this tree (DataItem is Chromium's
+    generic mapping for several ARIA roles), so `control_type` alone
+    cannot distinguish a tree row from, say, a List's other children.
+    `tree.rs`'s own `row_dom_id`/the two `.sr-only` fallback divs give
+    every one of this handoff's own candidates a distinct, stable HTML
+    `id`, which WebView2 already exposes as UIA's AutomationId (used
+    successfully by `rowprobe`'s own `describe()`) - `automation_id`
+    prefix/exact matching (`_f257_side_of_automation_id`) is this case's
+    whole identification strategy, with no dependency on `control_type`
+    or document order.
+
+    **Every `Down`/pane-to-pane `Tab` is one physical press, checked on
+    its own (round 4, review 382).** The retry-until-focused loop
+    (`_f257_press_until_candidate_focused`) stays only where the number
+    of presses is genuinely unknown - the cold-start Tab-walk from the
+    window's own start, through however many toolbar/pathbar controls a
+    given build's chrome has. Used for `Down` or the pane-to-pane `Tab`,
+    that same loop would silently retry past a key that moved the
+    underlying selection but not real keyboard focus - exactly round
+    3's own product defect (`skip_root_selection`/`focus_row_script`'s
+    guard), and exactly what this case exists to catch. Accepted in
+    round 3 without reading closely enough (review 382's own words):
+    the prior version only checked the *last* successful press, never
+    whether an earlier one in the same retry loop had silently needed a
+    resend. `_f257_press_once_and_wait` asks once, waits once, and a
+    miss is a real `FAIL` - every `Down` in the three-press sequence
+    is also checked for landing on a left-pane candidate, a different
+    one from the press before it, and the "file name, status" shape,
+    not just the sequence's last press.
+
+    **Verify's keyboard reachability is not exercised.** Review 380's
+    decision 1 (ported from the Linux fix) only changes anything once a
+    selected row is showing a `RowStatusKind::MetadataMatch` "Verify"
+    button - a transient tier-1 state (names/sizes match, digest not
+    read yet) that this fixture's files pass through, if at all, only in
+    the brief window between the directory scan completing and the
+    digest comparison catching up; nothing in this harness can reliably
+    freeze the app there to select that exact row before it resolves to
+    Equal/Different. Not practical on CI with this fixture - said
+    plainly, per the handoff's own allowance, rather than asserting
+    something this harness cannot actually guarantee on every run.
+
+    `--break` omits the three cold-start `Down` presses (inputs only,
+    same convention as every other case here) - the row-name assertion
+    that would otherwise pass is then reached with nothing selected,
+    and fails against the pane's own fallback name ("Left pane", no
+    status half), proving the assertion is real.
+    """
+    config_dir = resolve_config_dir()
+    clear_config_dir(config_dir)
+
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch_path = long_path(Path(scratch))
+        left_dir, right_dir = _f257_fixture(scratch_path)
+        _seed_f257_settings(config_dir, left_dir, right_dir)
+
+        with tempfile.TemporaryDirectory() as cwd:
+            proc = launch(binary, [], cwd)
+            try:
+                app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+
+                ok, texts, missing = wait_for_tokens(
+                    win, ["changed.txt", "left-only.txt", "right-only.txt"], timeout_s=READY_TIMEOUT_S
+                )
+                if not ok:
+                    # p07's own finding: a settings-restored initial
+                    # navigation can leave the listing empty even though
+                    # the breadcrumb shows the right path - retried here
+                    # via the same real PathBar "Edit path" affordance,
+                    # once per pane, each committing its own distinct
+                    # root (unlike p07's identical-path retry).
+                    print(
+                        "  initial listing empty after seeding via settings.json - "
+                        "retrying via a real PathBar navigation, once per pane",
+                        file=sys.stderr,
+                    )
+                    more_buttons = find_pane_more_buttons(win)
+                    if len(more_buttons) < 2:
+                        print(f"FAIL: expected 2 pane 'More' buttons, found {len(more_buttons)}", file=sys.stderr)
+                        return 1
+                    for more_btn, target in zip(more_buttons[:2], (left_dir, right_dir)):
+                        edit_item = open_pane_menu_and_click(win, more_btn, "Edit path")
+                        if edit_item is None:
+                            print("FAIL: pane's 'More' menu never showed an 'Edit path' item", file=sys.stderr)
+                            return 1
+                        edit_field = wait_for_first(win, "Edit", timeout_s=LAUNCH_TIMEOUT_S)
+                        if edit_field is None:
+                            print("FAIL: path-edit input never appeared after clicking 'Edit path'", file=sys.stderr)
+                            return 1
+                        try:
+                            set_value_text(edit_field, str(target))
+                        except Exception as exc:  # noqa: BLE001
+                            print(f"FAIL: could not commit the path-edit field: {exc!r}", file=sys.stderr)
+                            return 1
+                    ok, texts, missing = wait_for_tokens(
+                        win, ["changed.txt", "left-only.txt", "right-only.txt"], timeout_s=READY_TIMEOUT_S
+                    )
+                    if not ok:
+                        print(f"FAIL: Explorer never listed the seeded fixture: missing {missing}", file=sys.stderr)
+                        debug_dump(texts)
+                        measure_pane_rows(win)
+                        return 1
+
+                win.set_focus()
+
+                # ── Cold start: Tab reaches a candidate, never a row    ──
+                # ──   before one is selected (F272's own starting point) ──
+                presses, side, aid, name = _f257_press_until_candidate_focused(win, "{TAB}", max_presses=60)
+                if side is None:
+                    print("FAIL: Tab never reached a row or pane fallback within 60 presses", file=sys.stderr)
+                    measure_pane_rows(win)
+                    return 1
+                print(f"  Tab reached a candidate after {presses} press(es): side={side} aid={aid!r} name={name!r}", file=sys.stderr)
+                if side != "left" or aid != "explorer-tree-fallback-left":
+                    print(
+                        f"FAIL: the first candidate Tab reaches must be the left pane's own fallback "
+                        f"(cold start, nothing selected yet) - got side={side!r} aid={aid!r}",
+                        file=sys.stderr,
+                    )
+                    return 1
+
+                # ── F272 + decision 5: three Downs, each one press, each ──
+                # ──   its own real focus change onto a different left   ──
+                # ──   row carrying "file name, status" - round 4 (review ──
+                # ──   382): a retry-until-focused loop here would hide  ──
+                # ──   the exact miss round 3's own product fix catches, ──
+                # ──   so every press is checked, not just the last      ──
+                seen_names = []
+                prev_aid = aid  # the left fallback Tab just reached, cold
+                if not break_mode:
+                    for i in range(3):
+                        d_side, d_aid, d_name = _f257_press_once_and_wait(win, "{DOWN}")
+                        if d_side is None:
+                            print(f"FAIL: Down #{i + 1} produced no focus change at all within the poll budget", file=sys.stderr)
+                            return 1
+                        if d_side != "left":
+                            print(f"FAIL: Down #{i + 1} did not land on a left-pane candidate (got {d_side!r})", file=sys.stderr)
+                            return 1
+                        if d_aid == prev_aid:
+                            print(
+                                f"FAIL: Down #{i + 1} left focus on the same candidate as before "
+                                f"({d_aid!r}) - the selection may have moved but focus did not follow it, "
+                                f"exactly the round 3 defect this case must catch",
+                                file=sys.stderr,
+                            )
+                            return 1
+                        if not d_name or ", " not in d_name:
+                            print(f"FAIL: Down #{i + 1}'s row name does not carry 'file name, status' (got {d_name!r})", file=sys.stderr)
+                            return 1
+                        print(f"  Down #{i + 1}: aid={d_aid!r} name={d_name!r}", file=sys.stderr)
+                        seen_names.append(d_name)
+                        prev_aid = d_aid
+                last_name = seen_names[-1] if seen_names else name
+                if not last_name or ", " not in last_name:
+                    print(
+                        f"FAIL: the selected left row's own name does not carry 'file name, status' "
+                        f"(got {last_name!r}) - break_mode={break_mode}",
+                        file=sys.stderr,
+                    )
+                    return 1
+
+                # ── Decision 2 (review 380 finding 1): one Tab stop     ──
+                # ──   per pane - one press jumps straight to the right  ──
+                # ──   pane's own stop, not an intermediate control       ──
+                side, aid, name = _f257_press_once_and_wait(win, "{TAB}")
+                if side != "right":
+                    print(f"FAIL: Tab from the selected left row did not reach the right pane (got side={side!r} aid={aid!r})", file=sys.stderr)
+                    return 1
+                print(f"  Tab reached the right pane: aid={aid!r} name={name!r}", file=sys.stderr)
+
+                # ── F6 (zero events on its own, same as Linux) + one     ──
+                # ──   Down on the now-focused right pane                 ──
+                win.type_keys("{F6}")
+                time.sleep(0.3)
+                still_side, still_aid, still_name = _f257_find_focused_candidate(win)
+                if still_side != side or still_aid != aid:
+                    print(
+                        f"FAIL: F6 alone moved real focus (was side={side!r} aid={aid!r}, "
+                        f"now side={still_side!r} aid={still_aid!r}) - it must only flip which pane "
+                        f"the next arrow key acts on",
+                        file=sys.stderr,
+                    )
+                    return 1
+                r_side, r_aid, r_name = _f257_press_once_and_wait(win, "{DOWN}")
+                if r_side != "right":
+                    print(f"FAIL: Down after F6 did not land on a right-pane candidate (got {r_side!r})", file=sys.stderr)
+                    return 1
+                if r_aid == aid:
+                    print(f"FAIL: Down after F6 left focus on the same candidate as before ({r_aid!r})", file=sys.stderr)
+                    return 1
+                if not r_name or ", " not in r_name:
+                    print(f"FAIL: the right pane's selected row name does not carry 'file name, status' (got {r_name!r})", file=sys.stderr)
+                    return 1
+                print(f"  Down on the right pane: aid={r_aid!r} name={r_name!r}", file=sys.stderr)
+            except RuntimeError as exc:
+                print(f"FAIL: {exc}", file=sys.stderr)
+                return 1
+            finally:
+                terminate(proc)
+
+    print(
+        "OK: Tab reaches the left pane's own fallback cold; three Downs each select a row and "
+        "move real keyboard focus onto it, carrying its own 'file name, status'; Tab reaches the "
+        "right pane's own single stop; F6 alone moves no focus; Down on the right pane then does "
+        "the same. Verify's own keyboard reachability not exercised here (see docstring)."
+    )
+    return 0
+
+
 # ── P11 — Keyboard and modal safety (M5-C) ──────────────────────────────────
 
 
@@ -7564,6 +7929,7 @@ CASES = {
     "p05": p05,
     "p06": p06,
     "p07": p07,
+    "f257": f257,
     "p08": p08,
     "p09": p09,
     "p10": p10,
