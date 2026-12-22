@@ -171,11 +171,14 @@ pub fn ExplorerTree(
             onkeydown: move |e: Event<KeyboardData>| {
                 use dioxus_swdir_tree::keyboard::{Modifiers as CM, handle_key};
 
-                if e.key() == Key::F6 {
-                    e.prevent_default();
-                    // Drop read guard before calling set (E0502).
-                    let next = focused_pane.read().toggle();
-                    focused_pane.set(next);
+                if dispatch_f6(
+                    &e,
+                    focused_pane,
+                    left_selected_id_for_tab.clone(),
+                    right_selected_id_for_tab.clone(),
+                )
+                .is_some()
+                {
                     return;
                 }
                 if dispatch_tab_between_panes(
@@ -345,6 +348,13 @@ pub fn ExplorerTree(
                                                 on_select: move |_| {
                                                     tree_l.write().on_selected(&p_sel, is_dir, SelectionMode::Replace);
                                                     left_pick.set(Some(if is_dir { PickKind::Dir(p_sel.clone()) } else { PickKind::File(p_sel.clone()) }));
+                                                    // Handoff 141 round 6 (F257, review 384): a
+                                                    // click moves real DOM focus here (the
+                                                    // selection effect above does that already),
+                                                    // but nothing moved `focused_pane` to match -
+                                                    // the same focus/active-pane disagreement F6
+                                                    // had, reached a different way.
+                                                    focused_pane.set(FocusedPane::Left);
                                                 },
                                                 on_dblclick: move |_| {
                                                     if is_dir {
@@ -424,6 +434,9 @@ pub fn ExplorerTree(
                                                 on_select: move |_| {
                                                     tree_r.write().on_selected(&p_sel, is_dir, SelectionMode::Replace);
                                                     right_pick.set(Some(if is_dir { PickKind::Dir(p_sel.clone()) } else { PickKind::File(p_sel.clone()) }));
+                                                    // Handoff 141 round 6 (F257, review 384): see
+                                                    // the left pane's own on_select for why.
+                                                    focused_pane.set(FocusedPane::Right);
                                                 },
                                                 on_dblclick: move |_| {
                                                     if is_dir {
@@ -682,6 +695,80 @@ mod dblclick_tests {
     }
 }
 
+/// Handoff 141 round 6 (F257, review 384): `pane`'s own entry point - its
+/// selected row, or its named `.sr-only` stop while nothing is selected.
+/// Pure, so the id each pane/selection combination resolves to is tested
+/// directly rather than only through the async focus move it feeds.
+fn pane_entry_point_id(
+    pane: FocusedPane,
+    left_selected_id: &Option<String>,
+    right_selected_id: &Option<String>,
+) -> String {
+    match pane {
+        FocusedPane::Left => left_selected_id
+            .clone()
+            .unwrap_or_else(|| "explorer-tree-fallback-left".to_string()),
+        FocusedPane::Right => right_selected_id
+            .clone()
+            .unwrap_or_else(|| "explorer-tree-fallback-right".to_string()),
+    }
+}
+
+/// Handoff 141 round 6 (F257, review 384): moves both `focused_pane` and
+/// real DOM focus to `pane`'s own entry point, so the two can never
+/// disagree. Shared by F6 (`dispatch_f6`, a direct pane switch) and Tab's
+/// own forward jump (below): before this, F6 flipped `focused_pane`
+/// alone, so a screen reader announced the new pane's name while arrow
+/// keys kept acting on the pane that still held real focus. Returns the
+/// id it moved focus to, so a caller (or a test) can tell a removed focus
+/// move apart from one that only flips the signal.
+fn jump_focus_to_pane(
+    mut focused_pane: Signal<FocusedPane>,
+    pane: FocusedPane,
+    left_selected_id: Option<String>,
+    right_selected_id: Option<String>,
+) -> String {
+    focused_pane.set(pane);
+    let target = pane_entry_point_id(pane, &left_selected_id, &right_selected_id);
+    spawn(focus_row_by_id(target.clone()));
+    target
+}
+
+/// Handoff 141 round 6 (F257, review 384): F6 switches which pane the
+/// next arrow key acts on. It used to flip `focused_pane` alone, leaving
+/// real DOM focus wherever it already sat - a screen reader announced the
+/// new pane's name while arrow keys kept acting on the pane that still
+/// held real focus (review 384's own diagnosis of the Windows case's
+/// failure). `jump_focus_to_pane` is the same function Tab's own forward
+/// jump uses (below), so F6 and Tab land on the same target and can't
+/// disagree.
+///
+/// Returns `None` when `e` is not `F6` (unhandled, mirroring
+/// `dispatch_tab_between_panes`'s own `bool`); otherwise `Some` of the id
+/// focus moved to - a caller only needs `.is_some()`, but a test can then
+/// tell "flipped the pane" apart from "and moved focus to the right id",
+/// which an F6 that kept only the old flip would get right by accident.
+fn dispatch_f6(
+    e: &Event<KeyboardData>,
+    focused_pane: Signal<FocusedPane>,
+    left_selected_id: Option<String>,
+    right_selected_id: Option<String>,
+) -> Option<String> {
+    if e.key() != Key::F6 {
+        return None;
+    }
+    e.prevent_default();
+    // Drop the read guard before `jump_focus_to_pane` writes `focused_pane`
+    // (E0502).
+    let next = focused_pane.read().toggle();
+    Some(jump_focus_to_pane(
+        focused_pane,
+        next,
+        left_selected_id,
+        right_selected_id,
+    ))
+}
+
 /// Handoff 141 stage 2 (F257, decision 2; round 2, review 380 finding 1):
 /// a pane's Tab group is its own stop (the selected row, or its
 /// `.sr-only` fallback), plus the focusable control inside that stop's
@@ -754,10 +841,12 @@ fn dispatch_tab_between_panes(
             return true;
         }
         e.prevent_default();
-        focused_pane.set(FocusedPane::Right);
-        let target =
-            right_selected_id.unwrap_or_else(|| "explorer-tree-fallback-right".to_string());
-        spawn(focus_row_by_id(target));
+        jump_focus_to_pane(
+            focused_pane,
+            FocusedPane::Right,
+            left_selected_id,
+            right_selected_id,
+        );
         return true;
     }
 
@@ -1646,6 +1735,125 @@ mod tests {
         assert_ne!(
             focus_row_script("tree-row-l-one"),
             focus_row_script("tree-row-l-two")
+        );
+    }
+
+    /// Handoff 141 round 6 (F257, review 384): the id F6/Tab's jump moves
+    /// focus to is the destination pane's own selected row, never the
+    /// other pane's, cold or selected. Falsify by swapping which side's
+    /// id this reads for `FocusedPane::Left`/`Right`: this fails.
+    #[test]
+    fn pane_entry_point_prefers_the_selected_row_over_the_fallback_stop() {
+        let left = Some("left-row".to_string());
+        let right = Some("right-row".to_string());
+        assert_eq!(
+            pane_entry_point_id(FocusedPane::Left, &left, &right),
+            "left-row"
+        );
+        assert_eq!(
+            pane_entry_point_id(FocusedPane::Right, &left, &right),
+            "right-row"
+        );
+    }
+
+    /// Cold (nothing selected on that side): falls back to the pane's own
+    /// named stop, never the other pane's.
+    #[test]
+    fn pane_entry_point_falls_back_to_the_panes_own_stop_when_cold() {
+        assert_eq!(
+            pane_entry_point_id(FocusedPane::Left, &None, &None),
+            "explorer-tree-fallback-left"
+        );
+        assert_eq!(
+            pane_entry_point_id(FocusedPane::Right, &None, &None),
+            "explorer-tree-fallback-right"
+        );
+    }
+
+    fn run_f6(
+        side: FocusedPane,
+        left_selected_id: Option<&str>,
+        right_selected_id: Option<&str>,
+    ) -> (Option<String>, FocusedPane) {
+        with_test_store(|_store| {
+            let focused_pane = Signal::new_in_scope(side, ScopeId::ROOT);
+            let e = key_event(Key::F6, Modifiers::empty());
+            let target = dioxus_core::Runtime::current().in_scope(ScopeId::ROOT, || {
+                dispatch_f6(
+                    &e,
+                    focused_pane,
+                    left_selected_id.map(String::from),
+                    right_selected_id.map(String::from),
+                )
+            });
+            (target, *focused_pane.read())
+        })
+    }
+
+    /// Review 384's own diagnosis: Tab's forward jump already set
+    /// `focused_pane` to Right, so the case's `F6` flipped it back to
+    /// Left while real focus stayed on the right pane's stop — focus and
+    /// the active pane disagreed. Asserting the *target id*, not only
+    /// `focused_pane`, is what makes this falsifiable: reverting `F6` to
+    /// its old `focused_pane.set(next)`-only behavior would still flip the
+    /// pane correctly here, so only checking `side` would pass by
+    /// accident. Falsify by dropping `jump_focus_to_pane`'s call from
+    /// `dispatch_f6` (returning `Some(String::new())` or similar instead):
+    /// this fails.
+    #[test]
+    fn f6_from_the_left_pane_moves_focus_to_the_right_panes_stop_when_cold() {
+        let (target, side) = run_f6(FocusedPane::Left, None, None);
+        assert_eq!(target.as_deref(), Some("explorer-tree-fallback-right"));
+        assert_eq!(side, FocusedPane::Right);
+    }
+
+    /// Same, from the right pane, cold.
+    #[test]
+    fn f6_from_the_right_pane_moves_focus_to_the_left_panes_stop_when_cold() {
+        let (target, side) = run_f6(FocusedPane::Right, None, None);
+        assert_eq!(target.as_deref(), Some("explorer-tree-fallback-left"));
+        assert_eq!(side, FocusedPane::Left);
+    }
+
+    /// With a row already selected on the destination side, F6 must land
+    /// on that row, not the stop - the exact id
+    /// `pane_entry_point_prefers_the_selected_row_over_the_fallback_stop`
+    /// already covers in isolation; this is the same thing reached through
+    /// `dispatch_f6` itself.
+    #[test]
+    fn f6_from_the_left_pane_moves_focus_to_the_right_panes_selected_row() {
+        let (target, side) = run_f6(FocusedPane::Left, None, Some("right-row"));
+        assert_eq!(target.as_deref(), Some("right-row"));
+        assert_eq!(side, FocusedPane::Right);
+    }
+
+    /// Same, from the right pane, landing on the left pane's own selected
+    /// row.
+    #[test]
+    fn f6_from_the_right_pane_moves_focus_to_the_left_panes_selected_row() {
+        let (target, side) = run_f6(FocusedPane::Right, Some("left-row"), None);
+        assert_eq!(target.as_deref(), Some("left-row"));
+        assert_eq!(side, FocusedPane::Left);
+    }
+
+    /// A key other than F6 is not this binding's concern.
+    #[test]
+    fn a_key_other_than_f6_is_not_this_bindings_concern() {
+        let (target, side) = with_test_store(|_store| {
+            let focused_pane = Signal::new_in_scope(FocusedPane::Left, ScopeId::ROOT);
+            let e = key_event(Key::ArrowDown, Modifiers::empty());
+            let target = dioxus_core::Runtime::current()
+                .in_scope(ScopeId::ROOT, || dispatch_f6(&e, focused_pane, None, None));
+            (target, *focused_pane.read())
+        });
+        assert_eq!(
+            target, None,
+            "a non-F6 key must not be claimed by this binding"
+        );
+        assert_eq!(
+            side,
+            FocusedPane::Left,
+            "and must not move the focused pane"
         );
     }
 
