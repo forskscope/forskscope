@@ -4138,7 +4138,7 @@ def _f257_press_until_candidate_focused(win, key, max_presses, poll_s=0.3, settl
     return None, None, None, None
 
 
-def _f257_press_once_and_wait(win, key, poll_s=0.3, settle_polls=6):
+def _f257_press_once_and_wait(win, key, prev_aid, poll_s=0.3, settle_polls=6):
     """Round 4 (F257, review 382): sends `key` to `win` exactly **once**,
     then polls up to `settle_polls` times for one of this handoff's own
     candidates to report `HasKeyboardFocus`. `None, None, None` if the
@@ -4158,12 +4158,18 @@ def _f257_press_once_and_wait(win, key, poll_s=0.3, settle_polls=6):
     resend. This helper and every call site below it only asks once,
     wait once."""
     win.type_keys(key)
+    # Review 383: wait for focus to *leave* `prev_aid`, not for any candidate
+    # to hold it - the one focused before the press still holds it at the
+    # first poll if the move lands a little late, which would read as a
+    # false "same candidate" FAIL. Still one press; a miss still returns the
+    # unchanged candidate, which every call site rejects.
+    side = aid = name = None
     for _ in range(settle_polls):
         time.sleep(poll_s)
         side, aid, name = _f257_find_focused_candidate(win)
-        if side is not None:
+        if side is not None and aid != prev_aid:
             return side, aid, name
-    return None, None, None
+    return side, aid, name
 
 
 def f257(binary, break_mode=False):
@@ -4321,7 +4327,7 @@ def f257(binary, break_mode=False):
                 prev_aid = aid  # the left fallback Tab just reached, cold
                 if not break_mode:
                     for i in range(3):
-                        d_side, d_aid, d_name = _f257_press_once_and_wait(win, "{DOWN}")
+                        d_side, d_aid, d_name = _f257_press_once_and_wait(win, "{DOWN}", prev_aid)
                         if d_side is None:
                             print(f"FAIL: Down #{i + 1} produced no focus change at all within the poll budget", file=sys.stderr)
                             return 1
@@ -4354,7 +4360,7 @@ def f257(binary, break_mode=False):
                 # ── Decision 2 (review 380 finding 1): one Tab stop     ──
                 # ──   per pane - one press jumps straight to the right  ──
                 # ──   pane's own stop, not an intermediate control       ──
-                side, aid, name = _f257_press_once_and_wait(win, "{TAB}")
+                side, aid, name = _f257_press_once_and_wait(win, "{TAB}", prev_aid)
                 if side != "right":
                     print(f"FAIL: Tab from the selected left row did not reach the right pane (got side={side!r} aid={aid!r})", file=sys.stderr)
                     return 1
@@ -4373,7 +4379,7 @@ def f257(binary, break_mode=False):
                         file=sys.stderr,
                     )
                     return 1
-                r_side, r_aid, r_name = _f257_press_once_and_wait(win, "{DOWN}")
+                r_side, r_aid, r_name = _f257_press_once_and_wait(win, "{DOWN}", aid)
                 if r_side != "right":
                     print(f"FAIL: Down after F6 did not land on a right-pane candidate (got {r_side!r})", file=sys.stderr)
                     return 1
