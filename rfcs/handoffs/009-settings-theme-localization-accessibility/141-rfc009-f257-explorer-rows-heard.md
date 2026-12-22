@@ -241,3 +241,49 @@ Amend 1 and 2 into `80bdd02e`. Then step 3 live on Linux, and commit 4. Reply wi
 push the product and the case together, and you dispatch.
 
 **Reply:** `.git-exclude/review-request/230b-f257-stage-2-round-2.md`.
+
+## Stage 2, round 3 (2026-12-22, after reply 230b and review 381)
+
+Neither commit is pushed. Findings 1 (Verify's Tab order) and 2 (the guide) are right.
+
+### The "dropped keys" are not dropped: focus fails to follow the selection
+
+Your own logs show it. After every miss, the next press lands **two rows on**:
+- `05-full-x11-n5-fixedpid.log` and `14-full-x11-final.log`: binary.bin, then a miss (`now=null`),
+  then **left-only.txt**. changed.txt is skipped.
+- `03-full-wayland-n5.log`: bigmatch.bin, then a miss, then **changed.txt**. binary.bin is
+  skipped.
+
+So the key arrived and the selection moved. What failed was the focus move to the new row,
+and focus went somewhere outside the rows. That's an F257 defect, not the harness: a
+screen-reader user hears nothing for that press, which is exactly what this handoff fixes.
+The cold-start "seed Down" (still on the "Left pane" stop afterwards) needs the same
+explanation.
+
+**To do:**
+1. **At a miss, log what has focus:** AT-SPI's focused object for the whole app, not just among
+   the candidates, and `document.activeElement` (id, class) through a debug-only probe. Find the
+   cause in the focus-follow code (the render-body `RefCell` and the `focus()` eval's timing
+   against the re-render), and fix it in the F257 commit.
+2. **Unit-test the cause** if it has a pure part. Otherwise, explain why a live check is the
+   only proof.
+3. **Proof:**
+   - 10 single `Down` presses from a selected row, each a focus event on **the next** row,
+     10 of 10, on one backend (say which);
+   - the cold start: Tab to the pane's stop, then three `Down` presses, each announced
+     "name, status", 3 of 3;
+   - Verify's Tab order and `F6`, as in this round.
+4. Keep logging the compositor focus check; it's what settled this.
+
+### Windows case
+
+Accepted as written. A `MetadataMatch` row stays out, as you explained. It's pushed with the
+product.
+
+### Related, not yours yet
+
+The owner asked about the row's right-end icons. Handoff 154 (F273: the `bin` badge's position,
+and the Verify row's height and icon shift) goes in `.git-exclude/tasks/dev-team/`. Start it
+after F257 is pushed.
+
+**Reply:** `.git-exclude/review-request/230c-f257-stage-2-round-3.md`.
