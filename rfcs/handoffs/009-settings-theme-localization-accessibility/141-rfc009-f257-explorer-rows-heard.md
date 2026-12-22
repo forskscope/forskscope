@@ -338,3 +338,48 @@ too, but take them one at a time: F273 first, because it's small.
   word.
 
 **Reply:** `.git-exclude/review-request/230e-f257-windows-runs.md`.
+
+## Stage 2, round 6 (2026-12-23, after reply 230e and review 384)
+
+**The normal run's failure is a product defect, and the case caught it correctly.**
+- `dispatch_tab_between_panes` already sets `focused_pane` to Right when Tab reaches the right
+  pane's stop.
+- The case's `F6` then flips it back to **Left**, while DOM focus stays on the right pane's
+  stop.
+- `Down` then acts on the left pane. Its selection is on `left-only.txt`, the left pane's last
+  row in this fixture, so nothing moves. The case reads focus still on
+  `explorer-tree-fallback-right`.
+
+With focus that a screen reader follows, **`F6` that changes the active pane without moving
+focus leaves them disagreeing.** The user hears "Right pane", and the arrow keys act on the
+left. In stage 1 that was harmless, because nothing was announced. Now it isn't.
+
+**Decision: `F6` moves focus to the other pane's stop,** the same target Tab's jump uses (that
+pane's selected row, or its named stop while nothing is selected), and sets `focused_pane`
+with it. One function serves both Tab's jump and `F6`. The keyboard guide's `F6` line: quote
+it, and change it only if it says focus stays put.
+
+**Also:**
+- Whenever a row is focused (a click included), `focused_pane` names that row's pane, so focus
+  and the active pane can't disagree. Say which code path already guarantees it, or add it.
+- **Unit tests:** `F6` from each pane, cold and selected. Falsify: remove the focus move from
+  `F6`, and a test fails.
+- **Linux live, 3 of 3, one press per key:**
+  - Tab to the right stop, then `F6`: focus lands on the left pane's selected row, and its
+    name is announced.
+  - `F6` again: focus returns to the right stop.
+  - `Down`: the right pane's first row, "name, status".
+  - Keep the compositor check before each key, and the XDG listing.
+- **Windows case:**
+  - Replace "F6 alone moves no focus" with the sequence above: `F6` lands on the left
+    pane's selected row (by `aid`), then `F6` returns to the right stop, then `Down` lands on a
+    right row.
+  - `--break` unchanged.
+  - Commit the case separately. I push both, and you dispatch normal and `--break` on the new
+    `build_ref`.
+
+Different `BINARY-IDENTITY` hashes for the same `build_ref` on two runners are expected:
+Windows builds here aren't reproducible byte for byte. Each run's line identifies its own
+binary, which is all it's for.
+
+**Reply:** `.git-exclude/review-request/230f-f257-f6-moves-focus.md`.
