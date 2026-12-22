@@ -287,3 +287,36 @@ and the Verify row's height and icon shift) goes in `.git-exclude/tasks/dev-team
 after F257 is pushed.
 
 **Reply:** `.git-exclude/review-request/230c-f257-stage-2-round-3.md`.
+
+## Stage 2, round 4 (2026-12-22, after reply 230c and review 382)
+
+**The product is pushed** as `c9fe5d54`, unchanged from `778df857`.
+- **The cause was found** (a cold `Home` selected the tree's hidden root), and
+  `skip_root_selection` fixes it, with tests.
+- **Linux:** 10/10, cold start 3/3, Verify's Tab order and `F6` pass.
+- **The row ids are hashed,** so no file name can reach the focus script.
+- **One correction to the record:** `focus_row_script`'s guard and retry was added in *this*
+  round (it isn't in `29fedf22`), not "already fixed and proven last round". It's what fixed
+  review 381's focus-not-following misses. Say so in the next reply, so the record is right.
+
+**The Windows case (`5edb3b03`) is not pushed.** I accepted it in round 3 without reading
+closely enough; my miss. Two changes:
+1. **Each `Down` is one press,** not `_f257_press_until_candidate_focused(..., max_presses=5)`.
+   Retrying until something has focus hides exactly the miss this round fixed. Press once,
+   wait for the focus change (bounded), and fail if it doesn't come.
+2. **Check every press, not just the last:**
+   - each focused element is a left-pane row;
+   - it's a different row from the one before, in order;
+   - its name has the "file name, status" shape.
+
+   Under `--break`, the presses are still omitted, so the cold stop's own name fails the check.
+
+Keep the press-until loop only where the number of stops is unknown (Tab into the Explorer
+from the window's start). Amend `5edb3b03`, run the case's own syntax and lint checks, and
+reply. I push it, and you dispatch normal and `--break` on `build_ref` =
+the full SHA of `c9fe5d54`. Quote each run's `BINARY-IDENTITY:` line.
+
+**Reply:** `.git-exclude/review-request/230d-f257-windows-case.md`.
+
+**Next:** handoff 154 (F273) can start now; F257's row code is on `main`. Handoff 145 Part 3
+too, but take them one at a time: F273 first, because it's small.
