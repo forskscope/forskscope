@@ -223,6 +223,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-095 §5, the listing's screenshots and icon (handoff 092)](./handoffs/095-flatpak-on-flathub/092-rfc095-flathub-listing-assets.md)
 - [RFC-095 §5, the listing's screenshots retaken for `0.198.1` (handoff 100)](./handoffs/095-flatpak-on-flathub/100-rfc095-flathub-screenshots-for-0198.md)
 - [RFC-095 §5, the listing and README screenshots for `0.202.0` (handoff 120)](./handoffs/095-flatpak-on-flathub/120-rfc095-screenshot-refresh.md)
+- [RFC-095 §5, the desktop entry is validated and matches the window (handoff 155)](./handoffs/095-flatpak-on-flathub/155-rfc095-desktop-entry-matches-the-window.md)
 - [RFC-096 one program (handoff 091)](./handoffs/096-one-program-the-app-and-its-commands/091-rfc096-one-program.md)
 - [RFC-097 stage 1, text size (handoff 095)](./handoffs/097-readable-for-everyone/095-rfc097-stage-1-text-size.md)
 - [RFC-097 stage 3, visible controls (handoff 097)](./handoffs/097-readable-for-everyone/097-rfc097-stage-3-visible-controls.md)
