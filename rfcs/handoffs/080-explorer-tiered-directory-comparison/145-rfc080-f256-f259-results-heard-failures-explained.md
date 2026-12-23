@@ -451,3 +451,65 @@ until it's green. Fix the cause, then 3 of 3 per scene, all four scenes, on one 
 If the product changes, I push it first.
 
 **Reply:** `.git-exclude/review-request/234h-f256-f259-round-8.md`.
+
+## Round 9 (2026-12-23, after reply 234h and review 393)
+
+The timelines were what was missing, and they answer `cancelled`. Not the way the reply reads
+them, though.
+
+### 1. `cancelled`: no defect shown
+
+The rule is "never announced if its epoch is no longer current". The epoch changes when a pane's
+path actually changes, not when the navigation starts.
+- **Runs 2 and 3:** "1200 different" at about 2,600 ms, before `navigate_left` started. That's a
+  legitimate announcement.
+- **Run 1:** "1200 different" at 10,890 ms. `navigate_left` ran from 9,077 to 16,515 ms, and you
+  report the retry loop: early attempts didn't move the pane. So at 10,890 ms the left pane was
+  very likely still on `cancel-left`, under the current epoch. That's legitimate too, unless the
+  pane had already moved by then.
+
+So the scene never navigated while the batch was still open. The 1,200 small pairs settle fast,
+and during the settle the UI is starved (F275), which delays the click.
+
+**Fix the scene, not the product:**
+- **Few, slow digests instead of many fast ones:** about 32 pairs of identical 48 MiB files,
+  under the 64 MiB automatic cap. Each digest reads 96 MiB. There are only 32 results, so the UI
+  isn't starved, and the navigation lands while the reads are in flight.
+- **Record the landing time:** each attempt's readback, with its timestamp. The landing time is
+  the first readback that shows the destination.
+- **Pass:** no announcement of the backlog's counts after the left pane landed, and exactly one
+  "1 different" after both landed. Before navigation, there must be no backlog announcement at
+  all (the timeline proves it's in flight). If there is one, the run is invalid, not a pass.
+- If an old count does appear after landing, that's the product defect. Report it with the
+  timeline.
+
+### 2. Dropped `LiveRegionChanged` events: measure, as F242 did
+
+You showed a run where the text sat in the tree, set once, and the event never arrived (in
+`normal` too). The product can't do more than set the text. Whether UIA delivers it is the
+platform's part, and handoff 137 measured exactly this kind of thing for F242. So:
+- **A run passes when:**
+  - the tree-walk shows the expected text;
+  - there's never a wrong text;
+  - there are **at most** one event per announcement (no duplicates), each with the right text.
+- **Delivery is a separate number:** events received out of announcements made, per scene,
+  over **5 runs per scene** (one dispatch with a larger matrix is fine).
+- If delivery is below 100 %, `known-limitations.md`'s Windows line says the summary is set once
+  but a screen reader may occasionally not receive it, with the measured rate. Don't guess
+  Narrator's behavior.
+- `nothing_to_read` and the new `cancelled` also check that no **wrong** event ever arrives.
+
+### 3. The Linux path-edit field: check before calling it a regression
+
+`is_editable_text: False` on the element you found may mean it's the wrong element (a label or
+a wrapper), not the input. Report:
+- its role, name, and its children;
+- whether the real `<input>` appears as role `entry` anywhere under the path bar after
+  "Edit path";
+- **the last release where `f235`'s method worked.** Run that release's binary if that's
+  practical.
+
+If the input really doesn't expose `EditableText`, that's an accessibility finding: a screen
+reader couldn't edit the path the usual way. Report it, and I'll register it.
+
+**Reply:** `.git-exclude/review-request/234i-f256-f259-round-9.md`.
