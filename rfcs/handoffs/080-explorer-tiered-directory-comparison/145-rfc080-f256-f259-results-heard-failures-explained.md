@@ -393,3 +393,61 @@ Then the four scenes, 3 of 3 each, on `build_ref` 2ec85fdc. The scratch branch c
 probe and its workflow; delete it afterwards.
 
 **Reply:** `.git-exclude/review-request/234g-f256-f259-round-7.md`, with both Windows results.
+
+## Round 8 (2026-12-23, after reply 234g and review 392)
+
+**"In use" is proven on Windows.**
+- Run 51312361604: the row reads "locked.txt, Comparison failed: another program has the left
+  file locked".
+- Its `--break` run, 51312375587, failed at the same assertion.
+
+All three real errors now have evidence: permission and gone on Linux, in use on Windows.
+
+**The probe:**
+- The event read was fixed with a walk from `sender`.
+- `time.sleep` under a listener became `PumpEvents`.
+- The zero point was moved.
+- `normal` and `nothing_to_read` pass 3 of 3.
+
+`sequential` (1/3) and `cancelled` (0/3) can't be judged yet: the logs don't say *when* things
+happened.
+
+### 1. A timeline for every run
+
+For each run, write one ordered, timestamped list (ms since the zero point). It should hold:
+- every `LiveRegionChanged` event and its text;
+- every action: start and end, and for navigation, the pane's path text read back after it;
+- **an independent tree-walk of the live region every 250 ms,** logged only when the text
+  changes.
+
+The poll tells "the product never announced" apart from "it announced, but the event didn't
+reach us".
+
+### 2. `cancelled`: settle the product question on Linux first
+
+My reading of run 1: the 48-pair fixture settles in about 2 s. Since the zero point moved, the
+backlog's own legitimate announcement, made **before** navigation, lands in
+`events_after_action`. So "48 different" is probably the scene's bookkeeping, not a stale batch
+announcing. Runs 2 and 3 heard nothing after navigating, which is the opposite question: was
+the new pair ever announced?
+- **On Linux (AT-SPI, cheap):**
+  - a backlog large enough to still be running when you navigate (the 1,200-pair fixture);
+  - navigate both panes to a one-different pair;
+  - read the region over time.
+- **Expect:** never the backlog's counts, and exactly "1 different" once. If the old batch's
+  counts appear after navigation, or the new pair is never announced, that's a product defect.
+  Report it with the timeline, and don't fix it yet.
+- **Then on Windows,** use a fixture that is provably still in flight at the moment you
+  navigate. Check it from the timeline: no backlog announcement before the navigation starts.
+
+### 3. `sequential`: why the backlog's announcement didn't arrive
+
+From the timeline and the poll: was the text in the tree while the event was missing, or was
+it never set? If the text was set and no event came, the probe misses events, and that's to be
+fixed in the probe. If it was never set, that's the product: report it.
+
+**Two things stay as they are:** a scene's pass needs the event count, and you can't re-run
+until it's green. Fix the cause, then 3 of 3 per scene, all four scenes, on one `build_ref`.
+If the product changes, I push it first.
+
+**Reply:** `.git-exclude/review-request/234h-f256-f259-round-8.md`.
