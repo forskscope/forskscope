@@ -513,3 +513,63 @@ If the input really doesn't expose `EditableText`, that's an accessibility findi
 reader couldn't edit the path the usual way. Report it, and I'll register it.
 
 **Reply:** `.git-exclude/review-request/234i-f256-f259-round-9.md`.
+
+## Round 10 (2026-12-24, after reply 234i and review 394)
+
+### 1. `cancelled`: accepted
+
+Graded at the landing time, with invalid runs excluded rather than counted. Two valid runs
+passed, and in no run, valid or not, did an old count appear after landing. Together with the
+unit test for the stale-epoch rule, that's enough. F275's starvation is why a longer live window
+isn't practical.
+
+### 2. The 75 % is not ready to publish: check the timing first
+
+The misses look tied to **when** the summary fires, not to the summary itself:
+- `normal` delivered 2 of 5, and its summary fires a few seconds after launch;
+- `cancelled`'s new-pair announcement, late in the run, delivered 5 of 5;
+- the other live regions on that same page were measured 3 of 3 "while ForskScope is the active
+  window".
+
+WebView2 may still be building its accessibility tree, or the window may not yet be in the
+foreground, when the listener attaches. Then the miss belongs to the probe's startup, not to
+what a user with a screen reader already running experiences.
+
+**Measure it:**
+- **Tabulate every expected event,** from the JSONL you have: its time since launch, its time
+  since the listener attached, whether ForskScope was the foreground window then (log
+  `GetForegroundWindow` against the app's window), and whether it was delivered.
+- **Add one scene, `late`:** launch with panes that have nothing to compare, attach the
+  listener, wait until the window is foreground and the tree answers a query, then navigate both
+  panes to the 1-different/1-identical pair. Expect exactly one event. 5 runs.
+
+**Then the docs:**
+- If `late` is 5 of 5 and the misses all came early: the summary is announced (measured n of n).
+  Add the early-launch exception only if a real user could hit it, and say so plainly.
+- If late events drop too: give the measured rate.
+
+### 3. The known-limitations paragraph (`ebaa0280`, not pushed)
+
+Rewrite it whatever the numbers show:
+- **Remove the stale sentence.** "Each row's own status is still carried only as its status
+  icon's name … not read aloud on its own" has been false since F257: the icon is hidden, and the
+  row's name carries the status.
+- **User words.** No "UI Automation event", "live region's own text" or "debug build". Say what
+  a person hears, for example "occasionally isn't announced".
+- **One measurement clause,** like the paragraph's others ("measured …, N runs out of M").
+- **Keep it in this paragraph's order:** Windows facts with the other Windows facts. The final
+  sentence about Linux stays true.
+
+Quote the new paragraph in full in the reply.
+
+### 4. The Linux path field: one more fact
+
+It's the real input, and review 233 already knew WebKitGTK doesn't give it `EditableText`. Before
+I register anything:
+- **Its states:** is `EDITABLE` there? (Typing into a focused field reaches the page through the
+  keyboard, whatever the interface says.)
+- **The app's other text fields** (the Explorer's Filter, file search): do any of them expose
+  `EditableText`? If none do, it's the engine, and only tools that edit programmatically are
+  affected. If ours differs from the others, it's ours.
+
+**Reply:** `.git-exclude/review-request/234j-f256-f259-round-10.md`.
