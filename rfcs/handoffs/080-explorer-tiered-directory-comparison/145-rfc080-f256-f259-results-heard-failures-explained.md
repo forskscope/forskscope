@@ -147,3 +147,72 @@ documents still come with Part 3.
 **Part 3 still waits for handoff 141's stage 2.** I'm reviewing report 230 (F257) now.
 
 **Reply:** `.git-exclude/review-request/234a-f256-f259-round-2.md`.
+
+## Round 3 (2026-12-23, after reply 234b and review 387)
+
+`3504650e` is **not pushed yet.** The row labels, the docs and the Linux observations are right
+(permission and gone, both with tooltip = name; the gone race was made reliable honestly). The
+folder-row report is clear: no folder row reaches `Error` today. One change to the batch, then
+the Windows runs.
+
+### 1. A later pass under the same epoch joins the open round
+
+Today each run of the effect that starts anything opens a new generation, and the round still
+in flight is dropped. Example: open a large pair, then expand a folder before the first batch
+settles. The first batch is never announced, and the user hears only the folder's counts, for
+example "1 different" while 40 differences sit above it. That's misleading.
+
+**Rule:**
+- While a round is open (started > settled) **and its epoch is still current,** a new
+  comparison joins it, and the one announcement covers every comparison since it opened.
+- **A new epoch** (navigation, new roots) opens a new round, even if an old one never settled:
+  the round records its epoch stamp, and `begin` compares stamps. Without that, a dead round
+  would swallow every later one.
+- `this_rounds_batch` goes. The round is identified by state, not by the effect run.
+
+**Also:** every task that ends with evidence settles. A result that `batch_part_for` doesn't
+count still increments `settled`, without a part, so an uncounted result can never leave a
+round open forever. Cancellation stays as it is (only a root change cancels, and that round
+is dead anyway).
+
+**Unit tests:**
+- a second pass mid-round joins, and one announcement carries the total;
+- a new epoch opens a fresh round despite a dead open one;
+- an uncounted result still settles.
+
+Falsify each and quote the failures.
+
+### 2. Linux: read the announcement before Windows
+
+AT-SPI can read the live region's text even though Orca doesn't speak it. Read the
+`role="status"` region after:
+- one pass: the counts are right;
+- a pass with a folder expanded mid-batch (a backlog fixture, as for "gone"): one text with
+  the total.
+
+That's cheap, and it catches a wrong count before a cloud run.
+
+### 3. Windows: both runs approved, after I push
+
+- **The batch probe:** the scratch-branch workflow is approved, the same pattern as handoffs
+  137 and 138.
+  - The scratch branch carries only the workflow and the driver, on top of the commit I
+    pushed. **No unpushed product code goes to a public branch.**
+  - Delete the branch afterwards, and keep both files in `.git-exclude/gui/drivers/windows/`.
+- **Change the "cancelled" scene:** navigate mid-batch to a small pair that *does* need
+  comparing (one different file).
+  - Expect exactly one announcement, "1 different", and never the old batch's counts.
+  - Navigating to empty folders can't tell "the old batch was dropped" from "nothing to read".
+- **Add a fourth scene, "joined":** expand a folder mid-batch, and expect exactly one
+  announcement with the total.
+- **The "in use" case:** approved as a new `windows_harness.py` case (`f259inuse`, say) in its
+  own `test:` commit.
+  - The helper holds the file open with no sharing, and `--break` doesn't take the lock.
+  - It records the row's UIA name and its tooltip.
+  - I push it with the product, and you dispatch normal and `--break` on that `build_ref`.
+
+**Order:** the fix and the Linux reads, then reply. I push the product and the case. Then you
+run the probe (3 of 3 per scene) and the "in use" case, and reply with the results. After
+that, `known-limitations.md`'s "on Windows, not yet measured" changes to what was measured.
+
+**Reply:** `.git-exclude/review-request/234c-f256-f259-round-3.md`.
