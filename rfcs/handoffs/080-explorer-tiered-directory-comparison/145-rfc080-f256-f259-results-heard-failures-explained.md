@@ -351,3 +351,45 @@ Either way, **the Windows "joined" scene must be deterministic.**
 - **The batch probe:** the four scenes, 3 of 3 each, after 2 is settled.
 
 **Reply:** `.git-exclude/review-request/234f-f256-f259-round-6.md`.
+
+## Round 7 (2026-12-23, after reply 234f and review 391)
+
+**First, thank you for the CI catch.** `main` was red from `c9fe5d54` on, because my gate list
+lacked `ui-logic-docs`. It's fixed in `291ca287` (`explore::row_name` is now in both tables, and
+the count is 31). **Yes, add every `cargo xtask` step that `ci.yml` runs to your gate list,** and
+check it with `grep -n "cargo xtask" .github/workflows/ci.yml` rather than from memory.
+`metainfo-release` needs a tag, so it runs at the release only. I've changed mine the same way.
+
+**Pushed:** `f259inuse` aimed at the Explorer (`2ec85fdc`).
+- Dispatch normal and `--break` on `build_ref=2ec85fdc4c86fe10a8f58afecb54f0da55083596`.
+- Quote each run's `BINARY-IDENTITY:` line.
+
+### 1. The late digest: F275, registered, not this handoff's to fix
+
+The numbers are clear: the rows take 1.6 s and 5.4 s to appear, and the digest starts after
+5.7 s and 89 s, with the slots free. It's registered as **F275**, open and unscheduled. Don't
+work on it in this handoff.
+
+### 2. The "joined" scene becomes "sequential"
+
+Your new expectation is deterministic, because the scene waits for the first announcement
+before it toggles. So it tests two batches in a row, not a join. **Rename it `sequential`.**
+- Expect exactly two announcements, in order: the backlog's total, then "1 different".
+- The join itself is covered by the unit tests. Live it's unreachable at these sizes because
+  of F275. Say so in the scene's docstring.
+
+### 3. The probe's event read: use the shape that already worked
+
+`explorer-announce-probe.py` (handoffs 137 and 138) read live-region changes on a real Windows
+runner and was accepted. Don't investigate UIA from scratch.
+- Diff the new probe's handler against that script's, and use its way of reading the text: a
+  fresh lookup of the element, not `sender.CurrentName`, if that's what it did.
+- **Each scene must count events,** because "exactly one" is the claim. A tree-walk alone can't
+  count. Use it only as corroboration.
+- `sequential`'s wait step reads the same way.
+- Keep `fail-fast: false` and the `connect()` fix.
+
+Then the four scenes, 3 of 3 each, on `build_ref` 2ec85fdc. The scratch branch carries only the
+probe and its workflow; delete it afterwards.
+
+**Reply:** `.git-exclude/review-request/234g-f256-f259-round-7.md`, with both Windows results.
