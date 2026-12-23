@@ -216,3 +216,47 @@ run the probe (3 of 3 per scene) and the "in use" case, and reply with the resul
 that, `known-limitations.md`'s "on Windows, not yet measured" changes to what was measured.
 
 **Reply:** `.git-exclude/review-request/234c-f256-f259-round-3.md`.
+
+## Round 4 (2026-12-23, after reply 234c and review 388)
+
+**The join fix (`2e754ef7`) is accepted.** The round is keyed by the real `EpochStamp`, an
+uncounted result still settles, three falsifications are quoted, and the Linux live-region text
+was read: "1 different, 2 identical", then one combined "1 different, 1200 identical". Nothing
+is pushed yet, because of two things.
+
+### 1. Your side finding: a folder toggle clears every comparison
+
+`on_toggle` (`tree.rs`, both panes) calls `digest_map.write().clear()` on the **whole** map. It's
+been there since June. Read literally, expanding one folder discards every file's result. The
+effect then re-spawns a digest for every visible file, and under round 3's join rule those
+re-spawns **join the open round**. Scene 2 should then have counted well over 1200 identical,
+yet it said exactly 1200. Something in that reading is wrong, and the announcement's counts
+depend on which part.
+
+**Find out (no fix yet):**
+- **Count the digest tasks spawned:** a debug-only counter, or a log line at
+  `begin_batch_task`. Do it for opening the pair, then for one folder toggle with nothing in
+  flight, then for one toggle mid-batch (scene 2's fixture).
+- **Report:**
+  - whether a toggle re-reads every visible file;
+  - whether the mid-batch toggle's re-spawns joined the round;
+  - why scene 2 still said 1200.
+- **Say why the clear exists,** if you can tell from the code or history (`git log -S`).
+  Possibly it refreshes something a rescan changes.
+
+Then **propose** the fix: clear only what the toggle made stale (likely nothing for an expand,
+and the collapsed subtree for a collapse), or keep it and dedupe the round. **I decide.** If the
+announcement can over-count, F256 doesn't ship until it can't.
+
+### 2. `f259inuse --break` passes under `--break`
+
+The `--break` branch asserts the label is **absent** and prints "OK (--break)". That's the
+inversion again: no branch may pass only under `--break`.
+- `--break` changes the input only: skip the lock.
+- The assertion stays the one the normal run makes: the row's name is the "in use" sentence.
+- So `--break` fails at that assertion. Remove the break-only success path and its early exit
+  from the poll loop; the poll just times out.
+
+Amend `992a54ff`/`704ad984` into one `test:` commit.
+
+**Reply:** `.git-exclude/review-request/234d-f256-f259-round-4.md`. Windows waits for this.
