@@ -89,7 +89,12 @@ it (measured with the shipped app through UI Automation, three runs out
 of three). **The search-match count and a change to an ignore list are
 spoken too, measured the same way** (three runs out of three each). **The Explorer announces two results: a folder's, once you rest on it,
 and *Verify*'s; on Windows both are spoken, measured the same way
-(three runs out of three each).** A file's result that the Explorer finds by itself as the list loads
-isn't announced, on any platform; moving to a row with ↓ or ↑ reads its
-name and its status together, for example "report.txt, Different". See
+(three runs out of three each).** The results the Explorer finds by
+itself as the list loads are announced as one summary once every file in
+that pass has a result (for example "Files compared — 3 different, 10
+identical"), not read out file by file; on Windows, not yet measured.
+Moving to a row with ↓ or ↑ still reads its own name and status together,
+for example "report.txt, Different" — a failed file row names the reason
+instead, for example "report.txt, Comparison failed: you don't have
+permission to read the left file". See
 [Known limitations](known-limitations.md#linux-passive-notices-arent-spoken-by-screen-readers).

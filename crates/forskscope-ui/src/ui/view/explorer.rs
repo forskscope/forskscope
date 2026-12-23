@@ -26,6 +26,7 @@ use forskscope_compare::dir::{
     list_recursive_for_display_with_rules, recursive_diff_with_rules,
 };
 use forskscope_compare::error::{IoErrorKind, Result as CoreResult};
+use forskscope_ui_logic::explore::batch_announcement::{BatchCounts, BatchPartKind};
 use forskscope_ui_logic::explore::failed_row::{classify_error_kind, classify_error_side};
 
 use crate::i18n::t;
@@ -231,6 +232,81 @@ fn apply_epoch_result(
     if epoch.is_current(stamp) {
         digest_map.insert(key, state);
     }
+}
+
+/// Handoff 145 Part 3 (F256): one round of the automatic digest pass's own
+/// batch — "the automatic comparisons one triggering action starts"
+/// (`batch_announcement.rs`'s own doc comment). `generation` is this
+/// struct's own identity, bumped each time the digest-pass `use_effect`
+/// finds at least one file that actually needs a digest read; a task
+/// spawned under an older round that completes late must not count into a
+/// newer one (the `generation` it captured at spawn time no longer matches
+/// `auto_batch.generation`) — the same stale-result discipline `EpochStamp`
+/// gives `digest_map` itself, kept separate because a batch can settle
+/// (and announce) independently of - and sooner than - the whole root's
+/// own epoch ending.
+#[derive(Clone, Copy, Default)]
+struct AutoBatch {
+    generation: u64,
+    started: u32,
+    settled: u32,
+    counts: BatchCounts,
+}
+
+/// Amendment point 5 (F256): which bucket a settled digest result counts
+/// toward - `None` only for a value `classify_digest_outcome` never
+/// produces (nothing here to misclassify a folder into: this is called
+/// only from the file-pair `NeedsDigest` branch).
+fn batch_part_for(evidence: &EqualityEvidence) -> Option<BatchPartKind> {
+    match evidence {
+        EqualityEvidence::DigestEqual => Some(BatchPartKind::Identical),
+        EqualityEvidence::DigestDifferent => Some(BatchPartKind::Different),
+        EqualityEvidence::Error { .. } => Some(BatchPartKind::Failed),
+        _ => None,
+    }
+}
+
+/// Called once per `use_effect` pass, the first time it finds a file that
+/// actually needs a digest read: starts a fresh round if none is already
+/// under way this pass (`this_rounds_batch` is `None`), then counts one
+/// more comparison into it either way. Returns the round's own identity,
+/// to carry into the spawned task alongside the comparison itself.
+fn begin_batch_task(batch: &mut AutoBatch, this_rounds_batch: &mut Option<u64>) -> u64 {
+    let generation = *this_rounds_batch.get_or_insert_with(|| {
+        batch.generation += 1;
+        batch.started = 0;
+        batch.settled = 0;
+        batch.counts = BatchCounts::default();
+        batch.generation
+    });
+    batch.started += 1;
+    generation
+}
+
+/// One comparison's settlement into the round it was started under
+/// (amendment points 1–6). `None` when the result must not count at all:
+/// the round it was spawned under has already been replaced by a newer one
+/// (`generation` moved on - this round was superseded while the task was
+/// still running) or the root's own epoch went stale under it (checked by
+/// the caller, the same way `apply_epoch_result` is). Otherwise `Some` of
+/// the round's own counts so far, the final ones only once every started
+/// comparison has settled - never a partial batch, per point 2.
+fn settle_batch_task(
+    batch: &mut AutoBatch,
+    generation: u64,
+    part: BatchPartKind,
+    epoch_still_current: bool,
+) -> Option<BatchCounts> {
+    if !epoch_still_current || batch.generation != generation {
+        return None;
+    }
+    batch.settled += 1;
+    match part {
+        BatchPartKind::Different => batch.counts.different += 1,
+        BatchPartKind::Identical => batch.counts.identical += 1,
+        BatchPartKind::Failed => batch.counts.failed += 1,
+    }
+    (batch.settled >= batch.started).then_some(batch.counts)
 }
 
 /// Key of a tier-1 directory verdict (RFC-080 §5): the pair of roots it was
@@ -977,6 +1053,10 @@ pub fn Explorer() -> Element {
     let mut tier1_trigger: Signal<Tier1Trigger<PathBuf>> =
         use_signal(Tier1Trigger::<PathBuf>::default);
     let tier1_announcement: Signal<String> = use_signal(String::new);
+    // F256 (handoff 145 Part 3): the automatic digest pass's own batch,
+    // announced through this same region (`announce_tier_result`) - never
+    // a second live region. See `AutoBatch`'s own doc comment.
+    let mut auto_batch: Signal<AutoBatch> = use_signal(AutoBatch::default);
     let clock = use_hook(std::time::Instant::now);
 
     use_effect(move || {
@@ -1017,6 +1097,12 @@ pub fn Explorer() -> Element {
             })
             .collect();
 
+        // F256 (handoff 145 Part 3): this run's own batch, identified only
+        // once a file actually needs a digest read below - a run that
+        // finds nothing new to compare starts no batch at all (amendment
+        // point 3: "announced only if at least one comparison actually
+        // ran").
+        let mut this_rounds_batch: Option<u64> = None;
         for (rel, is_dir) in left_entries {
             if digest_map
                 .read()
@@ -1045,6 +1131,8 @@ pub fn Explorer() -> Element {
                     // at once (new for the Explorer - see digest_epoch.rs).
                     let (stamp, token, sem) = digest_epoch.read().begin_task();
                     let epoch_signal = digest_epoch;
+                    let batch_generation =
+                        begin_batch_task(&mut auto_batch.write(), &mut this_rounds_batch);
                     spawn(async move {
                         // Acquired here, inside the task, after the
                         // `begin_task()` read guard above has already been
@@ -1076,13 +1164,34 @@ pub fn Explorer() -> Element {
                             // digest_map already.
                             return;
                         };
+                        let epoch_current = epoch_signal.read().is_current(stamp);
                         apply_epoch_result(
                             &mut dmap.write(),
                             DigestKey::Common(key),
-                            evidence,
+                            evidence.clone(),
                             stamp,
                             &epoch_signal.read(),
                         );
+                        // F256: this comparison's own part of the batch it
+                        // was spawned under - `settle_batch_task` itself
+                        // drops it (never settles) if a newer round already
+                        // replaced this one, or if the root changed under it
+                        // (point 4: never announced for a stale epoch).
+                        let Some(part) = batch_part_for(&evidence) else {
+                            return;
+                        };
+                        let to_announce = settle_batch_task(
+                            &mut auto_batch.write(),
+                            batch_generation,
+                            part,
+                            epoch_current,
+                        );
+                        let Some(counts) = to_announce else { return };
+                        if let Some(text) =
+                            crate::i18n::batch_announcement_text(lang, counts, true, true)
+                        {
+                            announce_tier_result(tier1_announcement, text).await;
+                        }
                     });
                 }
             }
@@ -1581,6 +1690,174 @@ mod tests {
         );
 
         assert_eq!(map.get(&key), Some(&EqualityEvidence::DigestEqual));
+    }
+
+    // ── F256: the automatic digest pass's own batch ───────────────────────────
+
+    #[test]
+    fn batch_part_for_classifies_every_digest_outcome_and_nothing_else() {
+        assert_eq!(
+            batch_part_for(&EqualityEvidence::DigestEqual),
+            Some(BatchPartKind::Identical)
+        );
+        assert_eq!(
+            batch_part_for(&EqualityEvidence::DigestDifferent),
+            Some(BatchPartKind::Different)
+        );
+        assert_eq!(
+            batch_part_for(&EqualityEvidence::Error {
+                kind: IoErrorKind::Other,
+                side: ErrorSide::NotKnown,
+                message: String::new(),
+            }),
+            Some(BatchPartKind::Failed)
+        );
+        // Never reached from the `NeedsDigest` branch in practice, but a
+        // value this function was never meant to classify must come back
+        // `None`, not a guessed bucket.
+        assert_eq!(batch_part_for(&EqualityEvidence::LeftOnly), None);
+    }
+
+    /// A run with nothing new to compare starts no round at all - `None`
+    /// stays `None`, `begin_batch_task` is never called, so `started`
+    /// stays 0. Exercised indirectly by every other test below, which all
+    /// call `begin_batch_task` at least once; this one asserts the
+    /// zero-call case explicitly.
+    #[test]
+    fn a_run_that_starts_nothing_leaves_the_batch_untouched() {
+        let batch = AutoBatch::default();
+        assert_eq!(batch.started, 0);
+        assert_eq!(batch.generation, 0);
+    }
+
+    /// Several comparisons found in the same pass share one round: the
+    /// first call bumps the generation and starts the round; later calls
+    /// in the same pass reuse it (point: "a batch is one triggering
+    /// action", not one comparison).
+    #[test]
+    fn several_comparisons_in_one_pass_share_one_round() {
+        let mut batch = AutoBatch::default();
+        let mut this_rounds_batch = None;
+        let first = begin_batch_task(&mut batch, &mut this_rounds_batch);
+        let second = begin_batch_task(&mut batch, &mut this_rounds_batch);
+        let third = begin_batch_task(&mut batch, &mut this_rounds_batch);
+        assert_eq!(first, second);
+        assert_eq!(second, third);
+        assert_eq!(batch.started, 3);
+    }
+
+    /// A later pass (a fresh `this_rounds_batch`, as a new `use_effect`
+    /// invocation gets) starts its own round, distinct from an earlier
+    /// one — falsified by returning a constant instead of
+    /// `batch.generation` from `begin_batch_task`: this then fails.
+    #[test]
+    fn a_later_pass_starts_a_new_round_distinct_from_an_earlier_one() {
+        let mut batch = AutoBatch::default();
+        let first_round = begin_batch_task(&mut batch, &mut None);
+        let second_round = begin_batch_task(&mut batch, &mut None);
+        assert_ne!(first_round, second_round);
+    }
+
+    /// Point 2 (settlement): the batch is `None` (not yet worth
+    /// announcing) until every comparison it started has a result, then
+    /// `Some` with the full, final counts - never a partial batch.
+    #[test]
+    fn a_batch_is_not_worth_announcing_until_every_comparison_has_settled() {
+        let mut batch = AutoBatch::default();
+        let mut this_rounds_batch = None;
+        let g = begin_batch_task(&mut batch, &mut this_rounds_batch);
+        begin_batch_task(&mut batch, &mut this_rounds_batch);
+        begin_batch_task(&mut batch, &mut this_rounds_batch);
+        assert_eq!(batch.started, 3);
+
+        assert_eq!(
+            settle_batch_task(&mut batch, g, BatchPartKind::Different, true),
+            None,
+            "1 of 3 settled must not yet be worth announcing"
+        );
+        assert_eq!(
+            settle_batch_task(&mut batch, g, BatchPartKind::Identical, true),
+            None,
+            "2 of 3 settled must not yet be worth announcing"
+        );
+        let counts = settle_batch_task(&mut batch, g, BatchPartKind::Failed, true)
+            .expect("3 of 3 settled is a complete batch");
+        assert_eq!(
+            counts,
+            BatchCounts {
+                different: 1,
+                identical: 1,
+                failed: 1,
+            }
+        );
+    }
+
+    /// Point 4: a comparison that settles after the root's own epoch went
+    /// stale must not count toward the batch at all — not even silently
+    /// added to `settled` without being announced, which would let a
+    /// later, still-current-looking call complete a round that in truth
+    /// never finished. `epoch_still_current` reflects one shared root
+    /// epoch, not a per-task coin flip, so once it goes stale every
+    /// remaining comparison in the round sees it stale too: the round
+    /// simply never settles, which is point 4's own "never announced",
+    /// not a bug to route around.
+    #[test]
+    fn a_result_under_a_stale_epoch_is_dropped_not_counted() {
+        let mut batch = AutoBatch::default();
+        let mut this_rounds_batch = None;
+        let g = begin_batch_task(&mut batch, &mut this_rounds_batch);
+        begin_batch_task(&mut batch, &mut this_rounds_batch);
+
+        assert_eq!(
+            settle_batch_task(&mut batch, g, BatchPartKind::Different, false),
+            None,
+            "a stale-epoch result must not count"
+        );
+        assert_eq!(batch.settled, 0, "it must not be counted as settled either");
+
+        // The round's other comparison, settling under the same stale
+        // epoch: still dropped, still never completes the round.
+        assert_eq!(
+            settle_batch_task(&mut batch, g, BatchPartKind::Identical, false),
+            None,
+            "the round's other comparison is under the same stale epoch too"
+        );
+        assert_eq!(batch.settled, 0, "a stale round never settles at all");
+    }
+
+    /// A result spawned under a round that a later pass already replaced
+    /// (`generation` moved on) must not count toward the *new* round -
+    /// falsified by dropping the `batch.generation != generation` check in
+    /// `settle_batch_task`: the stray result would then complete the new
+    /// round one comparison early.
+    #[test]
+    fn a_result_from_a_superseded_round_does_not_count_toward_the_new_one() {
+        let mut batch = AutoBatch::default();
+        let stale_round = begin_batch_task(&mut batch, &mut None);
+        // A later pass starts a fresh round with its own single
+        // comparison.
+        let current_round = begin_batch_task(&mut batch, &mut None);
+        assert_ne!(stale_round, current_round);
+
+        assert_eq!(
+            settle_batch_task(&mut batch, stale_round, BatchPartKind::Different, true),
+            None,
+            "a result from the superseded round must not count"
+        );
+        assert_eq!(
+            batch.settled, 0,
+            "it must not be mistaken for progress on the current round"
+        );
+
+        let counts = settle_batch_task(&mut batch, current_round, BatchPartKind::Failed, true)
+            .expect("the current round's own single comparison completes it");
+        assert_eq!(
+            counts,
+            BatchCounts {
+                failed: 1,
+                ..Default::default()
+            }
+        );
     }
 
     // ── RFC-080 tier 1 ───────────────────────────────────────────────────────

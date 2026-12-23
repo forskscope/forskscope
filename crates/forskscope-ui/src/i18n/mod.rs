@@ -195,6 +195,39 @@ fn substitute(template: &str, args: &[(&str, &str)], count: Option<i64>) -> Stri
     out
 }
 
+/// Handoff 145 Part 3 (F256): the automatic digest pass's batch
+/// announcement, as rendered text — `None` when
+/// [`batch_announcement_parts`](forskscope_ui_logic::explore::batch_announcement::batch_announcement_parts)'s
+/// own policy says nothing should be said (not run, a stale epoch, or
+/// every count zero). The lead and the separator are catalog entries
+/// (RFC-101), not Rust string literals, so a translator can change either
+/// without a code change — `explorer.rs`'s automatic digest pass is this
+/// function's only caller; a settled batch with nothing to announce never
+/// reaches `announce_tier_result` at all.
+pub(crate) fn batch_announcement_text(
+    lang: Lang,
+    counts: forskscope_ui_logic::explore::batch_announcement::BatchCounts,
+    ran_any: bool,
+    epoch_still_current: bool,
+) -> Option<String> {
+    use forskscope_ui_logic::explore::batch_announcement::{
+        batch_announcement_parts, batch_part_catalog_id,
+    };
+    let parts = batch_announcement_parts(counts, ran_any, epoch_still_current)?;
+    let sep = t(lang, "batch-announcement-separator");
+    let summary = parts
+        .into_iter()
+        .map(|(kind, n)| tf(lang, batch_part_catalog_id(kind), &[], Some(n as i64)))
+        .collect::<Vec<_>>()
+        .join(&sep);
+    Some(tf(
+        lang,
+        "batch-announcement-lead",
+        &[("summary", &summary)],
+        None,
+    ))
+}
+
 /// A `tf()`-shaped message kept **structured** rather than pre-rendered
 /// into a flat `String` — review 238 §1.3: a value that has to live in
 /// state before it's rendered (`TabState::Error`, the load-failure path
@@ -919,30 +952,16 @@ mod tests {
         }
     }
 
-    /// F256's own two examples, built the same way a live announcement
-    /// would be: `batch_announcement_parts` picks the non-zero parts in
-    /// order, each rendered through `tf` for its own plural form, joined
-    /// by the real translated separator, then substituted into the lead.
+    /// F256's own two examples, rendered through the exact function
+    /// `explorer.rs`'s automatic digest pass calls
+    /// (`batch_announcement_text`) - not a copy of its logic, the shipped
+    /// path itself.
     #[test]
     fn batch_announcement_matches_the_amendments_examples_in_both_languages() {
-        use forskscope_ui_logic::explore::batch_announcement::{
-            BatchCounts, batch_announcement_parts, batch_part_catalog_id,
-        };
+        use forskscope_ui_logic::explore::batch_announcement::BatchCounts;
 
         fn render(lang: Lang, counts: BatchCounts) -> String {
-            let parts = batch_announcement_parts(counts, true, true).expect("something to say");
-            let sep = t(lang, "batch-announcement-separator");
-            let summary = parts
-                .into_iter()
-                .map(|(kind, n)| tf(lang, batch_part_catalog_id(kind), &[], Some(n as i64)))
-                .collect::<Vec<_>>()
-                .join(&sep);
-            tf(
-                lang,
-                "batch-announcement-lead",
-                &[("summary", &summary)],
-                None,
-            )
+            batch_announcement_text(lang, counts, true, true).expect("something to say")
         }
 
         let three_and_ten = BatchCounts {
@@ -965,5 +984,42 @@ mod tests {
             failed: 1,
         };
         assert_eq!(render(Lang::En, one_failed), "Files compared — 1 failed");
+    }
+
+    /// Amendment point 3: nothing is said when nothing actually ran, even
+    /// with non-zero counts (a count that got there some other way would
+    /// be a caller bug, not a reason to speak).
+    #[test]
+    fn batch_announcement_text_says_nothing_when_nothing_ran() {
+        use forskscope_ui_logic::explore::batch_announcement::BatchCounts;
+        let counts = BatchCounts {
+            different: 3,
+            ..Default::default()
+        };
+        assert_eq!(batch_announcement_text(Lang::En, counts, false, true), None);
+    }
+
+    /// Amendment point 4: nothing is said once the epoch it ran under is
+    /// stale (the user navigated away before it settled).
+    #[test]
+    fn batch_announcement_text_says_nothing_for_a_stale_epoch() {
+        use forskscope_ui_logic::explore::batch_announcement::BatchCounts;
+        let counts = BatchCounts {
+            different: 3,
+            ..Default::default()
+        };
+        assert_eq!(batch_announcement_text(Lang::En, counts, true, false), None);
+    }
+
+    /// Amendment point 6, taken to its conclusion (as `batch_announcement.rs`
+    /// itself tests at the `Vec` level): every count zero says nothing,
+    /// even though something ran under a current epoch.
+    #[test]
+    fn batch_announcement_text_says_nothing_when_every_count_is_zero() {
+        use forskscope_ui_logic::explore::batch_announcement::BatchCounts;
+        assert_eq!(
+            batch_announcement_text(Lang::En, BatchCounts::default(), true, true),
+            None
+        );
     }
 }

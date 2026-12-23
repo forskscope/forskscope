@@ -151,6 +151,19 @@ Hover an icon for its name. Files detected as binary show a `bin` badge instead
 while binary comparison is off (see below). Large directories may take a moment
 before every icon has settled.
 
+**A failed file comparison says why.** Hover the `⊘` icon on a file row, or
+check its name, for the reason: no permission to read one side, that side
+was moved or deleted while it was being compared, another program has it
+locked, its drive or network location couldn't be reached, or — for
+anything else — it just couldn't be read. A folder pair that fails still
+shows the generic "Comparison failed" for now.
+
+**One summary, once the list finishes comparing.** As the file list loads,
+ForskScope compares same-named file pairs automatically in the background.
+Once every comparison it started has a result, it announces one summary
+(for example "Files compared — 3 different, 10 identical") instead of
+reading out each file's own result.
+
 ---
 
 ## Binary files

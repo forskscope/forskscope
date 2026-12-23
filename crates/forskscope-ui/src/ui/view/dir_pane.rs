@@ -14,7 +14,7 @@ use dioxus::html::input_data::keyboard_types::Key;
 use dioxus::prelude::*;
 use dioxus_core::spawn_forever;
 
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::keyboard::focus_handle;
 use crate::state::Lang;
 use crate::ui::view::BidiText;
@@ -22,8 +22,9 @@ use dioxus_swdir_tree::ThreadExecutor;
 use dioxus_swdir_tree::{LoadPayload, ScanExecutor, ScanFuture, ScanJob};
 
 use forskscope_compare::IgnoreRules;
-use forskscope_compare::dir::EqualityEvidence;
+use forskscope_compare::dir::{EqualityEvidence, ErrorSide};
 use forskscope_ui_logic::RowStatusKind;
+use forskscope_ui_logic::explore::failed_row::{failed_row_catalog_id, side_catalog_id};
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -62,6 +63,52 @@ pub(crate) fn status_kind_label(kind: RowStatusKind, lang: Lang, is_dir: bool) -
         }
         RowStatusKind::MetadataMatch => t(lang, "size-matches-contents-not-compared"),
     }
+}
+
+/// Handoff 145 Part 3 (F259): a failed **file** row's full status label,
+/// from `EqualityEvidence::Error`'s own `kind`/`side` — `status_kind_label`
+/// only sees the collapsed `RowStatusKind::Error`, which has lost that
+/// detail by the time it gets there. Folder rows don't call this; they keep
+/// `status_kind_label`'s own generic "comparison failed" (the amendment's
+/// text names a file, and folder wording isn't accepted — see
+/// `row_status_label` below, this function's only caller).
+///
+/// `ui-logic`'s `failed_row_catalog_id`/`side_catalog_id` name the catalog
+/// ids; this is the one place that looks them up, the same split every
+/// other `ui-logic` rule in this view keeps (RFC-093 crate boundaries).
+fn failed_row_label(kind: forskscope_compare::IoErrorKind, side: ErrorSide, lang: Lang) -> String {
+    let id = failed_row_catalog_id(kind, side);
+    match side_catalog_id(side) {
+        Some(side_id) => tf(lang, id, &[("side", &t(lang, side_id))], None),
+        None => t(lang, id),
+    }
+}
+
+/// Handoff 145 Part 3 (F259): `status_kind_label`, except a failed file row
+/// gets its own kind/side-specific sentence instead of the generic
+/// "comparison failed" — the only place `status` (the raw evidence, not
+/// just its collapsed `kind`) matters to a label. Both of `TreeRow`'s own
+/// label call sites (the row's accessible name, and the status glyph's
+/// tooltip) go through this, not `status_kind_label` directly, so the two
+/// never drift apart (the amendment's own requirement: the tooltip, the
+/// status image's name, and the row's name from F257 all carry the same
+/// label).
+fn row_status_label(
+    status: Option<&EqualityEvidence>,
+    kind: RowStatusKind,
+    lang: Lang,
+    is_dir: bool,
+) -> String {
+    if !is_dir
+        && let Some(EqualityEvidence::Error {
+            kind: io_kind,
+            side,
+            ..
+        }) = status
+    {
+        return failed_row_label(*io_kind, *side, lang);
+    }
+    status_kind_label(kind, lang, is_dir)
 }
 
 /// Per-pane navigation history (back/forward).
@@ -738,7 +785,7 @@ pub fn TreeRow(
             "binary-file-binary-comparison-is-off-enable-it-in-settings",
         )
     } else if let Some(kind) = status_kind {
-        status_kind_label(kind, lang, is_dir)
+        row_status_label(status.as_ref(), kind, lang, is_dir)
     } else {
         t(lang, "comparing")
     };
@@ -832,7 +879,7 @@ pub fn TreeRow(
                 }
             } else if let Some(kind) = status_kind {
                 {
-                    let label = status_kind_label(kind, lang, is_dir);
+                    let label = row_status_label(status.as_ref(), kind, lang, is_dir);
                     let cls = kind.css_class();
                     let glyph = kind.glyph();
                     rsx! {
@@ -1110,6 +1157,106 @@ mod tests {
             assert_ne!(
                 left, right,
                 "LeftOnly and RightOnly must have distinct labels for {lang:?}"
+            );
+        }
+    }
+
+    // ── row_status_label / failed_row_label (handoff 145 Part 3, F259) ──────
+
+    fn io_err(side: ErrorSide, kind: forskscope_compare::IoErrorKind) -> EqualityEvidence {
+        EqualityEvidence::Error {
+            kind,
+            side,
+            message: "x".into(),
+        }
+    }
+
+    /// A failed *file* row's label names the kind and the side, not the
+    /// generic "comparison failed" `status_kind_label` alone would give -
+    /// falsify by calling `status_kind_label` instead of
+    /// `row_status_label`: this fails, since `status_kind_label` has no
+    /// `status` to read the kind/side from.
+    #[test]
+    fn a_failed_file_rows_label_names_the_kind_and_the_side() {
+        let status = io_err(ErrorSide::Left, forskscope_compare::IoErrorKind::NotFound);
+        let label = row_status_label(Some(&status), RowStatusKind::Error, Lang::En, false);
+        assert_ne!(
+            label,
+            status_kind_label(RowStatusKind::Error, Lang::En, false)
+        );
+        assert!(label.contains("left"), "{label:?} should name the side");
+    }
+
+    /// The same error, both sides: the two labels must differ (the side
+    /// actually reaches the text) and neither collapses to the generic
+    /// label.
+    #[test]
+    fn a_failed_file_rows_label_differs_by_side() {
+        let generic = status_kind_label(RowStatusKind::Error, Lang::En, false);
+        let left = io_err(ErrorSide::Left, forskscope_compare::IoErrorKind::InUse);
+        let right = io_err(ErrorSide::Right, forskscope_compare::IoErrorKind::InUse);
+        let left_label = row_status_label(Some(&left), RowStatusKind::Error, Lang::En, false);
+        let right_label = row_status_label(Some(&right), RowStatusKind::Error, Lang::En, false);
+        assert_ne!(left_label, right_label);
+        assert_ne!(left_label, generic);
+        assert_ne!(right_label, generic);
+    }
+
+    /// `NotKnown` stays the generic "comparison failed" - round 2's own
+    /// decision (review 378): any filler for an unknown side would be a
+    /// guess.
+    #[test]
+    fn a_failed_file_rows_label_with_an_unknown_side_stays_generic() {
+        let generic = status_kind_label(RowStatusKind::Error, Lang::En, false);
+        let status = io_err(ErrorSide::NotKnown, forskscope_compare::IoErrorKind::Other);
+        let label = row_status_label(Some(&status), RowStatusKind::Error, Lang::En, false);
+        assert_eq!(label, generic);
+    }
+
+    /// A folder row with an error keeps the generic label even when the
+    /// evidence carries a real side - the amendment's text names a file,
+    /// and folder wording isn't accepted (handoff 145 Part 3's own scope
+    /// limit). Falsify by dropping the `!is_dir` guard in
+    /// `row_status_label`: this fails.
+    #[test]
+    fn a_failed_folder_rows_label_stays_generic_even_with_a_known_side() {
+        let generic = status_kind_label(RowStatusKind::Error, Lang::En, true);
+        let status = io_err(ErrorSide::Left, forskscope_compare::IoErrorKind::NotFound);
+        let label = row_status_label(Some(&status), RowStatusKind::Error, Lang::En, true);
+        assert_eq!(label, generic);
+    }
+
+    /// Every kind reaches a distinct, non-empty label, in both languages -
+    /// the same falsifiable-by-construction shape as
+    /// `every_row_status_kind_has_a_non_empty_label_in_every_language`
+    /// above, but through the real evidence rather than only the collapsed
+    /// `RowStatusKind`.
+    #[test]
+    fn every_failed_row_kind_has_a_non_empty_distinct_label_in_every_language() {
+        use forskscope_compare::IoErrorKind;
+        let kinds = [
+            IoErrorKind::PermissionDenied,
+            IoErrorKind::NotFound,
+            IoErrorKind::InUse,
+            IoErrorKind::LocationUnavailable,
+            IoErrorKind::Other,
+        ];
+        for lang in [Lang::En, Lang::Ja] {
+            let mut labels = Vec::new();
+            for kind in kinds {
+                let status = io_err(ErrorSide::Left, kind);
+                let label = row_status_label(Some(&status), RowStatusKind::Error, lang, false);
+                assert!(
+                    !label.is_empty(),
+                    "{kind:?} has an empty label for {lang:?}"
+                );
+                labels.push(label);
+            }
+            let unique: std::collections::HashSet<_> = labels.iter().collect();
+            assert_eq!(
+                unique.len(),
+                labels.len(),
+                "every kind must have a distinct label for {lang:?}: {labels:?}"
             );
         }
     }

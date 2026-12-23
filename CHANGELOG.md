@@ -7,6 +7,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.205.1] — Unreleased
 
+### Added
+
+- **The Explorer announces one summary once the files it compares by itself
+  as the list loads all have a result,** for example "Files compared — 3
+  different, 10 identical", instead of staying silent about them (F256).
+
+### Changed
+
+- **A file comparison that fails now says why,** as part of the row's name
+  and its tooltip: no permission to read one side, that side was moved or
+  deleted, another program has it locked, its location couldn't be reached,
+  or it just couldn't be read. A folder pair that fails still shows the
+  generic "Comparison failed" (F259).
+
 ### Fixed
 
 - **Every drop-down has a name a screen reader can read.** Eight in Settings
