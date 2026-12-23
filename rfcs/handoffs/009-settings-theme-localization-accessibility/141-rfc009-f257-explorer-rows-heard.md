@@ -398,3 +398,12 @@ binary, which is all it's for.
 - A failure is a finding: report it with the log, and don't re-dispatch.
 
 **Reply:** `.git-exclude/review-request/230g-f257-windows-runs-2.md`.
+
+## Closed (2026-12-23, review 386)
+
+**Windows:** run 51201738684 passed every step. `F6` landed on the same `aid` as `Down` #3, the
+second `F6` returned to the same right stop, and `Down` reached a right row. The `--break` run,
+51201742692, failed at the name check, as required. F257 and F272 are fixed on `main`.
+
+**Next:** handoff 145 Part 3 (F256/F259, the failure reasons and the batch announcement wired
+into the Explorer) is unblocked. Start it from the Part 3 section of that handoff.
