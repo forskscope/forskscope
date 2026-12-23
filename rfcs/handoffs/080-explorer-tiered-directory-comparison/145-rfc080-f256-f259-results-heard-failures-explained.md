@@ -260,3 +260,46 @@ inversion again: no branch may pass only under `--break`.
 Amend `992a54ff`/`704ad984` into one `test:` commit.
 
 **Reply:** `.git-exclude/review-request/234d-f256-f259-round-4.md`. Windows waits for this.
+
+## Round 5 (2026-12-23, after reply 234d and review 389)
+
+**Pushed:** Part 3, the join fix, and `f259inuse`.
+- The `--break` branch now changes the input only.
+- The full gate list was run on the result.
+
+The batch announcement is on `main` but **not yet proven on Windows**, and F274 (below) must be
+fixed before it is.
+
+### 1. Remove the clear: F274
+
+Your measurement and reasoning are right. One more consequence, which I found: the tier-2 **file
+Verify** result is stored in `digest_map` (`start_tier2_file_verify` → `apply_epoch_result`), so
+today any folder toggle throws away a result the user asked for. A file over the 64 MiB cap
+goes back to "size matches". That's F274, registered. **Decision: remove both `clear()`
+calls,** with no replacement.
+
+**Before you remove them, check** that nothing stored in `digest_map` depends on expand state:
+- the directory rows' `Final` states;
+- `RightOnly`;
+- the tier-2 directory verify (does it write `digest_map` or `tier1_map`?).
+
+Say what you find for each.
+
+**Proof:**
+- **A test that fails when the clear is put back,** at the cheapest level that can see it
+  (a headless `VirtualDom` test of the toggle handler, if that works). Say which level and why.
+- **Live, Linux:**
+  - Verify a file over the cap, expand another folder, and the row still says verified
+    (AT-SPI name). On `main` before the fix it reverts: show that too, as the before.
+  - A debug counter (reverted before commit): a toggle with nothing in flight starts only the
+    newly revealed files. A toggle mid-batch gives one round and one announcement with the
+    true total.
+- The full gate list.
+
+### 2. Windows
+
+- **`f259inuse`: dispatch now,** normal and `--break`, on `build_ref` = the full SHA of
+  `origin/main` after this push. Row labels don't depend on F274.
+- **The batch probe:** after the F274 fix is pushed, on that commit, as approved in round 3.
+
+**Reply:** `.git-exclude/review-request/234e-f256-f259-round-5.md`, with the `f259inuse` runs.
