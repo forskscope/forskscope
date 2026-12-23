@@ -303,3 +303,51 @@ Say what you find for each.
 - **The batch probe:** after the F274 fix is pushed, on that commit, as approved in round 3.
 
 **Reply:** `.git-exclude/review-request/234e-f256-f259-round-5.md`, with the `f259inuse` runs.
+
+## Round 6 (2026-12-23, after reply 234e and review 390)
+
+**Pushed:** the F274 fix, unchanged, and F274 is marked fixed.
+- The four `digest_map` neighbors were checked.
+- The headless test fails when either clear is put back.
+- **Live:** a Verify result survives a toggle (it reverted before the fix); an idle toggle
+  starts +1, not +2.
+
+### 1. `f259inuse` tested Deep Compare, not the Explorer
+
+"locked.txt, Unreadable" is **Deep Compare's** row name. The case launches the app with two
+folder arguments, and a two-folder launch opens Deep Compare (`StartupAction::CompareFolders`,
+`state/compare.rs`). Its row reads "path, status", and an I/O error is
+`RecStatus::Unreadable` there. That's F259's registered remainder, out of scope here. The
+product is fine. The case is aimed at the wrong view, and it does show the lock produces an
+error.
+
+- **Fix the case:** launch with no folder arguments, and point the Explorer's panes at the
+  fixture the way `f257` does (seeded settings, or the pane menu).
+- **Assert the view first:** fail fast if the row isn't an Explorer row, for example if the
+  `aid` doesn't start with `tree-row-`.
+- `--break` stays as it is: no lock, the same assertion.
+
+### 2. Why the toggle's task fired only after the backlog settled
+
+At 1,200 and at 6,000 pairs, the expanded folder's file started only after the whole backlog
+had settled. That's why the live join never happened. Find out whether **the folder's rows
+appear late too**:
+- the time from the expand click to the subfolder's first row in AT-SPI;
+- the time to the batch settling.
+
+If expanding a folder waits for the batch, that's a responsiveness finding, so report it with
+numbers. If the rows appear at once and only the digest waits, say what it waits on (the
+semaphore order, the effect's re-run).
+
+Either way, **the Windows "joined" scene must be deterministic.**
+- Make the expanded file's digest start while the round is open. If you can't, change the
+  scene's expectation to the outcome the code guarantees, and say why.
+- Don't accept "one or two announcements" as a pass.
+
+### 3. Dispatch, on `build_ref=0de9553f6ebbd0f11624947f638b6c108fe90254`
+
+- **`f259inuse`:** normal and `--break`, after the fix in 1. Commit it as `test:`; I push it
+  first, so dispatch after my push.
+- **The batch probe:** the four scenes, 3 of 3 each, after 2 is settled.
+
+**Reply:** `.git-exclude/review-request/234f-f256-f259-round-6.md`.
