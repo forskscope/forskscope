@@ -4448,6 +4448,239 @@ def f257(binary, break_mode=False):
     return 0
 
 
+# ── F259INUSE — "in use" real error, Windows counterpart to reply 234b ──────
+
+# The lock helper is a tiny, standalone script run in its own process (not
+# a function imported here) so its lock genuinely comes from a *different*
+# process than the harness/app, the same reason the Linux "gone" evidence
+# (reply 234b) ran its race against a separately-launched app rather than
+# deleting from the harness's own process. `msvcrt.locking` is stdlib only
+# (no pywin32 dependency added for this one case) - `LK_NBLCK` locks the
+# whole file's own byte range for other handles' reads/writes, producing
+# `ERROR_LOCK_VIOLATION` (raw OS 33) on the next process that tries to
+# read it, which `CoreError::io`'s own mapping table (Part 1) maps to
+# `IoErrorKind::InUse` - the same branch `ERROR_SHARING_VIOLATION` (32)
+# takes, just reached by a lock instead of a deny-all open. Printed
+# "locked" is the harness's own readiness signal: `f259inuse` waits for
+# that line on the helper's stdout before launching the app, so the lock
+# is provably in place first.
+_F259INUSE_LOCK_HELPER_SRC = r"""
+import msvcrt
+import sys
+import time
+
+path = sys.argv[1]
+hold_s = float(sys.argv[2])
+size = len(open(path, "rb").read())
+f = open(path, "r+b")
+msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, max(1, size))
+print("locked", flush=True)
+time.sleep(hold_s)
+"""
+
+
+def _f259inuse_fixture(scratch_path):
+    """One file pair, `locked.txt` - same shape as reply 234b's own Linux
+    `secret.txt` fixture (same byte length both sides, content otherwise
+    different, so the Core's same-length check never short-circuits
+    before the real read that the lock then fails)."""
+    left_dir = scratch_path / "left"
+    right_dir = scratch_path / "right"
+    left_dir.mkdir()
+    right_dir.mkdir()
+    content_left = (b"left content, locked by a helper process\n" * 100)[:4096]
+    content_right = (b"right content, same length, different bytes\n" * 100)[:4096]
+    (left_dir / "locked.txt").write_bytes(content_left)
+    (right_dir / "locked.txt").write_bytes(content_right)
+    return left_dir, right_dir
+
+
+def _f259inuse_start_lock_helper(target_path, hold_s):
+    """Launches the lock helper against `target_path` and blocks until it
+    reports the lock is actually in place (its "locked" stdout line), not
+    just that the process started - the same "assert the precondition
+    actually holds before touching the thing under test" discipline as
+    reply 234b's own semaphore-saturation wait for the "gone" race."""
+    helper_proc = subprocess.Popen(
+        [sys.executable, "-c", _F259INUSE_LOCK_HELPER_SRC, str(target_path), str(hold_s)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        line = helper_proc.stdout.readline()
+        if line.strip() == "locked":
+            return helper_proc
+        if helper_proc.poll() is not None:
+            break
+    out, err = helper_proc.communicate(timeout=5)
+    raise RuntimeError(
+        f"lock helper never reported 'locked' within 10s (exit={helper_proc.poll()}, "
+        f"stdout={out!r} stderr={err!r})"
+    )
+
+
+def f259inuse(binary, break_mode=False):
+    """Handoff 145 Part 3 (F256/F259), round 3 (review 387): the Windows
+    counterpart to reply 234b's two Linux real-error observations
+    (permission-denied, gone) - "in use", the one case the handoff
+    explicitly gated on the architect's own go-ahead before any run, now
+    given (round 3, §3).
+
+    A helper subprocess (`_f259inuse_start_lock_helper`, stdlib
+    `msvcrt.locking` only) locks `left/locked.txt`'s whole byte range
+    before the app ever launches, confirmed in place via the helper's own
+    "locked" stdout line rather than assumed from process start. When the
+    app's own digest read later touches those bytes, the OS returns
+    `ERROR_LOCK_VIOLATION` (raw 33) - `CoreError::io`'s mapping table maps
+    this to `IoErrorKind::InUse`, the same kind `ERROR_SHARING_VIOLATION`
+    (32) maps to, just reached here by a lock instead of a deny-all open
+    (simpler to produce reliably from a stdlib-only helper, and either
+    one reaches the same mapped kind).
+
+    Asserts the row's own accessible name (UIA's Name property, read the
+    same proven way `f257`/`p02` already do - `find_by_text_containing`)
+    is exactly `"locked.txt, Comparison failed: another program has the
+    left file locked"` - the exact text `crates/forskscope-ui/i18n/en.catalog`
+    renders for `failed-row-in-use`/`failed-row-side-left` (confirmed by
+    reading the catalog directly, not assumed from the amendment's own
+    prose - see also `crates/forskscope-ui/src/i18n/mod.rs`'s own
+    `failed_row_label_matches_the_amendments_table_in_both_languages`
+    test, which quotes this exact string).
+
+    The row's own status-glyph tooltip is not asserted by text here: the
+    glyph is `aria-hidden="true"` (`dir_pane.rs`), and `rowprobe`'s own
+    finding (this file's P03 section comment, confirmed against a real
+    published build) is that an `aria-hidden` node is correctly absent
+    from WebView2's own UIA tree on Windows too, the same as AT-SPI on
+    Linux (reply 234b's own finding there). So the tooltip is captured as
+    a screenshot only (hover, then `PIL.ImageGrab`, saved next to this
+    script as `f259inuse_tooltip.png` and printed so CI can upload it),
+    for a human to confirm visually against the row name above - not an
+    automated text read, since nothing in this harness can OCR a native
+    tooltip reliably. The row's own name and the glyph's tooltip already
+    share one Rust function (`row_status_label`) and one unit test
+    confirming they render identically
+    (`a_failed_file_rows_label_names_the_kind_and_the_side` et al.,
+    `dir_pane.rs`) - the screenshot here is corroborating, not the only
+    evidence the two agree.
+
+    `--break` changes the input only (the lock helper is never started);
+    the assertion made is the same one the normal run makes either way -
+    the row's name is the "in use" sentence. Under `--break` that never
+    becomes true (`locked.txt` resolves `DigestEqual`/`DigestDifferent`
+    instead), so the poll runs out its own timeout rather than finding
+    the failed-comparison text, and the harness reports FAIL - the
+    expected, correct outcome under `--break`, proving the name assertion
+    is a real content check and not a vacuous "some row exists" (review
+    388: no branch may pass only under `--break`).
+    """
+    config_dir = resolve_config_dir()
+    clear_config_dir(config_dir)
+    expected_name = "locked.txt, Comparison failed: another program has the left file locked"
+
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch_path = long_path(Path(scratch))
+        left_dir, right_dir = _f259inuse_fixture(scratch_path)
+        target = left_dir / "locked.txt"
+
+        helper_proc = None
+        try:
+            if not break_mode:
+                helper_proc = _f259inuse_start_lock_helper(target, hold_s=60.0)
+
+            with tempfile.TemporaryDirectory() as cwd:
+                proc = launch(binary, [left_dir, right_dir], cwd)
+                try:
+                    app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+                    ok, texts, missing = wait_for_tokens(win, ["locked.txt"], timeout_s=READY_TIMEOUT_S)
+                    if not ok:
+                        print(
+                            f"FAIL: Explorer never listed locked.txt within {READY_TIMEOUT_S}s: "
+                            f"missing {missing}",
+                            file=sys.stderr,
+                        )
+                        debug_dump(texts)
+                        return 1
+
+                    deadline = time.monotonic() + READY_TIMEOUT_S
+                    row = None
+                    row_name = None
+                    while time.monotonic() < deadline:
+                        row = find_by_text_containing(win, "locked.txt")
+                        if row is not None:
+                            try:
+                                row_name = row.window_text()
+                            except Exception:  # noqa: BLE001
+                                row_name = None
+                            if row_name and ", Comparison failed:" in row_name:
+                                break
+                        time.sleep(POLL_INTERVAL_S)
+
+                    if row is None or not row_name:
+                        print("FAIL: locked.txt's own row never appeared with a readable name", file=sys.stderr)
+                        debug_dump(texts)
+                        return 1
+
+                    print(f"  row name: {row_name!r}", file=sys.stderr)
+
+                    # The same assertion either way (review 388: no branch
+                    # may pass only under --break) - under --break the
+                    # lock was never taken, so this is expected to FAIL
+                    # (the poll above ran out its own timeout rather than
+                    # ever seeing the failed-comparison text).
+                    if row_name != expected_name:
+                        print(
+                            f"FAIL: row name does not match the expected InUse/Left label.\n"
+                            f"  expected: {expected_name!r}\n"
+                            f"  actual:   {row_name!r}",
+                            file=sys.stderr,
+                        )
+                        return 1
+
+                    # Best-effort tooltip screenshot - corroborating
+                    # evidence for a human reviewer, not an automated
+                    # assertion (see docstring: the glyph is
+                    # aria-hidden, so there is nothing here to read
+                    # the tooltip's text from programmatically).
+                    try:
+                        from PIL import ImageGrab  # noqa: PLC0415
+                        from pywinauto import mouse as pywinauto_mouse  # noqa: PLC0415
+
+                        rect = row.rectangle()
+                        hover_x = rect.right - 12
+                        hover_y = (rect.top + rect.bottom) // 2
+                        row.set_focus()
+                        pywinauto_mouse.move(coords=(hover_x, hover_y))
+                        time.sleep(1.0)
+                        shot_path = Path(__file__).resolve().parent / "f259inuse_tooltip.png"
+                        ImageGrab.grab().save(shot_path)
+                        print(f"  tooltip screenshot (best-effort, not an automated assertion): {shot_path}", file=sys.stderr)
+                    except Exception as exc:  # noqa: BLE001 - corroborating only, must not fail the case
+                        print(f"  (tooltip screenshot not captured: {exc!r} - name assertion above still stands)", file=sys.stderr)
+                except RuntimeError as exc:
+                    print(f"FAIL: {exc}", file=sys.stderr)
+                    return 1
+                finally:
+                    terminate(proc)
+        finally:
+            if helper_proc is not None:
+                try:
+                    helper_proc.terminate()
+                    helper_proc.wait(timeout=5)
+                except Exception:  # noqa: BLE001
+                    try:
+                        helper_proc.kill()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+    # Reached only in the normal run - under --break the assertion above
+    # always returns 1 first, since the lock was never taken.
+    print(f"OK: locked.txt's row name is exactly {expected_name!r}.")
+    return 0
+
+
 # ── P11 — Keyboard and modal safety (M5-C) ──────────────────────────────────
 
 
@@ -7979,6 +8212,7 @@ CASES = {
     "p06": p06,
     "p07": p07,
     "f257": f257,
+    "f259inuse": f259inuse,
     "p08": p08,
     "p09": p09,
     "p10": p10,
