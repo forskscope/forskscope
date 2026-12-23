@@ -4539,6 +4539,20 @@ def f259inuse(binary, break_mode=False):
     (simpler to produce reliably from a stdlib-only helper, and either
     one reaches the same mapped kind).
 
+    Round 6 (review 390): the case used to launch with the two fixture
+    folders as CLI arguments, which opens Deep Compare
+    (`StartupAction::CompareFolders`, `state/compare.rs`), not the
+    Explorer this case is actually about - Deep Compare's own row reads
+    "path, status" too, and an I/O error there is `RecStatus::Unreadable`,
+    the bare word round 5's reply misread as a broken Explorer label. Now
+    launched with no CLI arguments and the two roots seeded into
+    `settings.json` instead (`_seed_f257_settings`, the same seeding
+    `f257` already uses), landing on the Explorer; the first row found is
+    checked against `_f257_side_of_automation_id` before anything else,
+    so a future accidental Deep Compare launch fails fast with a clear
+    message instead of silently polling the wrong view for the whole
+    timeout.
+
     Asserts the row's own accessible name (UIA's Name property, read the
     same proven way `f257`/`p02` already do - `find_by_text_containing`)
     is exactly `"locked.txt, Comparison failed: another program has the
@@ -4583,6 +4597,7 @@ def f259inuse(binary, break_mode=False):
     with tempfile.TemporaryDirectory() as scratch:
         scratch_path = long_path(Path(scratch))
         left_dir, right_dir = _f259inuse_fixture(scratch_path)
+        _seed_f257_settings(config_dir, left_dir, right_dir)
         target = left_dir / "locked.txt"
 
         helper_proc = None
@@ -4591,25 +4606,71 @@ def f259inuse(binary, break_mode=False):
                 helper_proc = _f259inuse_start_lock_helper(target, hold_s=60.0)
 
             with tempfile.TemporaryDirectory() as cwd:
-                proc = launch(binary, [left_dir, right_dir], cwd)
+                proc = launch(binary, [], cwd)
                 try:
                     app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
                     ok, texts, missing = wait_for_tokens(win, ["locked.txt"], timeout_s=READY_TIMEOUT_S)
                     if not ok:
+                        # p07's own finding (also exercised by f257): a
+                        # settings-restored initial navigation can leave the
+                        # listing empty even though the breadcrumb shows the
+                        # right path - retried via the real PathBar "Edit
+                        # path" affordance, once per pane.
                         print(
-                            f"FAIL: Explorer never listed locked.txt within {READY_TIMEOUT_S}s: "
-                            f"missing {missing}",
+                            "  initial listing empty after seeding via settings.json - "
+                            "retrying via a real PathBar navigation, once per pane",
                             file=sys.stderr,
                         )
-                        debug_dump(texts)
-                        return 1
+                        more_buttons = find_pane_more_buttons(win)
+                        if len(more_buttons) < 2:
+                            print(f"FAIL: expected 2 pane 'More' buttons, found {len(more_buttons)}", file=sys.stderr)
+                            return 1
+                        for more_btn, root in zip(more_buttons[:2], (left_dir, right_dir)):
+                            edit_item = open_pane_menu_and_click(win, more_btn, "Edit path")
+                            if edit_item is None:
+                                print("FAIL: pane's 'More' menu never showed an 'Edit path' item", file=sys.stderr)
+                                return 1
+                            edit_field = wait_for_first(win, "Edit", timeout_s=LAUNCH_TIMEOUT_S)
+                            if edit_field is None:
+                                print("FAIL: path-edit input never appeared after clicking 'Edit path'", file=sys.stderr)
+                                return 1
+                            try:
+                                set_value_text(edit_field, str(root))
+                            except Exception as exc:  # noqa: BLE001
+                                print(f"FAIL: could not commit the path-edit field: {exc!r}", file=sys.stderr)
+                                return 1
+                        ok, texts, missing = wait_for_tokens(win, ["locked.txt"], timeout_s=READY_TIMEOUT_S)
+                        if not ok:
+                            print(f"FAIL: Explorer never listed the seeded fixture: missing {missing}", file=sys.stderr)
+                            debug_dump(texts)
+                            return 1
 
                     deadline = time.monotonic() + READY_TIMEOUT_S
                     row = None
                     row_name = None
+                    view_checked = False
                     while time.monotonic() < deadline:
                         row = find_by_text_containing(win, "locked.txt")
                         if row is not None:
+                            if not view_checked:
+                                # Round 6 (review 390): fail fast if this
+                                # isn't an Explorer row at all (e.g. a
+                                # future accidental Deep Compare launch),
+                                # rather than polling the wrong view for
+                                # the whole timeout and misreading its
+                                # "Unreadable" text as a broken label.
+                                try:
+                                    aid = row.element_info.automation_id or ""
+                                except Exception:  # noqa: BLE001
+                                    aid = ""
+                                if _f257_side_of_automation_id(aid) is None:
+                                    print(
+                                        f"FAIL: locked.txt's own row is not an Explorer row "
+                                        f"(automation_id={aid!r}) - wrong view or wrong control",
+                                        file=sys.stderr,
+                                    )
+                                    return 1
+                                view_checked = True
                             try:
                                 row_name = row.window_text()
                             except Exception:  # noqa: BLE001
