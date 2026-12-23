@@ -341,9 +341,15 @@ pub fn ExplorerTree(
                                                 is_selected: row.is_selected, depth: row.depth,
                                                 status, is_binary, binary_enabled,
                                                 row_id: this_row_id, tab_stop: this_tab_stop,
+                                                // F274: no digest_map clear here. DigestKey is
+                                                // relative-path-keyed and filesystem-truth-based
+                                                // (Final/RightOnly/NeedsDigest), independent of
+                                                // either side's expand state - a toggle has
+                                                // nothing to invalidate. Clearing used to silently
+                                                // discard a tier-2 file Verify result too
+                                                // (start_tier2_file_verify writes the same map).
                                                 on_toggle: move |_| {
                                                     if let Some(r) = tree_l.write().on_toggled(&p_tgl) { scans_l.send(r); }
-                                                    digest_map.write().clear();
                                                 },
                                                 on_select: move |_| {
                                                     tree_l.write().on_selected(&p_sel, is_dir, SelectionMode::Replace);
@@ -427,9 +433,9 @@ pub fn ExplorerTree(
                                                 is_selected: row.is_selected, depth: row.depth,
                                                 status, is_binary, binary_enabled,
                                                 row_id: this_row_id, tab_stop: this_tab_stop,
+                                                // F274: see the left pane's own on_toggle.
                                                 on_toggle: move |_| {
                                                     if let Some(r) = tree_r.write().on_toggled(&p_tgl) { scans_r.send(r); }
-                                                    digest_map.write().clear();
                                                 },
                                                 on_select: move |_| {
                                                     tree_r.write().on_selected(&p_sel, is_dir, SelectionMode::Replace);
@@ -1885,5 +1891,225 @@ mod tests {
             assert_eq!(*right_dir.read(), PathBuf::from("/picked"));
             assert_eq!(*left_dir.read(), PathBuf::from("/left/unmoved"));
         });
+    }
+
+    /// F274 (handoff 145 round 5, review 389): a folder toggle must never
+    /// clear `digest_map` - the real regression this guards is a tier-2
+    /// file Verify result (`start_tier2_file_verify` writes the same
+    /// `DigestKey::Common` map the automatic pass does) silently reverting
+    /// when the user expands an unrelated folder. Mounts the real
+    /// `ExplorerTree` component - not a copy of its `on_toggle` closures -
+    /// and fires a real click on the *one* directory row's own disclosure
+    /// triangle (`later/`, left-only so there is exactly one "Expand
+    /// folder" button to find, by its `aria-label`, not by DOM position),
+    /// leaving `top.txt` untouched throughout. `top.txt`'s own `digest_map`
+    /// entry stands in for a Verify result.
+    ///
+    /// Falsified by reinstating either `digest_map.write().clear();` above:
+    /// confirmed to fail (`top.txt`'s entry is gone after the click);
+    /// restored.
+    #[test]
+    fn toggling_an_unrelated_folder_leaves_digest_map_untouched() {
+        use dioxus::html::{PlatformEventData, SerializedHtmlEventConverter, SerializedMouseData};
+        use dioxus_swdir_tree::{ThreadExecutor, use_scan_driver};
+        use forskscope_ui_logic::explore::align::compute_aligned_rows;
+        use std::any::Any;
+        use std::rc::Rc;
+        use std::sync::Arc;
+
+        set_event_converter(Box::new(SerializedHtmlEventConverter));
+
+        let base = std::env::temp_dir().join(format!("fsk-ui-tree-f274-{}", std::process::id()));
+        let left_root = base.join("left");
+        let right_root = base.join("right");
+        std::fs::create_dir_all(left_root.join("later")).unwrap();
+        std::fs::create_dir_all(&right_root).unwrap();
+        std::fs::write(left_root.join("top.txt"), "left top").unwrap();
+        std::fs::write(right_root.join("top.txt"), "right top").unwrap();
+        std::fs::write(left_root.join("later/child.txt"), "child").unwrap();
+
+        let mut tree_l_state = DirectoryTree::new(left_root.clone());
+        tree_l_state.expand_blocking(&left_root);
+        let mut tree_r_state = DirectoryTree::new(right_root.clone());
+        tree_r_state.expand_blocking(&right_root);
+
+        let left_flat: Vec<forskscope_ui_logic::FlatRow> = tree_l_state
+            .visible_rows()
+            .into_iter()
+            .filter(|(n, _)| n.path != left_root)
+            .map(|(n, d)| (n.path.clone(), n.is_dir, n.is_expanded, n.is_selected, d))
+            .collect();
+        let right_flat: Vec<forskscope_ui_logic::FlatRow> = tree_r_state
+            .visible_rows()
+            .into_iter()
+            .filter(|(n, _)| n.path != right_root)
+            .map(|(n, d)| (n.path.clone(), n.is_dir, n.is_expanded, n.is_selected, d))
+            .collect();
+        let rows = compute_aligned_rows(&left_flat, &right_flat, &left_root, &right_root);
+        assert_eq!(
+            rows.len(),
+            2,
+            "expected exactly top.txt and later as top-level rows, got {rows:?}"
+        );
+
+        // `Signal::new_in_scope` needs an active Dioxus runtime - rather
+        // than one built ahead of time (which would belong to a
+        // different runtime than the one `Harness` itself renders
+        // under), every signal is created inside `Harness`'s own first
+        // render via `use_hook`, the same shape `with_test_store`'s own
+        // `root()` uses to capture state out through a thread-local.
+        use std::cell::RefCell;
+        thread_local! {
+            static CAPTURED_DIGEST_MAP: RefCell<Option<Signal<HashMap<DigestKey, EqualityEvidence>>>> =
+                const { RefCell::new(None) };
+        }
+
+        #[derive(Clone, PartialEq, Props)]
+        struct HarnessProps {
+            rows: Vec<crate::ui::view::explorer::AlignedRow>,
+            tree_l_init: DirectoryTree,
+            tree_r_init: DirectoryTree,
+            left_dir_init: PathBuf,
+            right_dir_init: PathBuf,
+        }
+
+        #[allow(non_snake_case)]
+        fn Harness(props: HarnessProps) -> Element {
+            use_context_provider(|| {
+                crate::state::Store::new(
+                    crate::state::AppSettings::default(),
+                    Default::default(),
+                    false,
+                )
+            });
+            let tree_l =
+                use_hook(|| Signal::new_in_scope(props.tree_l_init.clone(), ScopeId::ROOT));
+            let tree_r =
+                use_hook(|| Signal::new_in_scope(props.tree_r_init.clone(), ScopeId::ROOT));
+            let left_dir =
+                use_hook(|| Signal::new_in_scope(props.left_dir_init.clone(), ScopeId::ROOT));
+            let right_dir =
+                use_hook(|| Signal::new_in_scope(props.right_dir_init.clone(), ScopeId::ROOT));
+            let left_hist = use_hook(|| Signal::new_in_scope(NavHistory::default(), ScopeId::ROOT));
+            let right_hist =
+                use_hook(|| Signal::new_in_scope(NavHistory::default(), ScopeId::ROOT));
+            let left_pick: Signal<Option<PickKind>> =
+                use_hook(|| Signal::new_in_scope(None, ScopeId::ROOT));
+            let right_pick: Signal<Option<PickKind>> =
+                use_hook(|| Signal::new_in_scope(None, ScopeId::ROOT));
+            let focused_pane = use_hook(|| Signal::new_in_scope(FocusedPane::Left, ScopeId::ROOT));
+            let digest_map = use_hook(|| {
+                let mut m = Signal::new_in_scope(HashMap::new(), ScopeId::ROOT);
+                m.write().insert(
+                    DigestKey::Common(PathBuf::from("top.txt")),
+                    EqualityEvidence::DigestEqual,
+                );
+                CAPTURED_DIGEST_MAP.with(|c| *c.borrow_mut() = Some(m));
+                m
+            });
+            let tier1_map: Signal<Tier1Map> =
+                use_hook(|| Signal::new_in_scope(Tier1Map::new(), ScopeId::ROOT));
+            let binary_cache = use_hook(|| Signal::new_in_scope(HashMap::new(), ScopeId::ROOT));
+            let tier1_epoch = use_hook(|| Signal::new_in_scope(DigestEpoch::new(1), ScopeId::ROOT));
+            let tier1_announcement =
+                use_hook(|| Signal::new_in_scope(String::new(), ScopeId::ROOT));
+            let scans_l = use_scan_driver(tree_l, Arc::new(ThreadExecutor));
+            let scans_r = use_scan_driver(tree_r, Arc::new(ThreadExecutor));
+            rsx! {
+                ExplorerTree {
+                    lang: crate::state::Lang::En,
+                    rows: props.rows.clone(),
+                    tree_l, tree_r,
+                    scans_l, scans_r,
+                    left_dir, right_dir,
+                    left_hist, right_hist,
+                    left_pick, right_pick,
+                    focused_pane,
+                    digest_map, tier1_map,
+                    binary_cache, binary_enabled: true,
+                    tier1_epoch, tier1_announcement,
+                    rules: forskscope_compare::IgnoreRules::default(),
+                }
+            }
+        }
+
+        let mut dom = VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                rows,
+                tree_l_init: tree_l_state,
+                tree_r_init: tree_r_state,
+                left_dir_init: left_root.clone(),
+                right_dir_init: right_root.clone(),
+            },
+        );
+        let first = dom.rebuild_to_vec();
+        let digest_map = CAPTURED_DIGEST_MAP
+            .with(|c| c.borrow_mut().take())
+            .expect("Harness must run synchronously during rebuild_to_vec()");
+
+        // Cross-reference by `aria-label`, not DOM position (position
+        // among click listeners would silently break the moment the
+        // row/button count here changes) - `later/`'s disclosure
+        // triangle is the only element in this fixture carrying
+        // "Expand folder".
+        let toggle_id = {
+            let labelled: Vec<dioxus_core::ElementId> = first
+                .edits
+                .iter()
+                .filter_map(|m| match m {
+                    dioxus_core::Mutation::SetAttribute {
+                        name: "aria-label",
+                        value: dioxus_core::AttributeValue::Text(s),
+                        id,
+                        ..
+                    } if s == "Expand folder" => Some(*id),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                labelled.len(),
+                1,
+                "expected exactly one \"Expand folder\" button, got {labelled:?}"
+            );
+            let click_ids: std::collections::HashSet<dioxus_core::ElementId> = first
+                .edits
+                .iter()
+                .filter_map(|m| match m {
+                    dioxus_core::Mutation::NewEventListener { name, id } if name == "click" => {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                click_ids.contains(&labelled[0]),
+                "the \"Expand folder\" button must itself register the click \
+                 listener (same element id)"
+            );
+            labelled[0]
+        };
+
+        let event = Event::new(
+            Rc::new(PlatformEventData::new(Box::new(
+                SerializedMouseData::default(),
+            ))) as Rc<dyn Any>,
+            true,
+        );
+        dom.runtime().handle_event("click", event, toggle_id);
+        let _ = dom.render_immediate_to_vec();
+
+        dom.in_runtime(|| {
+            assert_eq!(
+                digest_map
+                    .read()
+                    .get(&DigestKey::Common(PathBuf::from("top.txt"))),
+                Some(&EqualityEvidence::DigestEqual),
+                "top.txt's own digest_map entry (standing in for a tier-2 Verify \
+                 result) must survive toggling the unrelated later/ folder"
+            );
+        });
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
