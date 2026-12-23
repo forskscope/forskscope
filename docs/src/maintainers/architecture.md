@@ -93,7 +93,7 @@ without a display server.
 | `vcs` | `VcsProvider` trait + `GitProvider` — read-only VCS context (status, file at revision, merge base). `detect(path)` (RFC-038). |
 | `watcher` | `FileChangeMonitor` trait, `WatchToken`, `FileChangeEvent`, `WatchError`, `MockFileChangeMonitor` — file-watcher boundary (RFC-036). |
 
-## `ui-logic` modules (30)
+## `ui-logic` modules (31)
 
 Framework-independent view-model logic. All modules are testable with
 `cargo test -p forskscope-ui-logic` — no GTK or display server required.
@@ -126,6 +126,7 @@ never built either. The count below dropped from 29 to 27.
 | `explore::sync_panes` | `mirror_target` — the anchored model (review 139 §3): an in-step descent or ascent mirrors the triggering pane's path *relative to its own anchor* onto the other pane's anchor; navigating above your own anchor, or an unrelated jump, mirrors nothing, even if the anchors happen to share a leaf name (F151, issue #148). |
 | `explore::batch_announcement` | `BatchCounts`, `BatchPartKind`, `batch_part_catalog_id`, `batch_announcement_parts` — whether a settled automatic-digest batch is announced and which non-zero parts (different/identical/failed) it names, in order: nothing ran or the epoch went stale announces nothing, and an all-zero batch is the same as none (F256, RFC-080's amendment). |
 | `explore::failed_row` | `classify_error_side`, `classify_error_kind`, `failed_row_catalog_id`, `side_catalog_id` — a failed comparison row's own status label: which side the error's path names (or `NotKnown`, never guessed), the I/O error kind driving a five-way catalog id, and the side word's own id (F259, RFC-080's amendment). |
+| `explore::row_name` | `row_accessible_name` — an Explorer row's accessible name, "file name, status label", with the name's bidirectional controls shown as markers (`split_bidi_marks`), so both panes build the same name (F257) |
 | `compare::data_location` | `resolve_data_location`, `extract_data_location_flags` — where ForskScope keeps its data, decided once at startup from `--private`/`--data-dir` and the program's own folder, before any settings/session/web-view path is resolved (RFC-091). |
 | `compare::load_guard` | `guard_for_sizes(left, right)` → `LoadGuard` — pre-diff decision: Proceed / WarnBanner / ConfirmPrompt derived from `FileSizeClass` thresholds (RFC-013, Slice 1). |
 | `compare::load_identity` | Process-local `CompareTabId` allocation, monotonic `LoadGeneration`, and pure async completion validation; runtime tokens are never persisted (RFC-075). |
