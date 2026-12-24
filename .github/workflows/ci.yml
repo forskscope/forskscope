@@ -168,6 +168,33 @@ jobs:
             validate --no-net --strict --explain \
             /mnt/packaging/linux/io.github.forskscope.forskscope.metainfo.xml
 
+      # Handoff 155: the desktop file had no lint at all in CI.
+      # `desktop-file-validate` (desktop-file-utils 0.28) is already in the
+      # same pinned `flatpak-builder-lint` image the metainfo step above
+      # uses (confirmed locally: `--entrypoint which desktop-file-validate`
+      # finds it at /usr/sbin/desktop-file-validate) - no second image to
+      # pin. Its own exit code reflects only "error:" findings; a
+      # "warning:" (for example a deprecated key) is printed but still
+      # exits 0 - confirmed locally with a throwaway file carrying
+      # `Encoding=UTF-8`. On a clean file it prints nothing at all
+      # (confirmed on our real file, and the tool has no "all OK" message
+      # to rely on instead) - so, same strictness as --strict above for
+      # the MetaInfo ("every finding fails, not only an error"), this step
+      # fails on any output at all, not just a nonzero exit.
+      - name: Desktop file lint (handoff 155)
+        run: |
+          output=$(docker run --rm \
+            -v "$PWD:/mnt:ro" \
+            --entrypoint desktop-file-validate \
+            ghcr.io/flathub/flatpak-builder-lint@sha256:309982ccd3fee0f6e11a55a5235efeed60e46addd209057c537362437dfa5dd5 \
+            /mnt/packaging/linux/io.github.forskscope.forskscope.desktop 2>&1)
+          status=$?
+          echo "$output"
+          if [ "$status" -ne 0 ] || [ -n "$output" ]; then
+            echo "::error::desktop-file-validate reported a finding (every finding fails here, not only an error - see this step's own comment in ci.yml)"
+            exit 1
+          fi
+
       # F83: ROADMAP.md's "Remaining proposed RFCs" table and
       # rfcs/proposed/ had drifted apart in both directions with nothing
       # catching it. This check fails on either direction of drift, and on
