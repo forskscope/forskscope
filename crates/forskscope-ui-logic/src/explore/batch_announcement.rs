@@ -8,6 +8,17 @@
 //! same as [`crate::explore::failed_row`]): the caller looks up each part's
 //! catalog id, applies its own plural form, and joins with the translated
 //! separator.
+//!
+//! [`announce_timing`] (handoff 145 round 11, review 395) is a second,
+//! separate rule: *when* to post a settled batch's own text, not whether.
+//! Windows measured a screen reader commonly missing the summary when the
+//! live region carrying it had only just entered the accessibility tree
+//! (`normal`, the commonest action, 2 of 5; `late`, which waited, 5 of 5) —
+//! a settled batch's text is withheld until the region has existed for at
+//! least [`MIN_LIVE_REGION_AGE_BEFORE_FIRST_ANNOUNCE`], not posted the
+//! instant it settles.
+
+use std::time::Duration;
 
 /// How many files in a settled batch fell into each row vocabulary bucket
 /// (amendment point 5: files only — a folder keeps its own tier-1
@@ -77,6 +88,49 @@ pub fn batch_announcement_parts(
         return None;
     }
     Some(parts)
+}
+
+/// Round 11 (review 395): how long a live region must have existed before
+/// its first batch summary is posted. 1.5 s is the one product change
+/// tried first; a caller that re-measures and finds this still too short
+/// falls back to 3 s once, per the handoff's own instruction, by passing
+/// that value to [`announce_timing`] instead of changing this constant.
+pub const MIN_LIVE_REGION_AGE_BEFORE_FIRST_ANNOUNCE: Duration = Duration::from_millis(1500);
+
+/// What a settled batch's own caller must do with its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnnounceTiming {
+    /// Post the text now.
+    PostNow,
+    /// Wait until this instant (on the same clock `now` was read from),
+    /// then post — unless a newer epoch has started by then, the existing
+    /// rule [`batch_announcement_parts`] already enforces, which the
+    /// caller re-checks itself since this function only decides timing.
+    WaitUntil(Duration),
+}
+
+/// Whether a settled batch's own text may be posted yet. `mounted_at` is
+/// when the live region carrying it first appeared, `settled_at` is when
+/// this particular batch settled (always `<= now`), and `now` is the
+/// caller's own current reading of the same clock — a second call after a
+/// `WaitUntil` sleep passes the same `mounted_at`/`settled_at` with a
+/// later `now`. `settled_at` is not itself compared against anything: the
+/// decision only depends on how old the region is *now*, so a batch that
+/// settled long after the region was already old enough posts
+/// immediately regardless of when exactly it settled.
+pub fn announce_timing(
+    mounted_at: Duration,
+    settled_at: Duration,
+    now: Duration,
+    min_region_age: Duration,
+) -> AnnounceTiming {
+    debug_assert!(settled_at <= now, "a batch cannot settle in the future");
+    let earliest = mounted_at + min_region_age;
+    if now >= earliest {
+        AnnounceTiming::PostNow
+    } else {
+        AnnounceTiming::WaitUntil(earliest)
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +213,71 @@ mod tests {
     //   assertion `left == right` failed
     //     left: [(Different, 3), (Identical, 0), (Failed, 1)]
     //    right: [(Different, 3), (Failed, 1)]
+    // Reverted; not committed.
+
+    // ── round 11 (review 395): announce_timing ────────────────────────────────
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// A batch settled before the region is old enough waits until it is.
+    #[test]
+    fn settling_before_the_minimum_age_waits_until_the_deadline() {
+        let settled = ms(500);
+        assert_eq!(
+            announce_timing(Duration::ZERO, settled, settled, ms(1500)),
+            AnnounceTiming::WaitUntil(ms(1500))
+        );
+    }
+
+    /// A batch that settles once the region is already old enough posts
+    /// right away.
+    #[test]
+    fn settling_after_the_minimum_age_posts_now() {
+        let settled = ms(2000);
+        assert_eq!(
+            announce_timing(Duration::ZERO, settled, settled, ms(1500)),
+            AnnounceTiming::PostNow
+        );
+    }
+
+    /// A later recheck (the caller's own sleep-then-retry, after a
+    /// `WaitUntil`) posts exactly once the deadline is reached, not before.
+    #[test]
+    fn a_later_recheck_posts_once_the_deadline_is_reached() {
+        let settled = ms(500);
+        assert_eq!(
+            announce_timing(Duration::ZERO, settled, ms(1499), ms(1500)),
+            AnnounceTiming::WaitUntil(ms(1500)),
+            "one ms short of the deadline"
+        );
+        assert_eq!(
+            announce_timing(Duration::ZERO, settled, ms(1500), ms(1500)),
+            AnnounceTiming::PostNow
+        );
+    }
+
+    /// A batch that settles long after the region is already old enough
+    /// posts now regardless of exactly when it settled (point made in the
+    /// doc comment above: `settled_at` doesn't gate the decision, only
+    /// `now` does).
+    #[test]
+    fn a_late_settling_batch_posts_now_however_long_after_mount_it_settled() {
+        assert_eq!(
+            announce_timing(Duration::ZERO, ms(60_000), ms(60_000), ms(1500)),
+            AnnounceTiming::PostNow
+        );
+    }
+
+    // ── falsification, as the handoff asked: posting unconditionally
+    // breaks `settling_before_the_minimum_age_waits_until_the_deadline` ───────
+    // Changing this function's body to `let _ = (mounted_at, settled_at,
+    // now, min_region_age); AnnounceTiming::PostNow` and rerunning that one
+    // test gives a real failure:
+    //   assertion `left == right` failed
+    //     left: PostNow
+    //    right: WaitUntil(1.5s)
     // Reverted; not committed.
 
     #[test]

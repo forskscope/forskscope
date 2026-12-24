@@ -16,6 +16,7 @@ pub mod tree;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use dioxus::prelude::*;
 use dioxus_swdir_tree::{DirectoryTree, DisplayFilter, use_scan_driver};
@@ -26,7 +27,10 @@ use forskscope_compare::dir::{
     list_recursive_for_display_with_rules, recursive_diff_with_rules,
 };
 use forskscope_compare::error::{IoErrorKind, Result as CoreResult};
-use forskscope_ui_logic::explore::batch_announcement::{BatchCounts, BatchPartKind};
+use forskscope_ui_logic::explore::batch_announcement::{
+    AnnounceTiming, BatchCounts, BatchPartKind, MIN_LIVE_REGION_AGE_BEFORE_FIRST_ANNOUNCE,
+    announce_timing,
+};
 use forskscope_ui_logic::explore::failed_row::{classify_error_kind, classify_error_side};
 
 use crate::i18n::t;
@@ -1196,11 +1200,36 @@ pub fn Explorer() -> Element {
                         let to_announce =
                             settle_batch_task(&mut auto_batch.write(), stamp, part, epoch_current);
                         let Some(counts) = to_announce else { return };
-                        if let Some(text) =
+                        let Some(text) =
                             crate::i18n::batch_announcement_text(lang, counts, true, true)
-                        {
-                            announce_tier_result(tier1_announcement, text).await;
+                        else {
+                            return;
+                        };
+                        // Round 11 (review 395): Windows commonly missed
+                        // this summary when the live region carrying it
+                        // had only just entered the accessibility tree
+                        // (`normal`, the commonest action, 2 of 5
+                        // measured). Withhold it until the region (this
+                        // component, mounted at `clock`'s own zero point)
+                        // has existed at least `MIN_LIVE_REGION_AGE_...`;
+                        // a batch that settles later than that posts
+                        // immediately, same as before this round.
+                        let settled_at = clock.elapsed();
+                        let timing = announce_timing(
+                            Duration::ZERO,
+                            settled_at,
+                            settled_at,
+                            MIN_LIVE_REGION_AGE_BEFORE_FIRST_ANNOUNCE,
+                        );
+                        if let AnnounceTiming::WaitUntil(deadline) = timing {
+                            tokio::time::sleep(deadline.saturating_sub(settled_at)).await;
+                            // The existing rule (point 4): dropped if a
+                            // newer epoch started during the wait.
+                            if !epoch_signal.read().is_current(stamp) {
+                                return;
+                            }
                         }
+                        announce_tier_result(tier1_announcement, text).await;
                     });
                 }
             }
