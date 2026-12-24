@@ -2654,3 +2654,10 @@ The removal is the watcher's. The app doesn't remove these folders itself on Win
 
 **F269 holds for the Store package too,** and the changelog's line covers both builds. B5 needs
 nothing more. B4 still waits on the owner's Flathub files.
+
+## B4: one more check for the Flatpak row (2026-12-24, review 398)
+
+When B4's Flatpak run happens (after the owner's manifest and `cargo-sources.json` are ready),
+also record the window's Wayland `app_id` (`niri msg -j windows`). It should be
+`io.github.forskscope.forskscope`, set by `apply_flatpak_startup_changes`. Handoff 155 read that
+from the code, but no Flatpak build has shown it yet.
