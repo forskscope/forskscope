@@ -650,3 +650,17 @@ Then all five scenes, 5 runs each, with `build_ref` = `b7b54e91…`, graded as i
 rebuilt on `b7b54e91` with only the probe and its workflow on top. It covers this one branch and
 its runs. Delete it afterwards, as before. If the session's permission check still blocks the
 push, stop and say so in the reply. Don't try another route.
+
+## Closed (2026-12-24, review 397)
+
+Windows run 51492586084 on `b7b54e91`:
+- `normal` 5/5, and `sequential` 10/10, early count included;
+- `cancelled` 4/5, the miss unexplained by timing;
+- `late` 5/5, diagnostic only.
+
+The 1.5 s deferral fixed the early drops, so no 3 s fallback is needed. The documented rate is
+19 of 20.
+
+F256 and F259 are fixed on `main`. Deep Compare's matching gap is registered as F276. The docs
+paragraph is pushed, with its measurement clause shortened (`docs:` commit). Next: handoff 155
+(RFC-095, the desktop entry).

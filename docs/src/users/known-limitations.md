@@ -170,11 +170,8 @@ on Windows both are spoken, measured the same way (three runs out of
 three each).** The results the Explorer finds by itself as the list
 loads are announced as one summary once every file in that pass has a
 result (for example "Files compared — 3 different, 10 identical"), not
-read out file by file. **On Windows, that summary is announced** -
-measured across the real comparisons it covers (one that finishes right
-after opening, one that's still settling when a hidden folder is
-expanded, and one that's still settling when a pane is re-pointed
-elsewhere), 19 of 20 were announced. Like the rest of this paragraph,
+read out file by file. **On Windows, that summary is announced**
+(measured the same way over 20 comparisons: 19 announced). Like the rest of this paragraph,
 the summary isn't spoken on Linux. Measured with WebKitGTK 2.54.3 and
 Orca 51.2.
 
