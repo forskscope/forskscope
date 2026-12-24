@@ -20,6 +20,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   deleted, another program has it locked, its location couldn't be reached,
   or it just couldn't be read. A folder pair that fails still shows the
   generic "Comparison failed" (F259).
+- **On Windows, the guides now say plainly that a process in ForskScope's
+  own tree may write to Windows' account-token cache, outside ForskScope's
+  control, even in portable mode.** It's Microsoft's WebView2 runtime
+  loading its own sign-in component in the background; no supported way
+  exists yet to turn it off (F270).
+- **The Windows installation guide no longer tells you to install the
+  Visual C++ redistributable.** ForskScope hasn't needed it since 0.193.0
+  (F260).
+- **The installation guide now says exactly what each of the three
+  portable ways does on macOS,** instead of suggesting a `forskscope-data`
+  folder refuses to start there too (F264).
 
 ### Fixed
 
@@ -33,6 +44,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   undecided). Opening a downloaded copy for the first time now shows Apple's
   ordinary unverified-developer warning instead of a message that told users
   to throw the app away (F262).
+- **Every Explorer row now has a name a screen reader can read, and
+  keyboard focus moves through the list one row at a time.** Rows use
+  roving focus - one Tab stop per pane - and each announces its file name
+  and status; the list's container no longer swallows the focus (F257).
+- **The arrow keys now work from a cold Explorer pane.** `Down` or `Up`
+  with nothing selected used to do nothing; it now selects the first or
+  last row, the way `Home`/`End` already did (F272).
+- **The Explorer's filter row moved to its intended place, and *Move
+  together* no longer jumps when you open *Filter*.** The filter row now
+  sits above the two path bars, with *Move together* first (F263).
+- **The Explorer's right-end status marks now line up in one column
+  across every row,** the `bin` mark included, with *Verify*'s mark before
+  it and no extra row height (F273).
+- **Expanding or collapsing an Explorer folder no longer discards every
+  file's comparison result,** including one you asked for with *Verify*
+  (F274).
+- **On Linux, `--private`'s temporary folder is now removed reliably when
+  ForskScope quits.** A lingering GPU shader-cache file could keep it
+  behind; shader caching is now off in `--private`, and the removal
+  retries and reports if it still fails (F265).
+- **On Windows, a non-writable data folder no longer makes the web view
+  write to your home folder.** It falls back to a temporary folder
+  instead (F266).
+- **On Windows, `--private`'s temporary folder is now actually removed
+  after ForskScope exits - in the zip build and the Microsoft Store
+  package.** A watcher process removes it once the app's process ends,
+  since Windows skips the exit handler ForskScope otherwise relies on.
+  Earlier Windows versions, back to 0.193.0, likely left this folder
+  behind every time (F269).
+- **On Windows, ForskScope no longer makes network connections while
+  idle.** The web view's own background requests are now disabled; only
+  *Check for updates* still connects (F268).
 
 ## [0.205.0] - 2026-12-06
 
