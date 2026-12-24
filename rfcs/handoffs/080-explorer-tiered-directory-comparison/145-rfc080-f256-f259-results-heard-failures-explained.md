@@ -645,3 +645,8 @@ The two docs commits stay held until the numbers are in.
 Then all five scenes, 5 runs each, with `build_ref` = `b7b54e91…`, graded as in round 11.
 
 **Reply:** `.git-exclude/review-request/234k-f256-f259-round-11.md`.
+
+**Owner's go-ahead (2026-12-24):** the owner allows the push of `scratch/f256-round11-timing-fix`,
+rebuilt on `b7b54e91` with only the probe and its workflow on top. It covers this one branch and
+its runs. Delete it afterwards, as before. If the session's permission check still blocks the
+push, stop and say so in the reply. Don't try another route.
