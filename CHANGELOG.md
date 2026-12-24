@@ -34,16 +34,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **Every drop-down has a name a screen reader can read.** Eight in Settings
-  (Text size, Theme, Contrast, Color vision, Language, Diff font family,
-  Explorer layout, Context lines) and the diff algorithm in the new-profile
-  form were announced only as "combo box". The diff algorithm there also
-  shows its label now (F261).
-- **macOS no longer calls ForskScope "damaged".** The app bundle is signed
-  ad hoc now (not with an Apple Developer ID, and not notarized - that stays
-  undecided). Opening a downloaded copy for the first time now shows Apple's
-  ordinary unverified-developer warning instead of a message that told users
-  to throw the app away (F262).
 - **Every Explorer row now has a name a screen reader can read, and
   keyboard focus moves through the list one row at a time.** Rows use
   roving focus - one Tab stop per pane - and each announces its file name
@@ -60,6 +50,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Expanding or collapsing an Explorer folder no longer discards every
   file's comparison result,** including one you asked for with *Verify*
   (F274).
+- **Every drop-down has a name a screen reader can read.** Eight in Settings
+  (Text size, Theme, Contrast, Color vision, Language, Diff font family,
+  Explorer layout, Context lines) and the diff algorithm in the new-profile
+  form were announced only as "combo box". The diff algorithm there also
+  shows its label now (F261).
+- **macOS no longer calls ForskScope "damaged".** The app bundle is signed
+  ad hoc now (not with an Apple Developer ID, and not notarized - that stays
+  undecided). Opening a downloaded copy for the first time now shows Apple's
+  ordinary unverified-developer warning instead of a message that told users
+  to throw the app away (F262).
 - **On Linux, `--private`'s temporary folder is now removed reliably when
   ForskScope quits.** A lingering GPU shader-cache file could keep it
   behind; shader caching is now off in `--private`, and the removal
@@ -71,8 +71,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   after ForskScope exits - in the zip build and the Microsoft Store
   package.** A watcher process removes it once the app's process ends,
   since Windows skips the exit handler ForskScope otherwise relies on.
-  Earlier Windows versions, back to 0.193.0, likely left this folder
-  behind every time (F269).
+  Earlier Windows versions, back to 0.193.0, left this folder behind
+  (F269).
 - **On Windows, ForskScope no longer makes network connections while
   idle.** The web view's own background requests are now disabled; only
   *Check for updates* still connects (F268).
