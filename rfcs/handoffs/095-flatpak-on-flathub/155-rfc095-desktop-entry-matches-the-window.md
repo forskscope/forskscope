@@ -53,3 +53,26 @@ that, don't assume it. **I decide before any product change.**
 The full gate list, plus the new step run locally both ways.
 
 **Reply:** `.git-exclude/review-request/237-desktop-entry.md`.
+
+## Closed (2026-12-24, review 398)
+
+**Measured:**
+- Wayland `app_id` is `forskscope`; X11 `WM_CLASS` is `"forskscope", "Forskscope"`. Both come
+  from `g_get_prgname()`, because tao gets no `GApplication` id (that would make the app
+  single-instance).
+- In the Flatpak, `apply_flatpak_startup_changes` sets the program name to the app id, so the
+  window matches the entry's file name there. That's read from the code, not run.
+- The settings folders come from `dirs_next` and the literal `"forskscope"`, never from the app
+  id.
+
+**Decision:** leave `StartupWMClass=forskscope`. It's what makes the AUR install's window match,
+and it's harmless in the Flatpak.
+
+**The gate is pushed:** `desktop-file-validate` from the pinned image, where any output fails.
+Today's file is clean, and both falsifications are shown. I changed the step to
+`output=$(…) || status=$?`: under `bash -e`, the bare assignment would have ended the step
+before printing the finding.
+
+**For the owner's first Flatpak run:** confirm the window's `app_id` there
+(`io.github.forskscope.forskscope`) and that the launcher groups it. That's a line for B4's
+checklist.

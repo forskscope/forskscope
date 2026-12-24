@@ -183,12 +183,15 @@ jobs:
       # fails on any output at all, not just a nonzero exit.
       - name: Desktop file lint (handoff 155)
         run: |
+          # `|| status=$?`: the shell runs with `-e`, so a bare assignment
+          # from a failing command would end the step before the finding
+          # is printed (review 398).
+          status=0
           output=$(docker run --rm \
             -v "$PWD:/mnt:ro" \
             --entrypoint desktop-file-validate \
             ghcr.io/flathub/flatpak-builder-lint@sha256:309982ccd3fee0f6e11a55a5235efeed60e46addd209057c537362437dfa5dd5 \
-            /mnt/packaging/linux/io.github.forskscope.forskscope.desktop 2>&1)
-          status=$?
+            /mnt/packaging/linux/io.github.forskscope.forskscope.desktop 2>&1) || status=$?
           echo "$output"
           if [ "$status" -ne 0 ] || [ -n "$output" ]; then
             echo "::error::desktop-file-validate reported a finding (every finding fails here, not only an error - see this step's own comment in ci.yml)"
