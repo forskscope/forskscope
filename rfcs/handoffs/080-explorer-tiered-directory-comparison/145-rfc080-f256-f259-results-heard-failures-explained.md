@@ -573,3 +573,53 @@ I register anything:
   affected. If ours differs from the others, it's ours.
 
 **Reply:** `.git-exclude/review-request/234j-f256-f259-round-10.md`.
+
+## Round 11 (2026-12-24, after reply 234j and review 395)
+
+The timing data was well done. Foreground was true in all 25 runs, which ruled out half of my
+guess. The other half points at the product, not the probe.
+
+### 1. The misses are early, and that's fixable
+
+Screen readers commonly drop a live region's change when the region has only just entered the
+accessibility tree.
+- `late`: the region had existed for about 7 s, and 5 of 5 were delivered.
+- `sequential`: the backlog's count, soon after the view appeared, dropped 3 of 5 times; the
+  later count, about 3 s on, never dropped.
+- `normal`: the summary fires within about a second of the Explorer appearing, and 2 of 5 were
+  delivered.
+
+`normal` is the most common thing a user does: open a pair. A 40 % announcement rate there isn't
+acceptable to ship as just a documented number before we try the fix.
+
+**Try one product change:** the summary isn't posted until the live region has existed for at
+least **1.5 s.**
+- Record when the region mounts (`use_hook` with an `Instant`).
+- If a batch settles earlier, post its text when that time is reached.
+- If a newer epoch has started by then, drop it (the existing rule).
+- Make it a pure function in `ui-logic`: (mounted at, settled at, now) → post now, or wait
+  until T. Unit-test it, and falsify it.
+
+The Linux live-region read must still show the same texts.
+
+**Measure on Windows** with the same probe, all five scenes, 5 runs each, on the pushed commit.
+- **If `normal` and `sequential`'s early count reach 5 of 5:** the docs say the summary is
+  announced (measured n of n), and `late` drops back to diagnostic only.
+- **If they don't:** try **3 s** once, then stop, and publish the measured rate with the plain
+  wording below.
+
+### 2. The paragraph (`2dd6bfd0`, not pushed)
+
+It's much better: plain words, and the stale sentence is gone. If a rate is still needed after
+the fix, shorten the scene list to "measured over 20 comparisons on Windows, 14 announced". The
+three-scene description is detail a user doesn't need. Squash `d02349be` and `2dd6bfd0` into one
+`docs:` commit with the final numbers. Don't push the 70 % before the fix is measured.
+
+### 3. The Linux path field: not registered
+
+The `EDITABLE` state is present, keyboard typing works (your `wtype` check), and every text
+field in the app lacks `EditableText` the same way. It's the engine, and it affects only tools
+that edit programmatically, not people. There's no user-facing limitation to state. It matters
+to our own test drivers: on Linux, path edits need a keystroke, under the keyboard rule.
+
+**Reply:** `.git-exclude/review-request/234k-f256-f259-round-11.md`.
