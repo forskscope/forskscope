@@ -5,25 +5,9 @@
 Run `forskscope --diagnostics` from a terminal before filing a bug report.
 This prints platform information (OS, architecture, CPU count, app version,
 Rust version) and exits without launching the UI. Copy the output into your
-bug report.
-
-```sh
-forskscope --diagnostics
-```
-
-Example output (field order and spacing exactly as printed; "OS" includes
-the OS family in parentheses, and "Home" is redacted after the last path
-separator):
-
-```
-ForskScope 0.112.0
-Rust: 1.91.0
-OS: linux (unix)
-Arch: x86_64
-CPUs: 8
-Home: ***
-Config: ~/.config (default)
-```
+bug report — see
+[Print platform diagnostics](../intermediate/cli.md#print-platform-diagnostics)
+for an example of exactly what it prints.
 
 ---
 

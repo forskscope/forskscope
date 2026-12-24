@@ -78,23 +78,17 @@ returns focus exactly where it was; anything you were typing is kept.
 
 **Other notices — a success or an informational message — stay passive**
 (the number of search matches, the Explorer's status, a change to an
-ignore list, "Large file — inline diff disabled."): they never take focus,
-so you can keep typing or navigating right through one. **Not yet on
-Linux:** the web engine ForskScope uses there (WebKitGTK) doesn't pass
-the accessibility event any form of that region needs, so Orca stays
-silent for these specifically — focus-taking messages are unaffected.
-**On Windows, success and information notices are spoken** while
-ForskScope is the active window, which it is whenever you're working in
-it (measured with the shipped app through UI Automation, three runs out
-of three). **The search-match count and a change to an ignore list are
-spoken too, measured the same way** (three runs out of three each). **The Explorer announces two results: a folder's, once you rest on it,
-and *Verify*'s; on Windows both are spoken, measured the same way
-(three runs out of three each).** The results the Explorer finds by
-itself as the list loads are announced as one summary once every file in
-that pass has a result (for example "Files compared — 3 different, 10
-identical"), not read out file by file; on Windows, not yet measured.
+ignore list, "Large file — inline diff disabled.", and the one-line
+summary once an automatic pass through the list finishes): they never
+take focus, so you can keep typing or navigating right through one.
+**Not yet on Linux:** the web engine ForskScope uses there (WebKitGTK)
+doesn't pass the accessibility event any form of that region needs, so
+Orca stays silent for these specifically — focus-taking messages are
+unaffected. **On Windows, these are spoken while ForskScope is the
+active window**, measured with the shipped app; see
+[Known limitations](known-limitations.md#linux-passive-notices-arent-spoken-by-screen-readers)
+for exactly what was measured and how often it was heard.
 Moving to a row with ↓ or ↑ still reads its own name and status together,
 for example "report.txt, Different" — a failed file row names the reason
 instead, for example "report.txt, Comparison failed: you don't have
-permission to read the left file". See
-[Known limitations](known-limitations.md#linux-passive-notices-arent-spoken-by-screen-readers).
+permission to read the left file".

@@ -188,10 +188,12 @@ Prints platform information (OS, architecture, CPU count, app version, Rust
 version, config directory) and exits without launching the UI. Useful for
 diagnosing startup failures and for including in bug reports.
 
-Example output (Linux, 0.171.1):
+Example output (Linux; field order and spacing exactly as printed, "OS"
+includes the OS family in parentheses, and "Home" is redacted after the
+last path separator):
 
 ```
-ForskScope 0.171.1
+ForskScope X.Y.Z
 Rust: unknown
 OS: linux (unix)
 Arch: x86_64
