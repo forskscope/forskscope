@@ -17,7 +17,7 @@ still read both.
 | Knowledge | Home |
 |---|---|
 | Why a design is the way it is: alternatives weighed, questions closed | An RFC under `rfcs/`. [RFC-000](https://github.com/forskscope/forskscope/blob/main/rfcs/done/000-rfc-lifecycle-policy.md) governs their lifecycle. |
-| A defect or risk: what it is, the evidence, the disposition, how it was resolved | The register in `ROADMAP.md` |
+| A defect or risk: what it is, the evidence, the disposition, how it was resolved | The register in `ROADMAP.md` (open rows; rows closed in a published release move to `ROADMAP-HISTORY.md`) |
 | What shipped, and what changed for a user | `CHANGELOG.md` |
 | How the system works, and **what a gate actually guarantees** | This maintainers section |
 | Evidence that a release was fit to publish | `docs/src/maintainers/release-evidence/` |

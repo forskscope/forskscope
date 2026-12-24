@@ -72,7 +72,10 @@ rebuilds for it. That is worth doing only when the app changed.
    release is published (RFC-000, 5-folder variant). Update the RFC's
    **Status**, `rfcs/README.md`, the *Amended by* pointers in the RFCs it
    amends, and ROADMAP's *Remaining proposed RFCs* (`cargo xtask rfc-sync`).
-8. **`ROADMAP.md`**: the header line names the published version.
+8. **`ROADMAP.md`**: the header line names the published version. Once the
+   release is published, its plan row and the register rows it closed move,
+   word for word, to `ROADMAP-HISTORY.md`, so `ROADMAP.md` keeps only what is
+   current (owner, 2026-12-16).
 9. F109: dispatch `windows-check.yml` (`gh workflow run windows-check.yml`)
     for the release commit and confirm the run is green — proves the
     WebView2 detection check on a real `windows-latest` runner before the
