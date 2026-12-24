@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [0.205.1] — Unreleased
+## [Unreleased]
 
 ### Added
 
@@ -34,11 +34,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ordinary unverified-developer warning instead of a message that told users
   to throw the app away (F262).
 
-### Maintenance
-
-- The Microsoft Store package is now built and checked with every release.
-
-## [0.205.0] — 2026-12-06
+## [0.205.0] - 2026-12-06
 
 **Tabs you can tell apart.**
 
@@ -83,7 +79,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   only `.xlsx` files, and neither it nor `sheets-diff` calls the readers the
   advisory names (F252).
 
-## [0.204.0] — 2026-12-01
+## [0.204.0] - 2026-12-01
 
 **Step through changes, and your settings back.**
 
@@ -113,7 +109,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   applied.
 - **Undo and Redo keep keyboard focus** when they become unavailable.
 
-## [0.203.0] — 2026-11-28
+## [0.203.0] - 2026-11-28
 
 **Heard everywhere, and ready for the next runtime.**
 
@@ -125,19 +121,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   while ForskScope is the active window. The Explorer's status isn't
   announced on Windows yet; the guide says so.
 
-### Internal
-
-- **The layout check never measures a page at a text size that didn't
-  apply,** and reports on every run how often the web engine dropped a
-  text-size change (F243).
-- **The AUR publish has one path:** releases. The recipe-fix mode,
-  which could never run between releases, is retired; a packaging-only
-  fix now ships as a patch release (F176, RFC-081 amended).
-- **A plan for the Flatpak runtime's end in September 2027** is
-  recorded, with a decision checkpoint in March 2027 (F212).
-
-
-## [0.202.0] — 2026-11-26
+## [0.202.0] - 2026-11-26
 
 **Ready for more languages, and shown as it is.**
 
@@ -155,16 +139,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   information notices are spoken while ForskScope is the active window,
   measured with the app itself.
 
-### Internal
-
-- **A test-only pseudo-language** (accented, 40 % longer, bracketed)
-  joins the layout check on every push, so a longer translation can't
-  break a screen unnoticed (RFC-101 stage C).
-- **A drop-down option in a real language is never cut:** a test fails
-  if one exceeds the length the app can show in full.
-
-
-## [0.201.0] — 2026-11-26
+## [0.201.0] - 2026-11-26
 
 **Every message a whole sentence, and heard.**
 
@@ -197,17 +172,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A file or folder name inside a message** can't reorder the text
   around it.
 
-### Internal
-
-- **Translations live in one catalog file per language,** checked when
-  the app is built: every language has every message, placeholders
-  match, plural forms are complete, and no message is assembled from
-  pieces.
-- **The layout check** now catches an ellipsis that can't actually
-  appear, and fails a test whose seeded folder didn't load.
-
-
-## [0.200.0] — 2026-11-24
+## [0.200.0] - 2026-11-24
 
 **What a file holds, shown as it is.**
 
@@ -244,18 +209,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   releases,** as the guide promises; a script validating with an older
   copy no longer rejects newer output (F236, since 0.195.0).
 
-### Internal
+### Security
 
-- **The test suite never writes the developer's real ForskScope settings
-  or session** any more, and CI fails if a test run writes any user
-  folder (F237).
 - **Security advisories closed** with compatible patch releases: `url`
   2.5.9 (RUSTSEC-2026-0592) and `cookie` 0.18.3 (RUSTSEC-2026-0594).
-- **Translation groundwork, measured:** the catalog format for upcoming
-  translations is decided (RFC-101, stage A).
 
-
-## [0.199.0] — 2026-11-21
+## [0.199.0] - 2026-11-21
 
 **Quieter controls, and every layout checked on every change.**
 
@@ -292,20 +251,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The Explorer's footer wraps** in Japanese at large text sizes,
   instead of running off the window (F230).
 
-### Internal
+### Removed
 
-- **Every push is checked in the running app** at every window size,
-  text size, language, theme, contrast and colour vision: nothing
-  overflows, is cut off, sits off-screen or covers a dialog, targets are
-  at least 24 px, and text meets its contrast. The build fails on any new
-  finding (RFC-098).
 - **Removed what promised more than it did:** two whitespace modes that
   always behaved as *ignore all whitespace* (settings that name them load
   as that; F191), five performance values that were saved but never read
   (F126), and an unused conflict-navigator component (F51).
 
-
-## [0.198.1] — 2026-11-15
+## [0.198.1] - 2026-11-15
 
 **The Linux listing shows the app as it is now.**
 
@@ -316,13 +269,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the folder comparison's buttons on the selected row. The app itself
   doesn't change.
 
-### Internal
-
-- **The AUR publish no longer fails when Arch Linux updates a core
-  library** (F223). Its build check now upgrades the whole container
-  before installing.
-
-## [0.198.0] — 2026-11-12
+## [0.198.0] - 2026-11-12
 
 **Readable for everyone, part 2.**
 
@@ -363,7 +310,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   theme's highlight colour beside their line numbers (F222). Before, only
   their marks set them apart.
 
-## [0.197.0] — 2026-11-08
+## [0.197.0] - 2026-11-08
 
 **Larger text, and easier to read.**
 
@@ -401,14 +348,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Replaced lines are easier to see with the red–green-safe colours in
   Light**, in the app and in HTML reports.
 
-### Internal
-
-- **`cargo xtask contrast`** checks, in CI, every colour pair the
-  stylesheets draw in every theme and colour-vision mode. It also fails on
-  any background it doesn't cover, on reduced opacity, and on text below
-  12 px.
-
-## [0.196.3] — 2026-11-03
+## [0.196.3] - 2026-11-03
 
 **No exception left in the advisory audit for `zip`.**
 
@@ -420,7 +360,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   never does, so no release was affected. The audit's exception for the first
   three is gone, and no new one was needed. Comparing workbooks is unchanged.
 
-## [0.196.2] — 2026-11-01
+## [0.196.2] - 2026-11-01
 
 **The listing tells the whole story.**
 
@@ -430,7 +370,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   leaves the decisions to people, and names its accessibility. It no longer
   mentions *Check for updates*, which the Flatpak does not have.
 
-## [0.196.1] — 2026-10-27
+## [0.196.1] - 2026-10-27
 
 **An icon, and folders a screen reader can open.**
 
@@ -447,13 +387,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **On Linux, ForskScope is listed once in desktop menus.** Its desktop
   file named two main categories, so some menus could show it twice.
 
-### Internal
-
-- **The Flathub listing material is ready (RFC-095):** the icon, retaken
-  screenshots, and the metainfo linking them from this release's tag.
-  ForskScope is not on Flathub yet.
-
-## [0.196.0] — 2026-10-24
+## [0.196.0] - 2026-10-24
 
 **One program.**
 
@@ -477,28 +411,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The Linux desktop entry is now `io.github.forskscope.forskscope.desktop`.**
   `install.sh` removes the old `forskscope.desktop`.
 
-### Internal
-
-- **Prepared for Flatpak (RFC-095).** Not published yet. Inside a Flatpak
-  only, the app:
-  - needs no network permission;
-  - asks plainly for home folder access when it is missing;
-  - shows real paths for files handed over by other programs;
-  - never claims a backup it cannot keep;
-  - leaves updates to the software centre;
-  - stays usable with screen readers.
-  
-  Outside a Flatpak, nothing changes.
-- **Store listing material:** an AppStream metainfo file and screenshots,
-  with a lint check in CI.
-- **New release checks:**
-  - the metainfo names the version being released;
-  - the release program contains no test-only switch.
-- **`forskscope-cli` became the library `forskscope-commands`.** The
-  `crate-boundaries` check keeps it from reaching the code that writes, from
-  networking, and from starting any process but `show_to_person`'s one.
-
-## [0.195.0] — 2026-10-22
+## [0.195.0] - 2026-10-22
 
 **For scripts and AI agents.**
 
@@ -554,20 +467,7 @@ See *Using ForskScope from scripts and AI agents* in the guide.
   ForskScope only through `dioxus-desktop` → `tungstenite` → `rustls`, not
   through *Check for updates* (`native-tls`). This was a lockfile update only.
 
-### Internal
-
-- **The code is split by what it may do (RFC-093):**
-  - `forskscope-compare`, the read-only engine;
-  - `forskscope-report`, the outputs;
-  - `forskscope-edit`, the only code that writes your files;
-  - `forskscope-desktop`, the app's own settings and session.
-  - **A `crate-boundaries` check** enforces it: no writing, no processes and
-    no networking in the engine and the outputs, and no networking in
-    `forskscope-cli`.
-- **The GUI package is now `forskscope`,** so `cargo build --release -p
-  forskscope` builds the app.
-
-## [0.194.0] — 2026-10-20
+## [0.194.0] - 2026-10-20
 
 **Reports you can hand to someone.**
 
@@ -609,19 +509,7 @@ after it was compared, the export asks you to compare again.
 - **A failed *Export patch* now says so.** Before, a save that failed (for
   example, into a read-only folder) looked like a success.
 
-### Internal
-
-- **The release runs the Windows import check itself,** between building and
-  zipping. In 0.193.0 it ran only by hand (F206).
-- **The Store package can be built on a Windows PC with one command:** `pwsh
-  -File ./packaging/windows/store-package.ps1 -Tag <tag>`.
-  - It never switches your checkout.
-  - The packaging scripts come from your checkout. What is packaged comes from
-    the tag.
-  - The scripts require PowerShell 7, and read their files as UTF-8, which
-    Windows PowerShell 5.1 on a Japanese system did not (F207).
-
-## [0.193.0] — 2026-10-18
+## [0.193.0] - 2026-10-18
 
 **Carry it with you.**
 
@@ -673,16 +561,7 @@ after it was compared, the export asks you to compare again.
   extracts, and no fixed version is reachable yet. The audit records this as an
   exception, and a build check keeps that path the only one.
 
-### Internal
-
-- **A check lists `forskscope.exe`'s imports** and fails on any DLL outside its
-  list of Windows system libraries. *Corrected after publication:* in this
-  release it ran only in the hand-dispatched *Windows Check* workflow, not in
-  the release itself (F206). The published `forskscope.exe` was checked
-  afterwards and imports no Visual C++ runtime.
-- **CI now covers `xtask`:** a security audit of its lockfile, and clippy.
-
-## [0.192.0] — 2026-10-15
+## [0.192.0] - 2026-10-15
 
 **The documentation says what the app does, and replaced lines stay distinct.**
 
@@ -710,25 +589,7 @@ after it was compared, the export asks you to compare again.
   - **Settings → Advanced → Context lines;** sizes in px; the real button labels.
   - **`Ctrl+/` needs a comparison tab,** but the **?** button works anywhere.
 
-### Internal
-
-- **New build checks:**
-  - `cargo xtask keyboard-docs` keeps the in-app keyboard reference and the
-    keyboard guide listing the same keys. It cannot check what a key does, and
-    says so.
-  - `cargo xtask xlsx-fixtures --check` now runs in CI.
-  - `cargo xtask colour-vision` measures replaced lines against removed and added
-    lines too.
-- **The maintainer documents are brought up to date:**
-  - the release process, the security notes, the packaging and contributor
-    guides, and the RFC index;
-  - a new page on how the website is published.
-- **Every background effect was measured in the running app.** One, the path
-  field, ran late and is fixed above. The rest respond promptly, including *Move
-  together* and the folder report.
-
-
-## [0.191.0] — 2026-10-15
+## [0.191.0] - 2026-10-15
 
 **Colours for red–green colour blindness, and one bar at the top.**
 
@@ -772,21 +633,7 @@ commit, as the release policy allows before publication.
   (`dioxus-desktop` → `tungstenite`). *Check for updates* uses the system's TLS
   instead.
 
-### Known limitations
-
-- With *Red–green safe* in the **Light** theme, removed lines and replaced lines
-  have similar backgrounds for people with red–green colour blindness. Removed
-  lines still have an empty line opposite them, and replaced lines have text on
-  both sides. This will be improved.
-
-### Internal
-
-- RFC-088 and RFC-089 record these designs.
-- A new build check, `cargo xtask colour-vision`, simulates colour blindness on
-  every palette and fails if removed and added lines become hard to tell apart.
-
-
-## [0.190.0] — 2026-10-14
+## [0.190.0] - 2026-10-14
 
 **Every tab and every compare profile, by keyboard.** Before this release a
 keyboard-only user could not get back to the Explorer from a comparison, move
@@ -815,13 +662,7 @@ between comparisons, or choose a compare profile.
   tab only when a tab was opened or closed, so switching tabs and then quitting
   restored the wrong one.
 
-### Internal
-
-- RFC-087 records this design. It amends RFC-019's shortcut map and RFC-060's
-  rule for when global shortcuts apply.
-
-
-## [0.189.0] — 2026-10-14
+## [0.189.0] - 2026-10-14
 
 **Says what is true, offers what it can do.** ForskScope reopens with the tab you
 were on, compare profiles keep every setting you give them, long lines that differ
@@ -868,16 +709,7 @@ app does.
   the zip on the releases page is the newest version.
 - A broken link in the FAQ to the Git integration page.
 
-### Internal
-
-- Spreadsheet comparisons count informational messages without building a note
-  for each one.
-- An unused field, `explorer_roots`, is no longer written to `session.json`. Files
-  from older versions that still contain it load as before.
-- The website's check that it loads nothing from other sites also covers
-  `srcset`, `poster`, `<object data>`, capital letters, and spaces around `=`.
-
-## [0.188.0] — 2026-10-12
+## [0.188.0] - 2026-10-12
 
 **A cleaner Explorer.** Fewer buttons are always on screen, the two that were only
 symbols now say what they do, and a filter can no longer hide files without showing
@@ -907,16 +739,10 @@ it. Every keyboard shortcut is unchanged.
   at the end of the toolbar and is highlighted while it is on, since it changes what
   every navigation does.
 - **Fewer buttons are always on screen around the tree:** 11 instead of 15.
-
-### Internal
-
-- RFC-061 and RFC-069 record the change: the focus indicator moved to the path bar,
-  and the pane-name row was removed.
 - The two path bars are now exactly equal in width. Before, a longer path could
   make one slightly wider.
-- The update check's chunked-reply decoder has a test for every check it makes.
 
-## [0.187.0] — 2026-10-12
+## [0.187.0] - 2026-10-12
 
 **Know when there is something new.** The About dialog can now tell you whether a
 newer version has been released, when you ask it to.
@@ -945,21 +771,9 @@ newer version has been released, when you ask it to.
 - **The documentation no longer says ForskScope makes no network requests.** It now
   says exactly what the update check sends, to whom and when. Your files never leave
   your machine; that has not changed.
-
-### Internal
-
-- The update check is a small hand-written HTTPS request over the TLS library
-  ForskScope already used; no HTTP client library was added. It accepts both ways
-  HTTP/1.1 allows a server to frame a reply, gives up after 10 seconds without
-  progress, and reads at most 1 MiB. The version in the reply must be a plain
-  `X.Y.Z` before anything uses it, and the release-page link is built only from
-  those three numbers.
 - A Microsoft Store build, when there is one, will say to update through the Store.
-- The Linux release build now checks the binary's exact list of 16 system
-  libraries, so a new one cannot arrive unnoticed.
-- The threat model has a new section on this one accepted outbound request.
 
-## [0.186.0] — 2026-10-07
+## [0.186.0] - 2026-10-07
 
 **The Linux download starts on Arch Linux.**
 
@@ -978,15 +792,7 @@ been tested.
 
 - **The AUR package no longer requires `xdotool`.**
 
-### Internal
-
-- A patched copy of the `muda` crate lives in `vendor/muda/`. It makes the same
-  change `muda` itself made in version 0.21, which the version of Dioxus we use
-  cannot adopt yet. Dioxus has already made the library optional for its next
-  release; a build check reports when our copy can be deleted, and another fails if
-  the library ever returns. The release build also checks the binary itself.
-
-## [0.185.0] — 2026-10-07
+## [0.185.0] - 2026-10-07
 
 **One Explorer, two layouts.** The Explorer's *Aligned* and *Compact* layouts now
 differ only in whether spacer rows keep same-named entries on the same line.
@@ -1020,14 +826,7 @@ was missing several things Aligned had:
 - **The empty Explorer** now shows its *Compare files or folders* hint in Compact
   too.
 
-### Internal
-
-- The two Explorer layouts are one component. The layout setting chooses only how
-  rows are paired: by name with spacer rows, or by position.
-- RFC-068 records the two of its decisions this release reverses: that Compact is
-  not the default, and that Compact panes scroll independently.
-
-## [0.184.0] — 2026-10-07
+## [0.184.0] - 2026-10-07
 
 **Formulas that only moved no longer read as changed.** In 0.183.0, a spreadsheet
 with a formula column kept the old position-by-position comparison after a row was
@@ -1053,14 +852,7 @@ not be checked across the moved rows)`.
 and re-inserted** in a matched sheet, with its formula shown. Its value did change,
 and like any edited row it is not matched to its old self.
 
-### Internal
-
-- `sheets-diff` 3.5.0 → 3.6.0, which reports why each formula's text differs. The
-  threat model now covers the formula parsing this adds: it runs only on a formula
-  already known to differ, on a row the alignment paired, and declines what it
-  cannot map rather than guessing.
-
-## [0.183.0] — 2026-10-06
+## [0.183.0] - 2026-10-06
 
 **Spreadsheet rows line up.** Insert one row near the top of a sheet, and the
 comparison now shows that row — not every row below it as changed.
@@ -1096,44 +888,13 @@ shows less change:
 matching is exact: a row whose content changed is not matched to its old self.
 Where edits dominate, the sheet keeps the position-by-position result instead.
 
-### Internal
-
-- `sheets-diff` 3.4.0 → 3.5.0, which reports where each changed cell sits in each
-  workbook. The threat model now describes the second comparison: its bounds, its
-  cancellation, and that it at most doubles a comparison's parse work.
-- Size asymmetry — a handful of rows or lines against tens of thousands — is now a
-  named dimension of the test corpus for text and spreadsheets. Folder comparison
-  was measured on the same shape: its cost follows the larger folder.
-
-## [0.182.0] — 2026-10-06
+## [0.182.0] - 2026-10-06
 
 **Maintenance. No change to how the application behaves.** A dependency moves
 forward, the release machinery stops being able to publish over itself, and a
 documentation check gains the half of its job it was missing.
 
-### Internal
-
-- **`sheets-diff` 3.3.0 → 3.4.0.** Upstream fixed a case where a spreadsheet row
-  could drop out of a comparison entirely and the result still claim an exact
-  match. **ForskScope was never affected** — it only arose under a row-alignment
-  setting this project does not use — and the comparison results were re-measured
-  across every scenario in the corpus to establish that rather than assume it.
-- **Releasing the same version twice is now refused rather than silently
-  overwritten.** Publishing `0.181.0` started the release workflow twice from one
-  tag; two runs uploading the same files over each other could have left a
-  truncated download, and the result would have looked finished either way. The
-  release and distribution workflows now run one at a time, and a second run over a
-  release that already has all three files stops before building anything.
-- **A new check keeps the contributor guide and the code together.** The guide
-  walks a contributor through two real modules; the check requires both that those
-  modules exist and that the guide still names them, so a rename breaks the build
-  instead of quietly leaving a guide that no longer matches the code.
-- A written rule: when a change alters what a module does, its rows in the
-  architecture and testing documents are part of that change. The documentation
-  gates check which modules are listed, never what a row says about them, and that
-  limit is now recorded where the gate is described instead of being discovered.
-
-## [0.181.0] — 2026-10-06
+## [0.181.0] - 2026-10-06
 
 **Things that were there and could not be reached.** Three capabilities the
 product had but nobody could get to, one keyboard shortcut that crashed the
@@ -1172,7 +933,7 @@ keys work in the aligned layout; the compact layout does not respond to them. Th
 in-app reference and the guide now say so instead of presenting them as applying
 everywhere.
 
-### Internal
+### Removed
 
 - A directory index and pairing model from an early design was carried, tested and
   reachable from nothing in the product. It is removed, along with the one
@@ -1181,13 +942,8 @@ everywhere.
   release series' rule that a verdict may not claim more than was measured. The
   directory states you actually see, including *names and sizes match*, are
   unaffected.
-- The check that watches whether the Arch User Repository has fallen behind a
-  release could report *behind* when it had simply failed to find out. It now says
-  which of the two happened, and reads the AUR's state without a stale cache.
-- The maintainer documentation gained a procedure for checking keyboard shortcuts
-  in the running application, which is how the `Alt + ↑` crash was found.
 
-## [0.180.0] — 2026-10-05
+## [0.180.0] - 2026-10-05
 
 **A folder that exists on only one side is no longer invisible when it is empty.**
 
@@ -1204,7 +960,7 @@ contents and are unaffected.
 Ignored names are unaffected too: a folder holding nothing but ignored files is
 still not a difference.
 
-## [0.179.0] — 2026-10-03
+## [0.179.0] - 2026-10-03
 
 **Documentation only — no change to the application.** The contributor guide's
 instructions for adding a module named files that do not exist and would have
@@ -1213,7 +969,7 @@ to check them against. Two internal identifiers cited across the documentation
 are now defined where the thing they describe lives.
 
 
-## [0.178.0] — 2026-10-03
+## [0.178.0] - 2026-10-03
 
 **Maintenance only — no user-visible change.** Internal checks that could pass
 without actually checking anything have been corrected, and the spreadsheet
@@ -1226,7 +982,7 @@ Results are unchanged, verified across eighty comparisons against the previous
 version.
 
 
-## [0.177.0] — 2026-10-03
+## [0.177.0] - 2026-10-03
 
 **The small things people asked for.**
 
@@ -1263,7 +1019,7 @@ selectable and copyable as before. (Reported as issue #147.)
 which collapsed an expanded folder tree once per character typed.
 
 
-## [0.176.0] — 2026-10-02
+## [0.176.0] - 2026-10-02
 
 **Maintenance only — no user-visible change.** Publishing to the Arch User
 Repository and to the Microsoft Store is now an explicit, separate step rather
@@ -1271,7 +1027,7 @@ than something a GitHub release sets off, and the packaging checks that had
 silently stopped running are running again.
 
 
-## [0.175.0] — 2026-10-01
+## [0.175.0] - 2026-10-01
 
 **Folders can now be checked for certain, when you ask.**
 
@@ -1300,7 +1056,7 @@ failed read. Those entries are now marked unreadable, and are offered neither
 for comparison nor for copying.
 
 
-## [0.174.0] — 2026-10-01
+## [0.174.0] - 2026-10-01
 
 **Hidden files and folders are no longer left out of comparisons.**
 
@@ -1325,7 +1081,7 @@ The *Ignore file extensions* and *Ignore directory names* settings are unchanged
 and work independently of it.
 
 
-## [0.173.0] — 2026-09-30
+## [0.173.0] - 2026-09-30
 
 **Selecting a folder now tells you whether it differs, without comparing every
 file in it — and a malformed spreadsheet file can no longer close the
@@ -1407,7 +1163,7 @@ before comparing a very large file says what will happen.
 change.** It activated the control and the hunk at once.
 
 
-## [0.172.0] — 2026-09-24
+## [0.172.0] - 2026-09-24
 
 **A comparison that failed no longer looks like a match, and a very long line no
 longer kills the app.**
@@ -1443,8 +1199,6 @@ notice said highlighting was disabled while the toggle still worked — and that
 was the case most likely to reach the line-length problem above. If you relied
 on turning it on for files that size, that is a capability this release removes.
 
-### Documentation
-
 **The user guide now describes the product that ships.** The status symbols
 shown in the Explorer and directory reports were documented as symbols the app
 no longer uses; two documented commands did not work at all — a git mergetool
@@ -1452,14 +1206,7 @@ line and passing two folders on the command line; and several settings, limits
 and exit codes were wrong or missing. A test now fails if the documented status
 symbols and the code disagree.
 
-**The threat model was six versions out of date.** It described spreadsheet
-comparison as disabled for security when it had been restored weeks earlier. It
-now describes the parser that actually runs, and gained three sections it never
-had: the file-save path, how releases are distributed and signed, and script
-evaluation inside the application window.
-
-
-## [0.171.0] — 2026-09-15
+## [0.171.0] - 2026-09-15
 
 **Mostly behind the scenes: less unused code, release builds that recover from
 a start-up hiccup, and checks that keep the maintainer guides accurate.** One
@@ -1483,48 +1230,13 @@ to alter a connection. `rustls` is present only through the desktop framework's
 WebSocket dependency, not through anything ForskScope uses to read, compare or
 save files.
 
-### Internal
-
-**Unused interface code was connected or removed.** About twenty pieces of UI
-logic were never used by anything on screen. Some were wired into the views
-that had been duplicating them: Deep Compare's counts and filter, and the theme
-list and font-size limit in Settings. The rest were deleted. Nothing on screen
-changes, and a new CI check fails the build if unused exports come back.
-
-**Release builds retry a crash during start-up.** The automated rendering check
-that runs before each release now relaunches the app, up to three times, when it
-exits before it finishes starting. That was the failure that stopped 0.170.0's
-first build. A genuine rendering failure is still never retried, and the app's
-error output is now shown under any failure.
-
-**The maintainer guides are checked against the source tree.** A new CI check
-fails when the module tables in the architecture and testing guides stop
-matching the modules that exist.
-
-**Microsoft Store and AUR publication can be automated.** Workflows for both
-are in place. Neither has been used for a real release yet, so publication
-stays manual until they have.
-
-## [0.170.1] — 2026-09-08
+## [0.170.1] - 2026-09-08
 
 Documentation and release-process only. **No application code changed since
 0.170.0** — this release exists so the version number matches what the
 Microsoft Store already carries.
 
-### Documentation
-
-**The Windows packaging guide told you to build the wrong version.** It said to
-package from the working tree, where `AppxManifest.xml` names the *next*
-version rather than the released one — so following it between releases
-produced an MSIX declaring a version that was never published. It now builds
-from the release tag and refuses to continue if the manifest and tag disagree.
-
-It also packed the whole packaging directory, which shipped the build script and
-the guide itself inside the product. It now stages only the executable, the
-manifest and the tile assets.
-
-
-## [0.170.0] — 2026-09-08
+## [0.170.0] - 2026-09-08
 
 **Status symbols now mean the same thing everywhere, and changing a compare
 option no longer costs you your undo history.**
@@ -1566,7 +1278,7 @@ Forward, Up, Home and Open folder announced their symbol rather than their
 purpose.
 
 
-## [0.169.0] — 2026-09-05
+## [0.169.0] - 2026-09-05
 
 **Three things ForskScope could not do, and now can.** Spreadsheet comparison
 comes back, UTF-16 files open, and patches exported from Windows files actually
@@ -1619,7 +1331,7 @@ reported line 1 as changed with nothing visibly different. A BOM present when a
 file is loaded is now preserved when it is saved, by mechanism rather than by
 accident.
 
-### Documentation
+### Changed
 
 Corrected claims that were not true: the CLI does not accept directories (the
 Explorer does), patch export does not cover directory trees, `context_lines = 0`
@@ -1629,7 +1341,7 @@ shortened deadline. Arch Linux installation now points at the AUR package and
 explains the `cargo` provider prompt.
 
 
-## [0.168.0] — 2026-09-02
+## [0.168.0] - 2026-09-02
 
 **This release is about saving.** Five ways ForskScope could lose, corrupt, or
 misdirect your work when you pressed Save — all found by an independent audit of
@@ -1689,7 +1401,7 @@ followed symlinks** (CWE-59, CWE-378). Every atomic write now uses a
 randomly-named temporary file created with restrictive permissions in the target
 directory.
 
-### Documentation
+### Changed
 
 Installation guidance corrected on both platforms. The prebuilt **Linux** tarball
 is documented as a Debian/Ubuntu-family binary — on Arch and other
@@ -1699,14 +1411,7 @@ untested there, and Windows 10 reached end of support on 2025-10-14. The Linux
 install command in the README and the installation guide returned **404** and now
 resolves the current release automatically.
 
-### Internal
-
-Test and tooling work with no user-visible effect: a race in the session
-persistence suite, a check that the RFC index and the roadmap agree, removal of
-four unused view-models, and regression tests pinning the keyboard rules above.
-
-
-## [0.167.2] — 2026-08-25
+## [0.167.2] - 2026-08-25
 
 Seven fixes, again all found by *running* the application rather than reading
 it. **Four of them are cases where the tool told you two things matched when it
@@ -1776,7 +1481,7 @@ comparisons run at once, which it previously did not.
 rather than as comparison outcomes, and a single dot could not distinguish
 *only on the left* from *only on the right*. The new set does.
 
-### Accessibility
+### Changed
 
 **Every comparison status now carries screen-reader text.**
 
@@ -1786,7 +1491,7 @@ a screen-reader user had no way to tell why a row offered none. Each status now
 announces what it means, in English and Japanese.
 
 
-## [0.167.1] — 2026-08-16
+## [0.167.1] - 2026-08-16
 
 Four fixes for defects found by running the application on Linux, Windows and
 macOS rather than by reading its code. Two of them could lose or misplace your
@@ -1836,17 +1541,7 @@ confirmation without focus ever entering it. All confirmation dialogs — reload
 swap, overwrite, discard-and-close, batch copy, directory operations — now place
 focus on the safe action explicitly.
 
-### Known limitation — unchanged from 0.167.0
-
-**The prebuilt Linux binary still does not start on distributions shipping
-libxdo 4** (Arch and other rolling releases), failing with
-`error while loading shared libraries: libxdo.so.3`. Build from source on those
-systems; see the installation guide. The cause is fixed upstream
-([DioxusLabs/dioxus#5749](https://github.com/DioxusLabs/dioxus/pull/5749)) but
-is not yet in any released version of that dependency, so it cannot be picked up
-here.
-
-## [0.167.0] — 2026-08-13
+## [0.167.0] - 2026-08-13
 
 The integrated stabilization release (RFC-074 milestone M4). It closes no audit
 blocker on its own — its purpose is to make the release core trustworthy enough
@@ -1901,35 +1596,7 @@ files, differing only in an omitted top-level directory. The Arch `PKGBUILD`
 now fetches GitHub's archive directly, so building it no longer requires
 downloading a file by hand first.
 
-### Internal
-
-Release and CI checks were reworked so that a passing build means more than it
-did:
-
-- A **rendering check** now runs against the built application before packaging
-  and fails the release if compare-view rows are misaligned — the defect class
-  that shipped in two releases with every check green.
-- `cargo audit` moved off the per-push gate to a daily schedule plus
-  dependency-changing commits, because it reads a database that changes without
-  us: a build could go red overnight with no change to the code. Release
-  preflight still blocks on it.
-- `clippy` now covers test targets, `xtask` is covered by the format check, and
-  the empty-changelog guard runs at preflight instead of after the artifacts are
-  already built.
-- Every unsoundness advisory in the dependency tree now has a recorded
-  reachability statement, owner, review date, and upgrade trigger.
-
-### Known limitation
-
-**The prebuilt Linux binary does not start on distributions shipping libxdo 4**
-(Arch and other rolling releases), failing with
-`error while loading shared libraries: libxdo.so.3`. Installing `xdotool` does
-not help — the required version is not available there. Build from source on
-those systems; see the installation guide. The cause is fixed upstream
-([DioxusLabs/dioxus#5749](https://github.com/DioxusLabs/dioxus/pull/5749)) and
-awaiting a release.
-
-## [0.166.0] — 2026-08-08
+## [0.166.0] - 2026-08-08
 
 Closes two of the four architecture-audit blockers: **B2** (runtime persistence
 had no schema version and no recovery path) and **B3** (the compared right-hand
@@ -2002,7 +1669,7 @@ no-clobber path produced `0644` — more permissive than the environment asked
 for, in a tool routinely used on credentials and production logs. Permissions
 are now umask-derived, matching what the ordinary save path produces.
 
-### Documentation
+### Changed
 
 - `cli.md`'s exit-code table documented a non-zero exit for "path not found"
   that never existed — a missing side has always loaded as empty content.
@@ -2011,18 +1678,7 @@ are now umask-derived, matching what the ordinary save path produces.
   It now names the save target explicitly for both normal and mergetool modes.
 - Git and JJ integration documentation matches observed behaviour.
 
-### Internal
-
-- Workflow files are linted by a pinned, checksum-verified `actionlint` on
-  every push and pull request (F23). No workflow file had ever been
-  machine-parsed; `release.yml` triggers only on tag push, so a syntax error
-  in it was undetectable until a release cut.
-- File-permission tests additionally run under a non-default umask, so a
-  regression to a hardcoded mode is observable in CI (F41).
-- Release notes are composed in CI from this file's section for the tag, and
-  fail closed when that section is absent or empty (F22).
-
-## [0.165.0] — 2026-08-01
+## [0.165.0] - 2026-08-01
 
 Release-stabilization baseline (RFC-074 milestone R0). Reconciles the version
 and release automation with 26 commits that had accumulated past the published
@@ -2079,57 +1735,17 @@ letting it overwrite newer state. Deterministic close/reindex and
 stale-reload regression tests were added in `forskscope-ui-logic` and
 `forskscope-ui`. This closes architecture-audit finding B1.
 
-### Packaging
-
-**Release archive layout, Windows, and macOS packaging hardened.**
-
-- Source and platform archives are verified against the no-parent-directory
-  layout contract (`cargo xtask archive-layout`) in both the local release
-  script and CI.
 - The Windows `.7z`/zip archive root was fixed so extracted files land at the
   archive root instead of under a nested directory; release zip contents were
   aligned to include the README, licence, notice, and changelog alongside the
   executable.
+
+### Added
+
 - macOS release DMGs are now built and published by the release workflow, with
   build output cleaned before each build to avoid stale artifacts.
-- Release helper artifact names were aligned across platforms.
 
-### CI and release gates
-
-- `cargo-audit` is now pinned to a specific version in CI instead of floating
-  to latest, so an audit-tool update cannot silently change gate behaviour.
-- Release-artifact publishing actions and release-readiness gates were
-  aligned with the archive-layout and packaging changes above.
-- The release workflow's tag trigger was corrected from a `v`-prefixed pattern
-  (`v[0-9]+.[0-9]+.[0-9]+`) to the project's actual unprefixed tag convention
-  (`[0-9]+.[0-9]+.[0-9]+`); `${GITHUB_REF_NAME#v}` was replaced with
-  `${GITHUB_REF_NAME}` in both workflow uses. None of the project's published
-  tags ever matched the old pattern, so the release workflow had never fired
-  on a real tag; this release is the first to exercise it end to end.
-- `cargo xtask version-sync` now rejects a workspace version equal to an
-  already-published tag on a commit that is not that tag (skipped with an
-  explicit notice when no tags are available, e.g. a shallow checkout), so the
-  drift that made this release necessary cannot recur silently. CI now fetches
-  tags so the check runs for real instead of skipping.
-
-### Documentation
-
-Corrected several maintainer-facing documents to match observed/current
-behaviour rather than the state at the `0.164.0` tag: test-count tables in
-`docs/src/maintainers/testing.md`; removal of the `bridge/` shim re-export
-layer (deleted in RFC-073) from `docs/src/maintainers/architecture.md`; the
-settings-persistence section of `docs/src/maintainers/threat-model.md` now
-records the known gap tracked by audit finding B2 and RFC-076 instead of
-claiming no residual concern, and re-attributes security work landed after the
-`0.164.0` tag to this release instead of to `0.164.0`; `README.md`'s
-three-way-merge line now describes the conflict workspace UI as deferred
-post-v1 rather than "in progress", matching `ROADMAP.md` and RFC-074's
-non-goals; `docs/src/maintainers/release.md` now documents the unprefixed tag
-form and lists the `PKGBUILD` `pkgver` sync step before tagging, not after.
-
----
-
-## [0.164.0] — 2026-06-30
+## [0.164.0] - 2026-06-30
 
 Compare-view UI polish built on the published 0.163.0: full-width diff line
 backgrounds, exact merge-button alignment, synchronised horizontal scrolling,
@@ -2162,7 +1778,7 @@ navigation. When off, both panes always start at home, and turning the setting
 off clears any stored locations. Includes Japanese translations for the new
 strings.
 
-### Packaging
+### Added
 
 **Windows MSIX manifest and store assets added.**
 
@@ -2203,20 +1819,7 @@ constraining both the divider and spacer to a single fixed height. Verified by
 browser measurement: every row aligns to the same baseline across all three
 columns.
 
-### Internal
-
-**`forskscope-core` fully converted to sibling-file module style (M-004).**
-
-All twelve old-style `mod.rs` files in `forskscope-core` were moved to
-sibling-file form (`foo/mod.rs` → `foo.rs`, submodules remaining under `foo/`):
-`command`, `diff`, `dir`, `error`, `job`, `merge`, `merge/three_way`, `patch`,
-`report`, `save`, `session`, and `settings`. `save/` had no submodules and was
-flattened to a single `save.rs`. The workspace now contains zero `mod.rs` files,
-clearing the module-style debt flagged in the v0.162.0 handoff.
-
----
-
-## [0.163.0] — 2026-06-20
+## [0.163.0] - 2026-06-20
 
 Fix: Explorer Compare button gone, diff pane vertical scroll missing, short-line
 background fill, window blank region. CSS split into responsibility-based files
@@ -2321,7 +1924,7 @@ a message directing to `cargo xtask css`. Test count: 937 (was 936).
 
 ---
 
-## [0.162.0] — 2026-06-18
+## [0.162.0] - 2026-06-18
 
 Fix: diff view horizontal scrollbar appears on each row instead of once per pane.
 
@@ -2360,7 +1963,7 @@ hunk is rendered three times, once per column. `RowLeft`, `RowRight`, and
 
 ---
 
-## [0.161.0] — 2026-06-18
+## [0.161.0] - 2026-06-18
 
 RFC-073 Phase 5: bridge minimisation. No behaviour changes.
 
@@ -2384,7 +1987,7 @@ All 14 files under `ui/bridge/` and the `ui/bridge.rs` module declaration.
 
 ---
 
-## [0.160.0] — 2026-06-18
+## [0.160.0] - 2026-06-18
 
 RFC-072 Phase 4: component extraction. No behaviour changes.
 
@@ -2407,7 +2010,7 @@ RFC-072 Phase 4: component extraction. No behaviour changes.
 
 ---
 
-## [0.159.0] — 2026-06-18
+## [0.159.0] - 2026-06-18
 
 RFC housekeeping. No code changes.
 
@@ -2428,7 +2031,7 @@ RFC housekeeping. No code changes.
 
 ---
 
-## [0.158.0] — 2026-06-18
+## [0.158.0] - 2026-06-18
 
 Split `overlay/modals.rs` (303 ELOC). PKGBUILD version corrected. Build errors
 and warnings fixed. Loading-state bug fixed. Test placement corrected.
@@ -2507,7 +2110,7 @@ and warnings fixed. Loading-state bug fixed. Test placement corrected.
 
 ---
 
-## [0.157.0] — 2026-06-18
+## [0.157.0] - 2026-06-18
 
 Split `state.rs` (427 ELOC). No behaviour changes.
 
@@ -2530,7 +2133,7 @@ import path — no callers required updating. Tests moved with the code they tes
 
 ---
 
-## [0.156.0] — 2026-06-18
+## [0.156.0] - 2026-06-18
 
 Phase 2 complete: split `settings.rs` (310 ELOC). No behaviour changes.
 
@@ -2550,7 +2153,7 @@ remaining file is `state.rs` (427 ELOC) — a candidate for Phase 3 splitting.
 
 ---
 
-## [0.155.0] — 2026-06-18
+## [0.155.0] - 2026-06-18
 
 Phase 2: split `diff.rs` (339 ELOC). No behaviour changes.
 
@@ -2570,7 +2173,7 @@ fields are now `pub(crate)` so `toolbar.rs` can read them via the `super::` path
 
 ---
 
-## [0.154.0] — 2026-06-18
+## [0.154.0] - 2026-06-18
 
 Phase 2: split `explorer.rs` (704 ELOC). No behaviour changes.
 
@@ -2592,7 +2195,7 @@ the submodules. No behaviour, CSS, string, or i18n changes.
 
 ---
 
-## [0.153.0] — 2026-06-18
+## [0.153.0] - 2026-06-18
 
 Import migration and `mod.rs` cleanup. No behaviour changes.
 
@@ -2620,12 +2223,12 @@ No `mod.rs` files remain in either `forskscope-ui` or `forskscope-ui-logic`.
 
 ---
 
-## [0.152.0] — 2026-06-18
+## [0.152.0] - 2026-06-18
 
 RFC-069: Explorer Compare action and targets label. RFC-070: Diff font family
 selector. Security audit, doc verification, and UI module restructuring (Phase 1).
 
-### Fixed (security audit)
+### Fixed
 
 - **`binary_cache` not cleared on directory navigation** — stale sniff results
   persisted across directory changes. Fixed by clearing in the `use_effect`
@@ -2640,20 +2243,20 @@ selector. Security audit, doc verification, and UI module restructuring (Phase 1
 - **Unused variable warnings** — `is_dir` → `_is_dir` in compact-pane filter
   closures.
 
-### Changed (RFC-069)
+### Changed
 
 **Persistent targets label and Compare ▶ button:**
 The Explorer footer now always shows a targets label guiding the user
 progressively: no picks → partial pick with guidance text → both picks ready
 with names. The Compare button is styled with accent colour when enabled.
 
-### Changed (RFC-070)
+### Changed
 
 **Diff font family selector:**
 Five presets added to Settings → Appearance: Monospace (default), Sans-serif,
 Serif, Courier New, Consolas / Menlo. Applied via `--diff-ff` CSS variable.
 
-### Changed (UI module restructuring — Phase 1)
+### Changed
 
 `crates/forskscope-ui/src/ui/` was a flat list of 27 files. Restructured into
 four named groups per the architect's review, using Rust 2024 sibling-file
@@ -2676,7 +2279,7 @@ ui/
   `TODO(v0.153): remove after import migration`.
 - No UI behaviour, CSS, string, or i18n changes in this PR.
 
-### Added (docs)
+### Added
 
 - `docs/src/maintainers/threat-model.md` — first security documentation:
   data flows, controls, no-network guarantee, audit history.
@@ -2689,7 +2292,7 @@ ui/
 
 ---
 
-## [0.152.1] — 2026-06-18
+## [0.152.1] - 2026-06-18
 
 Build fixes and module style correction.
 
@@ -2711,7 +2314,7 @@ Build fixes and module style correction.
 
 ---
 
-## [0.152.0] — 2026-06-16
+## [0.152.0] - 2026-06-16
 
 RFC-069: Explorer Compare action and targets label. RFC-070: Diff font family selector.
 
@@ -2761,7 +2364,7 @@ choose a different preset. Setting persists across launches.
 
 ---
 
-## [0.151.0] — 2026-06-16
+## [0.151.0] - 2026-06-16
 
 RFC-068: Explorer unaligned (compact) view mode.
 
@@ -2794,7 +2397,7 @@ whitespace spacers.
 
 ---
 
-## [0.150.0] — 2026-06-16
+## [0.150.0] - 2026-06-16
 
 RFC-067: Explorer name-pattern filter and filter checkboxes.
 
@@ -2821,7 +2424,7 @@ filtered *after* `compute_aligned_rows`, so pairs that survive the filter
 remain correctly matched. Spacer rows for filtered-out entries are removed
 alongside their counterparts.
 
-### Notes
+### Added
 
 - Filter state is session-only (not persisted) per RFC-067 open-question
   resolution: name query and checkboxes reset on app restart.
@@ -2832,7 +2435,7 @@ alongside their counterparts.
 
 ---
 
-## [0.149.0] — 2026-06-16
+## [0.149.0] - 2026-06-16
 
 RFC-066: Binary comparison policy — off by default, explicit opt-in.
 
@@ -2874,7 +2477,7 @@ Explorer session rather than on every render.
 
 ---
 
-## [0.148.0] — 2026-06-16
+## [0.148.0] - 2026-06-16
 
 RFC-065: Asynchronous comparison — loading-state tabs, off-thread load+diff.
 
@@ -2917,7 +2520,7 @@ Sentinel constructors needed for the Loading placeholder; never rendered.
 
 ---
 
-## [0.147.0] — 2026-06-16
+## [0.147.0] - 2026-06-16
 
 RFC-064: Compare view bug fixes — per-pane horizontal scroll and all-different
 line coloring.
@@ -2960,51 +2563,11 @@ the kind color and the focus ring are always present.
 
 ---
 
-## [0.146.0] — 2026-06-16
+## [0.146.0] - 2026-06-16
 
 RFC drafting for the next feature track. No code changes — design only.
 
-### Added — feature-track RFCs (drafted, Proposed)
-
-Seven RFCs drafted for the post-v0.145 feature track, numbered fresh from 064:
-
-- **RFC-064** — Compare View: per-pane horizontal scrollbars (reverses the
-  intentional single-shared-scrollbar "Approach B" in favour of "Approach A",
-  per maintainer decision) and a fix for missing coloring when no lines match.
-- **RFC-065** — Asynchronous Comparison and Loading-State Tabs: open a tab
-  immediately in a Loading state, run load+diff off the UI thread, resolve to
-  Loaded/Error; cancellable. Prevents the app freezing on large/binary files.
-- **RFC-066** — Binary Comparison Policy: off by default, opt-in via Settings →
-  Advanced; binary files shown in the Explorer as visible-but-non-actionable
-  with a clear reason (honours NG-005 and D-015 simultaneously).
-- **RFC-067** — Explorer Name-Pattern Filter and Filter Checkboxes: live name
-  filter plus "hide binary" / "hide identical" checkboxes; minimal by default.
-- **RFC-068** — Explorer Unaligned (Compact) View Mode: optional mode that
-  removes spacer rows so panes pack independently. Recorded explicitly as a
-  view mode that breaks cross-pane row alignment and disables vertical
-  scroll-sync (maintainer-requested).
-- **RFC-069** — Explorer Layout: Compare action placement, a targets label
-  stating what Compare will open, and a header/footer rethink that accounts for
-  the new filter bar (067) and view-mode control (068). Sequenced after them.
-- **RFC-070** — Font Family Selector: a diff font family setting (preset list),
-  paralleling the existing font-size control.
-
-`rfcs/README.md` index updated (Proposed 13 → 20); statuses for the shipped
-RFC-060–063 refreshed to reflect v0.145.x delivery.
-
-### Notes
-
-- Proposed implementation order: 064 (bug fixes) → 065 (async) → 066 (binary
-  policy) → 067/068 (Explorer filters and view mode) → 069 (Explorer layout) →
-  070 (font selector). Each ships as its own release line per the cadence.
-- RFC-064 and RFC-068 record deliberate reversals/additions to previously
-  intentional design decisions (shared scrollbar; aligned-panes), with rationale.
-
----
-
----
-
-## [0.145.3] — 2026-06-14
+## [0.145.3] - 2026-06-14
 
 RFC-062: Safe batch copy UX and restore manifest integration.
 
@@ -3047,7 +2610,7 @@ The label field is removed (modal already shows From/To paths).
 
 ---
 
-## [0.145.2] — 2026-06-14
+## [0.145.2] - 2026-06-14
 
 RFC-061: Explorer pane focus and keyboard completeness.
 
@@ -3089,7 +2652,7 @@ pointer on all pane-root-cells.
 
 ---
 
-## [0.145.1] — 2026-06-14
+## [0.145.1] - 2026-06-14
 
 UX hardening sprint — RFC-060, RFC-063 partial implementation.
 
@@ -3136,7 +2699,7 @@ No code changes; audit result recorded.
 
 ---
 
-## [0.145.0] — 2026-06-14
+## [0.145.0] - 2026-06-14
 
 Build warnings fixed; UX improved when both file paths are not found.
 
@@ -3168,7 +2731,7 @@ added in English and Japanese (両ファイルが見つかりません — 読�
 
 ---
 
-## [0.144.0] — 2026-06-14
+## [0.144.0] - 2026-06-14
 
 Build errors fixed (confirmed by `cargo build --release` in a GTK environment);
 documentation accuracy pass; all `.read().clone()` → `.read().cloned()` across
@@ -3213,7 +2776,7 @@ the UI crate to match the Dioxus 0.7 / generational-box 0.7.9 API contract.
 
 ---
 
-## [0.143.0] — 2026-06-13
+## [0.143.0] - 2026-06-13
 
 Deep compare digest tasks now respect `DIGEST_CONCURRENCY_LIMIT` (32);
 previously unlimited spawning could overwhelm the thread pool on large trees.
@@ -3240,7 +2803,7 @@ does not cache across navigation" note to reflect the new 32-task limit.
 
 ---
 
-## [0.142.0] — 2026-06-13
+## [0.142.0] - 2026-06-13
 
 Two documentation accuracy fixes: patch-export.md rewrote to match actual
 implementation; local-dev.md test counts updated to v0.141.0 actuals.
@@ -3265,7 +2828,7 @@ The section on directory-level patch export was moved to a "planned" note.
 
 ---
 
-## [0.141.0] — 2026-06-13
+## [0.141.0] - 2026-06-13
 
 RFC and governance documents brought current: RFC-042 update note added,
 RFC README Progress column updated, release-readiness checklist rewritten
@@ -3292,12 +2855,12 @@ Clarifies that v1.0 RC gate is the 3 RFC-041 GTK smoke-test items.
 
 ---
 
-## [0.140] — 2026-06-13
+## [0.140] - 2026-06-13
 
 Six GTK build errors fixed; file size thresholds and compare profile names
 corrected in docs.
 
-### Fixed (build)
+### Fixed
 
 **`crates/forskscope-ui/src/state/settings.rs`** — Orphaned
 `#[derive(Debug, Clone, PartialEq, Eq)]` attribute at end of file removed.
@@ -3318,7 +2881,7 @@ The `DirOp` struct that belonged after this derive had been moved to
 `{snap.readonly_notice.clone()}`. Dioxus RSX requires owned `String`,
 not `&String`, for `IntoDynNode`.
 
-### Fixed (docs)
+### Fixed
 
 **`docs/src/intermediate/file-types.md`** — "Large files" table corrected
 with actual `PerformanceLimits::default()` values: Small ≤ 512 KiB,
@@ -3339,7 +2902,7 @@ to 64 MiB.
 
 ---
 
-## [0.140.0] — 2026-06-13
+## [0.140.0] - 2026-06-13
 
 README and ROADMAP updated to reflect current state: stale "Filter and sort"
 feature removed, F3/Shift+F3 added to shortcuts, ROADMAP brought current
@@ -3371,7 +2934,7 @@ with delivered slices marked and test count corrected.
 
 ---
 
-## [0.139.0] — 2026-06-13
+## [0.139.0] - 2026-06-13
 
 i18n: keyboard reference modal descriptions and scrim aria_label translated.
 All 11 shortcut description strings now go through `t()`; 158 active keys.
@@ -3393,7 +2956,7 @@ duplicate keys.
 
 ---
 
-## [0.138.0] — 2026-06-13
+## [0.138.0] - 2026-06-13
 
 Bug fix: `.filter-btn` CSS removed during dead-code cleanup (v0.131.0) was
 still used by deep compare filter buttons. Dead duplicate `ja()` match arms
@@ -3422,7 +2985,7 @@ entries to 145 unique keys.
 
 ---
 
-## [0.137.0] — 2026-06-13
+## [0.137.0] - 2026-06-13
 
 Documentation accuracy pass: stale feature descriptions removed, missing
 features added, known-limitations updated to reflect per-file copy.
@@ -3448,7 +3011,7 @@ copy. The feature was not listed anywhere in the feature overview.
 
 ---
 
-## [0.136.0] — 2026-06-13
+## [0.136.0] - 2026-06-13
 
 Documentation accuracy pass; duplicate CHANGELOG entry removed.
 
@@ -3481,7 +3044,7 @@ v0.120.0 to v0.135.0.
 
 ---
 
-## [0.135.0] — 2026-06-13
+## [0.135.0] - 2026-06-13
 
 Bug fix: missing `lang` prop in `tail_rows` Row calls in `hunk.rs`.
 RFC-041 checklist and GTK smoke test updated to v0.135.0.
@@ -3511,7 +3074,7 @@ v0.132.0.
 
 ---
 
-## [0.134.0] — 2026-06-13
+## [0.134.0] - 2026-06-13
 
 Code quality: dead variables in DeepRow fixed; duplicate CSS selectors
 removed and conflicting `.tab` definitions merged. CSS 517 → 497 lines.
@@ -3543,7 +3106,7 @@ removed and conflicting `.tab` definitions merged. CSS 517 → 497 lines.
 
 ---
 
-## [0.133.0] — 2026-06-13
+## [0.133.0] - 2026-06-13
 
 Error messages, fallback tab title, and git mergetool suffix translated;
 `tab_title()` signature extended with `lang`.
@@ -3573,7 +3136,7 @@ Error messages, fallback tab title, and git mergetool suffix translated;
 
 ---
 
-## [0.132.0] — 2026-06-13
+## [0.132.0] - 2026-06-13
 
 Per-file copy button wired in deep compare view; dead `#[allow(dead_code)]`
 annotation removed from `Modal::ConfirmDirOp`.
@@ -3602,7 +3165,7 @@ variant is now actively constructed by `DeepRow`.
 
 ---
 
-## [0.131.0] — 2026-06-13
+## [0.131.0] - 2026-06-13
 
 CSS housekeeping: 44 more dead lines removed; `main.css` 561 → 517 lines.
 Total CSS reduction across v0.130–v0.131: 583 → 517 lines (−66).
@@ -3635,7 +3198,7 @@ correctly identified as used and untouched.
 
 ---
 
-## [0.130.0] — 2026-06-13
+## [0.130.0] - 2026-06-13
 
 CSS housekeeping: 22 dead lines from the pre-v0.24.0 flat directory listing
 removed from `main.css`. Status colour classes used by `deep_compare.rs`
@@ -3660,7 +3223,7 @@ are actively used by `deep_compare.rs`.
 
 ---
 
-## [0.129.0] — 2026-06-13
+## [0.129.0] - 2026-06-13
 
 Three bugs found through careful code reading: rendering bug in PathBar,
 double-translation in diff view, untranslated modal aria-labels.
@@ -3695,7 +3258,7 @@ plus `"Copied"` → コピー完了, `"failed"` → 失敗.
 
 ---
 
-## [0.128.0] — 2026-06-13
+## [0.128.0] - 2026-06-13
 
 Shift+F3 previous-search-match shortcut implemented; dead Escape arm removed;
 F3/Shift+F3 added to keyboard reference.
@@ -3722,7 +3285,7 @@ F3/Shift+F3 added to keyboard reference.
 
 ---
 
-## [0.127.0] — 2026-06-13
+## [0.127.0] - 2026-06-13
 
 Bug fix: F3 and Ctrl+F keyboard shortcuts broken for Japanese users after
 the i18n pass translated the button attributes they selected by.
@@ -3753,7 +3316,7 @@ to use `getElementById`:
 
 ---
 
-## [0.126.0] — 2026-06-13
+## [0.126.0] - 2026-06-13
 
 i18n: last three hardcoded strings fixed; comprehensive scan confirms zero
 remaining English fallbacks anywhere in the UI. 134 active translation keys.
@@ -3779,7 +3342,7 @@ remaining English fallbacks anywhere in the UI. 134 active translation keys.
 
 ---
 
-## [0.125.0] — 2026-06-12
+## [0.125.0] - 2026-06-12
 
 i18n: all remaining tooltip, aria-label, and visible-text strings now go
 through `t()`. 132 active translation keys, all present in `ja()`.
@@ -3816,7 +3379,7 @@ file"`, `"Export patch"`.
 
 ---
 
-## [0.124.0] — 2026-06-12
+## [0.124.0] - 2026-06-12
 
 i18n: hunk view and search bar strings translated; screen-reader labels
 and tooltips now go through `t()`. 102 active translation keys, all in ja().
@@ -3848,7 +3411,7 @@ and tooltips now go through `t()`. 102 active translation keys, all in ja().
 
 ---
 
-## [0.123.0] — 2026-06-12
+## [0.123.0] - 2026-06-12
 
 i18n: two final hardcoded strings wired through `t()`; Japanese interface
 now complete with zero English fallbacks anywhere in the UI.
@@ -3872,7 +3435,7 @@ is complete.
 
 ---
 
-## [0.122.0] — 2026-06-12
+## [0.122.0] - 2026-06-12
 
 i18n: all remaining hardcoded English strings in modals, statusbar, and
 search bar now route through `t()`. Japanese translation now covers the
@@ -3905,7 +3468,7 @@ any user-facing component.
 
 ---
 
-## [0.121.0] — 2026-06-12
+## [0.121.0] - 2026-06-12
 
 i18n: warning and read-only notice strings in the diff view now translate
 into Japanese; 9 dead translation entries removed.
@@ -3936,7 +3499,7 @@ now has 76 entries, all of which correspond to active `t()` call sites.
 
 ---
 
-## [0.120.0] — 2026-06-12
+## [0.120.0] - 2026-06-12
 
 Dependency maintenance: transitive dependency patch updates.
 
@@ -3959,7 +3522,7 @@ Dependency maintenance: transitive dependency patch updates.
 
 ---
 
-## [0.119.0] — 2026-06-12
+## [0.119.0] - 2026-06-12
 
 GTK smoke test checklist; testing.md counts updated.
 
@@ -3983,7 +3546,7 @@ GTK smoke test checklist; testing.md counts updated.
 
 ---
 
-## [0.118.0] — 2026-06-12
+## [0.118.0] - 2026-06-12
 
 ELOC compliance: UI `state.rs` split; all files now at or below the project's
 300-line soft limit (except unavoidably dense single-concept modules).
@@ -4009,7 +3572,7 @@ modification.
 
 ---
 
-## [0.117.0] — 2026-06-12
+## [0.117.0] - 2026-06-12
 
 Documentation housekeeping following the v0.115–v0.116 ELOC split work.
 
@@ -4027,7 +3590,7 @@ Documentation housekeeping following the v0.115–v0.116 ELOC split work.
 
 ---
 
-## [0.116.0] — 2026-06-12
+## [0.116.0] - 2026-06-12
 
 ELOC compliance: settings and job modules split; no files remain over 500 lines.
 
@@ -4053,7 +3616,7 @@ Pure refactors — no behaviour, public API, or test changes.
 
 ---
 
-## [0.115.0] — 2026-06-12
+## [0.115.0] - 2026-06-12
 
 ELOC compliance: four core modules over 500 lines split into submodules.
 
@@ -4096,7 +3659,7 @@ All changes are pure refactors — no behaviour, public API, or test changes.
 
 ---
 
-## [0.114.0] — 2026-06-12
+## [0.114.0] - 2026-06-12
 
 Final note-file housekeeping.
 
@@ -4120,7 +3683,7 @@ Final note-file housekeeping.
 
 ---
 
-## [0.113.0] — 2026-06-12
+## [0.113.0] - 2026-06-12
 
 Governance accuracy pass: RFC README, RFC-041/042 updated; FAQ cross-reference
 to troubleshooting guide; stale note files marked superseded.
@@ -4153,7 +3716,7 @@ to troubleshooting guide; stale note files marked superseded.
 
 ---
 
-## [0.112.0] — 2026-06-12
+## [0.112.0] - 2026-06-12
 
 RFC-026 diagnostics CLI flag; RFC-030 troubleshooting guide; both RFCs advanced.
 
@@ -4202,7 +3765,7 @@ usage, example output, and home-redaction note.
 
 ---
 
-## [0.111.0] — 2026-06-12
+## [0.111.0] - 2026-06-12
 
 **Milestone: i18n complete across all UI surfaces.**
 
@@ -4233,24 +3796,7 @@ component. This closes RFC-009 (locale/i18n) at the UI layer.
 - Japanese translations: キーボードショートカット, 差分ビュー,
   ナビゲーション, アプリ.
 
-### Note on remaining English strings
-
-Three categories intentionally remain in English:
-1. **File dialog labels** (`"Export patch"`, `"Patch files"`, `"All files"`)
-   in `diff_actions.rs` — these are passed to the OS native file picker via
-   `rfd` and their localisation depends on the platform API.
-2. **Screen-reader-only row labels** (`"Deleted"`, `"Inserted"`, `"Changed"`)
-   in `hunk.rs` Row component — the component does not take a `lang` prop
-   and adding one requires updating all callsites in a GTK environment.
-3. **Keyboard shortcut descriptions** in `keybindings.rs` `KbRow` — these
-   are `&'static str` props and translating them would require significant
-   additional translation work with low user-facing impact for a developer tool.
-
----
-
----
-
-## [0.110.0] — 2026-06-12
+## [0.110.0] - 2026-06-12
 
 **Milestone: pre-v1 stabilisation complete — all non-GTK work done.**
 
@@ -4302,7 +3848,7 @@ RFC-041 items. Total tests: **936** (930 → 936, +6).
 
 ---
 
-## [0.109.0] — 2026-06-12
+## [0.109.0] - 2026-06-12
 
 **Milestone: ui-logic view-model test coverage pass complete.**
 
@@ -4367,7 +3913,7 @@ Tests added across five modules to close the remaining coverage gaps:
 
 ---
 
-## [0.108.0] — 2026-06-12
+## [0.108.0] - 2026-06-12
 
 8 new search_index tests (len, focused data, focused_number, empty-index safety); 916 → 924 tests.
 
@@ -4412,7 +3958,7 @@ Tests added across five modules to close the remaining coverage gaps:
 
 ---
 
-## [0.107.0] — 2026-06-12
+## [0.107.0] - 2026-06-12
 
 9 new tests across align.rs and palette_view.rs; 907 → 916 tests.
 
@@ -4455,7 +4001,7 @@ Tests added across five modules to close the remaining coverage gaps:
 
 ---
 
-## [0.106.0] — 2026-06-12
+## [0.106.0] - 2026-06-12
 
 9 new conflict_nav_view tests (focus, resolved glyphs, progress); 899 → 907 tests.
 
@@ -4496,7 +4042,7 @@ Tests added across five modules to close the remaining coverage gaps:
 
 ---
 
-## [0.105.0] — 2026-06-12
+## [0.105.0] - 2026-06-12
 
 9 new tab_state tests (conflict/redo/read-only scenarios); 891 → 899 tests.
 
@@ -4536,7 +4082,7 @@ Tests added across five modules to close the remaining coverage gaps:
 
 ---
 
-## [0.104.0] — 2026-06-12
+## [0.104.0] - 2026-06-12
 
 RFC-042 fully audited: §4b priorities 1–7 all Done; §4a extended to v0.104.
 
@@ -4574,7 +4120,7 @@ RFC-042 fully audited: §4b priorities 1–7 all Done; §4a extended to v0.104.
 
 ---
 
-## [0.103.0] — 2026-06-12
+## [0.103.0] - 2026-06-12
 
 RFC-042 and governance notes updated to v0.102.0 reality.
 
@@ -4604,7 +4150,7 @@ RFC-042 and governance notes updated to v0.102.0 reality.
 
 ---
 
-## [0.102.0] — 2026-06-12
+## [0.102.0] - 2026-06-12
 
 Three-way merge corpus added (16 tests, 18 fixtures); i18n fix; 875 → 891 tests.
 
@@ -4646,7 +4192,7 @@ Three-way merge corpus added (16 tests, 18 fixtures); i18n fix; 875 → 891 test
 
 ---
 
-## [0.101.0] — 2026-06-12
+## [0.101.0] - 2026-06-12
 
 i18n completeness pass; FAQ expanded with four common questions.
 
@@ -4683,7 +4229,7 @@ i18n completeness pass; FAQ expanded with four common questions.
 
 ---
 
-## [0.100.0] — 2026-06-12
+## [0.100.0] - 2026-06-12
 
 PlatformInfo wired to About panel; patch export UI added; i18n completed.
 
@@ -4714,7 +4260,7 @@ PlatformInfo wired to About panel; patch export UI added; i18n completed.
 
 ---
 
-## [0.99.0] — 2026-06-12
+## [0.99.0] - 2026-06-12
 
 RFC-041 v1 checklist updated; stale notes corrected; 8 more items now ticked.
 
@@ -4745,7 +4291,7 @@ RFC-041 v1 checklist updated; stale notes corrected; 8 more items now ticked.
 
 ---
 
-## [0.98.0] — 2026-06-12
+## [0.98.0] - 2026-06-12
 
 CONTRIBUTING.md added; known-limitations.md added; RFC-030 status updated;
 local-dev.md expanded with corpus and MSRV guidance.
@@ -4782,7 +4328,7 @@ local-dev.md expanded with corpus and MSRV guidance.
 
 ---
 
-## [0.97.0] — 2026-06-12
+## [0.97.0] - 2026-06-12
 
 ROADMAP, release process, and features documentation updated to v0.97.0.
 
@@ -4822,7 +4368,7 @@ ROADMAP, release process, and features documentation updated to v0.97.0.
 
 ---
 
-## [0.96.0] — 2026-06-12
+## [0.96.0] - 2026-06-12
 
 User documentation expanded: four pages rewritten to reflect current UI.
 
@@ -4858,7 +4404,7 @@ User documentation expanded: four pages rewritten to reflect current UI.
 
 ---
 
-## [0.95.0] — 2026-06-12
+## [0.95.0] - 2026-06-12
 
 Documentation pass: testing.md, architecture.md, and local-dev.md updated
 to v0.95.0 reality (875 tests, 38 core test modules, platform module).
@@ -4889,7 +4435,7 @@ to v0.95.0 reality (875 tests, 38 core test modules, platform module).
 
 ---
 
-## [0.94.0] — 2026-06-12
+## [0.94.0] - 2026-06-12
 
 ISSUE-001 resolved (single shared scroll bar); modals i18n completed.
 
@@ -4933,7 +4479,7 @@ All hardcoded English strings in every modal dialog wired through `t()`.
 
 ---
 
-## [0.93.0] — 2026-06-12
+## [0.93.0] - 2026-06-12
 
 Acceptance corpus extended; `platform` diagnostic module added; known UI
 issue recorded.
@@ -4979,15 +4525,7 @@ issue recorded.
   ISSUE-001: diff pane scroll bar per-line instead of per-pane (v0.92.0
   deferral), with root cause analysis and two recommended fix approaches.
 
-### Test count: 875
-(646 core unit + 25 diff_corpus + 2 patch_apply + 189 ui-logic +
- 5 css_coverage + 7 doctest + 1 ui-logic-integration)
-
----
-
----
-
-## [0.92.0] — 2026-06-12
+## [0.92.0] - 2026-06-12
 
 Four UI bug fixes: two-pane split, theme select colours, ESC closes modals,
 i18n dictionary expanded.
@@ -5046,7 +4584,7 @@ Previously wired but missing from `ja()` (removed the fallthrough): `Undo`,
 
 ---
 
-## [0.91.0] — 2026-06-12
+## [0.91.0] - 2026-06-12
 
 Diff acceptance corpus — 26 fixture files and 16 corpus integration tests.
 
@@ -5081,15 +4619,7 @@ Diff acceptance corpus — 26 fixture files and 16 corpus integration tests.
   - Tab vs space indent differs.
   - Single-line function edit → exactly one changed hunk.
 
-### Test count: 856
-(637 core unit + 16 diff_corpus + 2 patch_apply + 189 ui-logic +
- 5 css_coverage + 6 doctest + 1 ui-logic-integration)
-
----
-
----
-
-## [0.90.0] — 2026-06-12
+## [0.90.0] - 2026-06-12
 
 CancellationToken and FileKind tests close the last untested core areas.
 
@@ -5121,14 +4651,7 @@ CancellationToken and FileKind tests close the last untested core areas.
 
   Added `tempfile = "3"` as a dev-dependency to `forskscope-core`.
 
-### Test count: 840
-(637 core + 189 ui-logic + 2 core-integration + 5 ui-logic-integration + 6 doctest + 1)
-
----
-
----
-
-## [0.89.0] — 2026-06-12
+## [0.89.0] - 2026-06-12
 
 CSS bug fix; CSS var coverage test; path.rs tests.
 
@@ -5162,14 +4685,7 @@ CSS bug fix; CSS var coverage test; path.rs tests.
 
   `path.rs` was the only core module without any test coverage.
 
-### Test count: 818
-(615 core + 189 ui-logic + 2 core-integration + 5 ui-logic-integration + 6 doctest + 1)
-
----
-
----
-
-## [0.88.0] — 2026-06-12
+## [0.88.0] - 2026-06-12
 
 CSS class contract established; 4 coverage integration tests.
 
@@ -5208,14 +4724,7 @@ CSS class contract established; 4 coverage integration tests.
 - **`ROADMAP.md`** updated to v0.88.0: correct test counts (801), add CSS
   contract milestone, reflect 14 view-model modules.
 
-### Total test count: 801
-(599 core + 189 ui-logic + 2 core-integration + 5 ui-logic-integration + 6 doctest)
-
----
-
----
-
-## [0.87.0] — 2026-06-12
+## [0.87.0] - 2026-06-12
 
 Documentation pass: maintainer docs updated to v0.87.0 reality.
 
@@ -5245,7 +4754,7 @@ Documentation pass: maintainer docs updated to v0.87.0 reality.
 
 ---
 
-## [0.86.0] — 2026-06-12
+## [0.86.0] - 2026-06-12
 
 Settings form view-model; `ui-logic` now covers all 7 ROADMAP slices (Slice 5).
 
@@ -5296,7 +4805,7 @@ Settings form view-model; `ui-logic` now covers all 7 ROADMAP slices (Slice 5).
 
 ---
 
-## [0.85.0] — 2026-06-12
+## [0.85.0] - 2026-06-12
 
 Command palette and conflict navigator view-models (Slices 6 & 7).
 
@@ -5346,7 +4855,7 @@ Command palette and conflict navigator view-models (Slices 6 & 7).
 
 ---
 
-## [0.84.0] — 2026-06-12
+## [0.84.0] - 2026-06-12
 
 `compare::save_error` — save-error dialog view-model (Slice 3).
 
@@ -5388,7 +4897,7 @@ Command palette and conflict navigator view-models (Slices 6 & 7).
 
 ---
 
-## [0.83.0] — 2026-06-12
+## [0.83.0] - 2026-06-12
 
 Scroll synchronisation view-model; release archive fix.
 
@@ -5429,7 +4938,7 @@ Scroll synchronisation view-model; release archive fix.
 
 ---
 
-## [0.82.0] — 2026-06-12
+## [0.82.0] - 2026-06-12
 
 `compare::load_guard` — pre-diff file-size decision view-model (Slice 1).
 
@@ -5472,7 +4981,7 @@ Scroll synchronisation view-model; release archive fix.
 
 ---
 
-## [0.81.0] — 2026-06-12
+## [0.81.0] - 2026-06-12
 
 Bug fix in `hunk_decorations` tests; `hunk_decorations` shim added to UI crate.
 
@@ -5497,19 +5006,7 @@ Bug fix in `hunk_decorations` tests; `hunk_decorations` shim added to UI crate.
   `DecorationIndex::get(row_index, side)` when the GTK build environment
   is available.
 
-### Test count
-
-708 total (599 core + 100 ui-logic + 2 core-integration + 6 doctest + 1
-ui-logic-integration). The ui-logic count increased from 85 to 100: the
-`hunk_decorations` module's 15 tests were already present in the crate
-but the `0.80.0` release note undercounted them; the correct baseline count
-going forward is 100.
-
----
-
----
-
-## [0.80.0] — 2026-06-12
+## [0.80.0] - 2026-06-12
 
 UI crate: shim re-exports for all `ui-logic` modules; GTK-free test template.
 
@@ -5551,7 +5048,7 @@ UI crate: shim re-exports for all `ui-logic` modules; GTK-free test template.
 
 ---
 
-## [0.79.0] — 2026-06-12
+## [0.79.0] - 2026-06-12
 
 Maintainer documentation rewrite — architecture and testing docs updated to
 reflect the complete v0.79.0 codebase.
@@ -5592,7 +5089,7 @@ reflect the complete v0.79.0 codebase.
 
 ---
 
-## [0.78.0] — 2026-06-12
+## [0.78.0] - 2026-06-12
 
 Documentation audit and corrections pass.
 
@@ -5621,19 +5118,7 @@ v0.78.0: correct `ui-logic` module table (7 modules with test counts),
 correct total test count (692), updated RFC counts, full UI wiring priority
 list keyed to ROADMAP.md slice numbers.
 
-### Audit findings (no code changes needed)
-
-- All 39 done RFC status fields verified correct against actual code
-- All 9 proposed RFC status fields correctly say "Proposed"
-- RFC-018 correctly in `archive/` (Withdrawn)
-- RFC numbering gap 043–053 documented in README (reserved range)
-- No code-vs-RFC discrepancies found
-
----
-
----
-
-## [0.77.0] — 2026-06-12
+## [0.77.0] - 2026-06-12
 
 Deep compare filter and summary view-model in `forskscope-ui-logic`.
 
@@ -5668,7 +5153,7 @@ Deep compare filter and summary view-model in `forskscope-ui-logic`.
 
 ---
 
-## [0.76.0] — 2026-06-12
+## [0.76.0] - 2026-06-12
 
 Compare summary and navigation state view-models in `forskscope-ui-logic`.
 
@@ -5701,7 +5186,7 @@ Compare summary and navigation state view-models in `forskscope-ui-logic`.
 
 ---
 
-## [0.75.0] — 2026-06-12
+## [0.75.0] - 2026-06-12
 
 Explorer status view-model and tab state bridge in `forskscope-ui-logic`.
 
@@ -5743,7 +5228,7 @@ Explorer status view-model and tab state bridge in `forskscope-ui-logic`.
 
 ---
 
-## [0.74.0] — 2026-06-12
+## [0.74.0] - 2026-06-12
 
 Command bar view-model in `forskscope-ui-logic`.
 
@@ -5784,7 +5269,7 @@ Command bar view-model in `forskscope-ui-logic`.
 
 ---
 
-## [0.73.0] — 2026-06-12
+## [0.73.0] - 2026-06-12
 
 ROADMAP.md; RFC-020 promoted to done; RFC-042 updated.
 
@@ -5798,54 +5283,11 @@ ROADMAP.md; RFC-020 promoted to done; RFC-042 updated.
   - Remaining proposed RFC table with "when" column
   - Non-goals reference
 
-### RFC promotion
-
-- **RFC-020** (`Developer Architecture, CI, and Test Gates`) → `done/`.
-  Crate architecture (three crates, dependency rules) settled in v0.48.0.
-  CI gate documentation complete. Packaging smoke tests deferred to RFC-010.
-
-### Updates
-
-- RFC-042 status updated: "v0.73.0 — core layer complete, UI phase begins"
-- RFC-041 checklist accurate at v0.72.0
-
-**Done count: 39** (was 38). **Proposed: 9** — editor-adapter track (4),
-platform/packaging (2), documentation (1), governance (2).
-
----
-
----
-
-## [0.72.0] — 2026-06-12
+## [0.72.0] - 2026-06-12
 
 Final core-layer promotion pass. RFC done count: 38. Core layer complete.
 
-### RFC promotions (3)
-
-| RFC | Title | Core shipped | Deferred |
-|---|---|---|---|
-| 008 | Directory Comparison and Background Job Model | v0.58.0 + v0.68.0 | Async background job runner, UI progress panel |
-| 037 | Scalable Directory Compare Index and Incremental Refresh | v0.42.0 + v0.58.0 | Persistent on-disk index cache, incremental refresh |
-| 059 | Explorer and Compare UI/UX Audit Remediation | v0.41.0 | H2/H3/M/L items cross-referenced in done RFCs |
-
-**Done count: 38** (was 35). **Proposed: 10** — all editor-adapter track,
-platform/packaging, process/governance, or documentation.
-
-### Documentation
-
-- `rfcs/notes/core-completion-summary-v0.72.md` — comprehensive state
-  document: all 38 done RFCs, all 10 remaining proposed, module inventory
-  (21 core modules, 2 ui-logic modules), test counts, and UI implementation
-  phase roadmap.
-- `rfcs/proposed/041-v1-product-stabilization-and-rfc-governance.md` —
-  checklist updated to v0.72.0: all 8 must-stabilise targets ✓,
-  engineering gates ✓ (599 core tests, 0 failures).
-
----
-
----
-
-## [0.71.0] — 2026-06-12
+## [0.71.0] - 2026-06-12
 
 FileChangeMonitor trait boundary and MockFileChangeMonitor (RFC-036);
 RFC-036 promoted to done.
@@ -5880,19 +5322,7 @@ RFC-036 promoted to done.
   display, advisory-not-authoritative safety-rule test.
   Total: 599 core + 6 doctest.
 
-### RFC promotion
-
-- **RFC-036** (`Live Reload, File Watcher, External Modification Handling`)
-  → `done/`. Core complete: `ExternalFileState` + `check_external_state`
-  (v0.53.0) + `FileChangeMonitor` trait + `MockFileChangeMonitor` (v0.71.0).
-  Deferred: `notify`-backed platform watcher implementation, reconciliation
-  dialog UI. **Done count: 35** (was 34).
-
----
-
----
-
-## [0.70.0] — 2026-06-12
+## [0.70.0] - 2026-06-12
 
 External tool built-in presets (RFC-029); five RFC promotions.
 
@@ -5920,25 +5350,7 @@ External tool built-in presets (RFC-029); five RFC promotions.
   placeholder, preset uniqueness, non-empty names, `ToolKind` distinctness.
   Total core test count: 586.
 
-### RFC promotions (5)
-
-Core scope of each RFC is complete; remaining items are UI components.
-
-| RFC | Title | Core shipped | Deferred |
-|---|---|---|---|
-| 013 | Large File, Performance, Virtualization | v0.59.0 | Row virtualization UI, decoration batching (RFC-004) |
-| 014 | Search, Filter, Navigation | v0.43.0 | Explorer filter UI, command palette integration |
-| 022 | Directory Merge and Batch Operations | v0.52.0 | Batch preview dialog, deletion confirmation |
-| 023 | Atomic File Operations, Backup, Restore | v0.44.0 | Restore picker dialog UI |
-| 029 | Integration with External Tools | v0.70.0 | Settings UI for custom commands |
-
-**Done count: 34** (was 29).
-
----
-
----
-
-## [0.69.0] — 2026-06-12
+## [0.69.0] - 2026-06-12
 
 BOM preservation policy (RFC-012 §7.2 bullet 5); RFC-012 promoted to done.
 
@@ -5969,19 +5381,7 @@ BOM preservation policy (RFC-012 §7.2 bullet 5); RFC-012 promoted to done.
   `bytes()` sequences, `BomPolicy::Preserve` preserves/absent, `Strip`
   always empty, `AddUtf8` always UTF-8 BOM, defaults. Total: 579 core tests.
 
-### RFC promotion
-
-- **RFC-012** (`Text Encoding, Newline, and Binary Policy`) → `done/`.
-  Core complete: `EditabilityClass` + `NewlinePolicy` (v0.50.0) +
-  `BomPresence` + `BomPolicy` + `detect_bom` (v0.69.0).
-  Deferred UI: charset/newline pane footer, encoding-warning dialog.
-  **Done count: 29** (was 28).
-
----
-
----
-
-## [0.68.0] — 2026-06-12
+## [0.68.0] - 2026-06-12
 
 Job lifecycle state machine (RFC-008 slice).
 
@@ -6014,7 +5414,7 @@ Job lifecycle state machine (RFC-008 slice).
 
 ---
 
-## [0.67.0] — 2026-06-12
+## [0.67.0] - 2026-06-12
 
 `AppError` structured error envelope (RFC-017); batch RFC promotion pass.
 
@@ -6050,27 +5450,7 @@ Job lifecycle state machine (RFC-008 slice).
   `is_recoverable`, `ErrorId` prefix, `TechnicalDetail` fields.
   Total core test count: 551.
 
-### RFC promotions (7)
-
-Core scope of each RFC is complete; deferred items are UI components.
-
-| RFC | Title | Shipped in | Deferred |
-|---|---|---|---|
-| 009 | Settings, Theme, Localization, Accessibility | v0.60.0 | Settings dialog UI, LocaleBundle |
-| 017 | Error Taxonomy, Diagnostics, UX | v0.67.0 | Diagnostics panel UI, error toast |
-| 019 | Command, Shortcut, Palette, Accessibility | v0.63.0 | Command palette UI |
-| 024 | Diff Visual Semantics and Decoration Contract | v0.61.0 | Renderer wiring in Dioxus |
-| 032 | Text Editing Operation Model | v0.62.0 | EditBuffer dispatch in Dioxus |
-| 034 | Conflict Resolution Workspace | v0.64.0 | Four-region workspace UI |
-| 035 | Scroll Sync, Line Mapping, Decoration Engine | v0.61.0 | Scroll-sync wiring in Dioxus |
-
-RFC index (`rfcs/README.md`) updated. **Done count: 28** (was 21).
-
----
-
----
-
-## [0.66.0] — 2026-06-12
+## [0.66.0] - 2026-06-12
 
 `NewlineCompareMode::IgnoreDifference` wired into diff engine; RFC-028 and
 RFC-011 promoted to done.
@@ -6096,26 +5476,7 @@ RFC-011 promoted to done.
   profile does not ignore newlines.
   Total core test count: 543.
 
-### RFC promotions
-
-- **RFC-028** (`Preferences, Profiles, and Compare Options`) → `done/`.
-  All core scope complete: compare option types (v0.50.0), profile
-  persistence via `UserSettings` (v0.60.0), `NewlineCompareMode` engine
-  wiring (v0.66.0). Deferred post-v1: toolbar profile selector UI.
-
-- **RFC-011** (`Workspace Session Persistence`) → `done/`.
-  All core scope complete: `WorkspaceSession` model, JSON persistence,
-  `CloseResult`, `RecentSessionEntry`, schema version guard, 21 tests
-  (v0.56.0). Deferred to schema v2: tab list JSON persistence.
-  Deferred UI: session restore picker, crash recovery journal.
-
-RFC index (`rfcs/README.md`) updated. Done count: 21 (was 19).
-
----
-
----
-
-## [0.65.0] — 2026-06-10
+## [0.65.0] - 2026-06-10
 
 Clippy clean pass and documentation update.
 
@@ -6141,61 +5502,13 @@ Eight `cargo clippy -- -D warnings` errors resolved across four files:
 `cargo clippy -p forskscope-core -p forskscope-ui-logic -- -D warnings` is now
 clean. All 536 core tests and 22 ui-logic tests continue to pass.
 
-### Docs
-
-- `docs/src/maintainers/architecture.md` — added 8 new core modules introduced
-  in v0.61.0–v0.64.0: `diff_decoration`, `line_map`, `edit_op`, `command`,
-  `conflict_nav`, `settings`, `session`; updated `xlsx` entry.
-- `docs/src/maintainers/testing.md` — added 8 new test module entries with RFC
-  column.
-- `rfcs/proposed/041-v1-product-stabilization-and-rfc-governance.md` — updated
-  release readiness checklist against v0.65.0 actual state (7/8 must-stabilise
-  targets ✓).
-
----
-
 ### Added
 
 - **`forskscope-core::conflict_nav`** — conflict navigator view-model
   (RFC-034 §"Conflict navigator"). See previous entry for full details.
   22 new tests. Total core test count: 536.
 
-### Fixed (clippy)
-
-Eight clippy lint errors fixed across four files:
-
-- `dir/batch.rs`: collapsed nested `if` into `if a && b`.
-- `patch/model.rs`: replaced manual `Default` impl on `PatchFormat` with
-  `#[derive(Default)]` + `#[default]` on the `Unified` variant; removed
-  duplicate `#[derive]` that caused conflicting trait impls.
-- `session.rs`: removed redundant closure `|e| SessionParseError::PayloadError(e)`
-  → `SessionParseError::PayloadError`.
-- `settings.rs`: renamed three `from_str` methods to `from_id` (avoids
-  confusion with `std::str::FromStr::from_str`); replaced manual
-  `Default` impl on `UserSettings` with `#[derive(Default)]`; replaced
-  `.min(50).max(6)` with `.clamp(6, 50)`.
-- `ui-logic/search_index.rs`: renamed `next()` → `advance()` and `prev()`
-  → `retreat()` (avoids confusion with `std::iter::Iterator::next`).
-  Updated all callers in `ui/search.rs`.
-
-All 536 core tests and 22 ui-logic tests pass after these changes.
-`cargo clippy -p forskscope-core -p forskscope-ui-logic -- -D warnings`
-is now clean.
-
-### Docs
-
-- `docs/src/maintainers/architecture.md` — added 8 new core modules
-  (`diff_decoration`, `line_map`, `edit_op`, `command`, `conflict_nav`,
-  `settings`, `session`, updated `xlsx`).
-- `docs/src/maintainers/testing.md` — added 8 new test module entries.
-- `rfcs/proposed/041-v1-product-stabilization-and-rfc-governance.md` —
-  updated release readiness checklist against v0.64.0 actual state.
-
----
-
----
-
-## [0.64.0] — 2026-06-10
+## [0.64.0] - 2026-06-10
 
 Conflict navigator view-model (RFC-034 slice).
 
@@ -6239,7 +5552,7 @@ Conflict navigator view-model (RFC-034 slice).
 
 ---
 
-## [0.63.0] — 2026-06-10
+## [0.63.0] - 2026-06-10
 
 Command model and registry (RFC-019 slice).
 
@@ -6294,7 +5607,7 @@ Command model and registry (RFC-019 slice).
 
 ---
 
-## [0.62.0] — 2026-06-10
+## [0.62.0] - 2026-06-10
 
 Text editing operation model — RFC-032 core types.
 
@@ -6349,7 +5662,7 @@ Text editing operation model — RFC-032 core types.
 
 ---
 
-## [0.61.0] — 2026-06-10
+## [0.61.0] - 2026-06-10
 
 Diff decoration model (RFC-024) and line map / scroll sync model (RFC-035).
 
@@ -6410,7 +5723,7 @@ Diff decoration model (RFC-024) and line map / scroll sync model (RFC-035).
 
 ---
 
-## [0.60.0] — 2026-06-10
+## [0.60.0] - 2026-06-10
 
 User settings model and JSON persistence (RFC-009 slice).
 
@@ -6458,7 +5771,7 @@ User settings model and JSON persistence (RFC-009 slice).
 
 ---
 
-## [0.59.0] — 2026-06-10
+## [0.59.0] - 2026-06-10
 
 Application error taxonomy (RFC-017 slice) and file-size classification (RFC-013 slice).
 
@@ -6528,7 +5841,7 @@ Application error taxonomy (RFC-017 slice) and file-size classification (RFC-013
 
 ---
 
-## [0.58.0] — 2026-06-10
+## [0.58.0] - 2026-06-10
 
 Directory index model, equality evidence, and pair comparison (RFC-008 §5, RFC-037 §"Directory Index").
 
@@ -6556,7 +5869,7 @@ Directory index model, equality evidence, and pair comparison (RFC-008 §5, RFC-
 
 ---
 
-## [0.57.0] — 2026-06-10
+## [0.57.0] - 2026-06-10
 
 sheets-diff v2.2.1 migration — structured result, no catch_unwind,
 formula text, cancellation, richer sheet changes (RFC-058).
@@ -6609,7 +5922,7 @@ formula text, cancellation, richer sheet changes (RFC-058).
 
 ---
 
-## [0.56.0] — 2026-06-10
+## [0.56.0] - 2026-06-10
 
 Workspace session model and JSON persistence (RFC-011 slice).
 
@@ -6658,7 +5971,7 @@ Workspace session model and JSON persistence (RFC-011 slice).
 
 ---
 
-## [0.55.0] — 2026-06-10
+## [0.55.0] - 2026-06-10
 
 External tool command model and safe argument expansion (RFC-029 slice).
 endringer evaluation note recorded in `rfcs/notes/`.
@@ -6702,17 +6015,7 @@ endringer evaluation note recorded in `rfcs/notes/`.
   missing-context omission (not `"None"` string), `parse_arg` acceptance,
   typo rejection, token round-trips. Total core test count: 337.
 
-### Notes
-
-- **`rfcs/notes/endringer-evaluation-v0.22.0.md`** — evaluation note
-  recording endringer v0.22.0 as the preferred path for a future RFC-038
-  backend upgrade. No code change now. See note for the migration plan.
-
----
-
----
-
-## [0.54.0] — 2026-06-10
+## [0.54.0] - 2026-06-10
 
 VCS context integration — GitProvider and VcsProvider trait (RFC-038).
 
@@ -6751,17 +6054,7 @@ VCS context integration — GitProvider and VcsProvider trait (RFC-038).
   `GitProvider::detect` outside repo → `None`; revision `Display`.
   Total core test count: 317.
 
-### RFC
-
-- RFC-038 moved from `proposed/` to `done/`. Remaining open: VCS Changes
-  Panel UI, JJ provider, conflicted-path surfacing in the three-way merge
-  flow, and wiring `read_revision_file` to the "Compare with HEAD" action.
-
----
-
----
-
-## [0.53.0] — 2026-06-10
+## [0.53.0] - 2026-06-10
 
 External file state detection (RFC-036 slice).
 
@@ -6803,7 +6096,7 @@ External file state detection (RFC-036 slice).
 
 ---
 
-## [0.52.0] — 2026-06-10
+## [0.52.0] - 2026-06-10
 
 Directory merge action planner and operation plan model (RFC-022 slice).
 
@@ -6844,7 +6137,7 @@ Directory merge action planner and operation plan model (RFC-022 slice).
 
 ---
 
-## [0.51.0] — 2026-06-10
+## [0.51.0] - 2026-06-10
 
 Versioned schema envelope and migration policy for all persisted data (RFC-031).
 
@@ -6884,17 +6177,7 @@ Versioned schema envelope and migration policy for all persisted data (RFC-031).
   migration policy branches, and all policy predicates.
   Total core test count: 274.
 
-### RFC
-
-- RFC-031 moved from `proposed/` to `done/`. Remaining open: per-schema
-  migration execution functions, settings/profile/session serialization
-  driving this envelope, and crash-recovery journal integration.
-
----
-
----
-
-## [0.50.0] — 2026-06-10
+## [0.50.0] - 2026-06-10
 
 Editability classification, newline save policy (RFC-012 slice) and compare profiles (RFC-028 slice).
 
@@ -6939,7 +6222,7 @@ Editability classification, newline save policy (RFC-012 slice) and compare prof
 
 ---
 
-## [0.49.0] — 2026-06-10
+## [0.49.0] - 2026-06-10
 
 Report export: Markdown and JSON comparison reports (RFC-027).
 
@@ -6978,16 +6261,7 @@ Report export: Markdown and JSON comparison reports (RFC-027).
   summary counts, equal files excluded from changed-files table, sizes in
   default mode, directory JSON files array. Total core test count: 220.
 
-### RFC
-
-- RFC-027 moved from `proposed/` to `done/`. HTML format, the export dialog
-  UI, and CSV/PDF remain open (see RFC-027 §"Future formats" and §"Non-goals").
-
----
-
----
-
-## [0.48.0] — 2026-06-10
+## [0.48.0] - 2026-06-10
 
 Crate architecture: classify by function, not framework (RFC-020 §5a).
 
@@ -7013,27 +6287,7 @@ Crate architecture: classify by function, not framework (RFC-020 §5a).
   docs updated to the new names. The shim pattern meant the rename touched
   only two lines of actual UI component code.
 
-### RFC
-
-- RFC-020 §5a records the settled three-crate architecture
-  (`forskscope-core` / `forskscope-ui-logic` / `forskscope-ui`), the
-  function-over-framework naming rationale, the module-vs-crate boundary
-  policy (feature areas are modules until a concrete need — chiefly
-  GTK-free testability — justifies a crate), and why per-widget crates are
-  not adopted at current scale. The original §5 sketch (which named
-  `forskscope-dioxus`) is retained but marked superseded.
-
-### Notes
-
-- Crate counts unchanged (3). Test counts unchanged (200 core + 2 patch
-  integration + 22 ui-logic). No behavioral change; this is a structural
-  and naming release.
-
----
-
----
-
-## [0.47.0] — 2026-06-10
+## [0.47.0] - 2026-06-10
 
 Transaction log and unified merge operation history (RFC-015).
 
@@ -7072,17 +6326,7 @@ Transaction log and unified merge operation history (RFC-015).
   discard on new push, entry visibility splits, labels, and integration
   with both session types. Total core test count: 200.
 
-### RFC
-
-- RFC-015 moved from `proposed/` to `done/`. The history panel UI (§10),
-  persistent crash-recovery journal (deferred in RFC-015 §4), and
-  editor-local vs core undo precedence (§9) remain open.
-
----
-
----
-
-## [0.46.0] — 2026-06-10
+## [0.46.0] - 2026-06-10
 
 Error severity/recovery model (RFC-017 slice) + job progress model and threshold policy (RFC-013 slice).
 
@@ -7132,7 +6376,7 @@ Error severity/recovery model (RFC-017 slice) + job progress model and threshold
 
 ---
 
-## [0.45.0] — 2026-06-10
+## [0.45.0] - 2026-06-10
 
 Spreadsheet structural diff adapter and test corpus (RFC-058).
 
@@ -7172,17 +6416,7 @@ Spreadsheet structural diff adapter and test corpus (RFC-058).
   identical signatures; `derive_pair_text` now delegates to the structured
   model path.
 
-### RFC
-
-- RFC-058 moved from `proposed/` to `done/`. The aligned cell-grid UI
-  workspace and performance bounds for very large workbooks remain deferred
-  (see RFC-058 §"Graduation Criteria").
-
----
-
----
-
-## [0.44.0] — 2026-06-10
+## [0.44.0] - 2026-06-10
 
 Batch copy with restore manifest (RFC-023 §"Batch operation manifest").
 
@@ -7223,7 +6457,7 @@ Batch copy with restore manifest (RFC-023 §"Batch operation manifest").
 
 ---
 
-## [0.43.0] — 2026-06-10
+## [0.43.0] - 2026-06-10
 
 Search next/prev traversal and match navigation (RFC-014 slice).
 
@@ -7262,7 +6496,7 @@ Search next/prev traversal and match navigation (RFC-014 slice).
 
 ---
 
-## [0.42.0] — 2026-06-10
+## [0.42.0] - 2026-06-10
 
 Cancellable directory comparison and explicit symlink handling (RFC-037 slice).
 
@@ -7299,7 +6533,7 @@ Cancellable directory comparison and explicit symlink handling (RFC-037 slice).
 
 ---
 
-## [0.41.0] — 2026-06-10
+## [0.41.0] - 2026-06-10
 
 RFC triage + Explorer/Compare audit remediation (RFC-059 core slice).
 
@@ -7350,7 +6584,7 @@ RFC triage + Explorer/Compare audit remediation (RFC-059 core slice).
 
 ---
 
-## [0.40.0] — 2026-06-09
+## [0.40.0] - 2026-06-09
 
 Three-way merge model (RFC-033 core slice).
 
@@ -7400,7 +6634,7 @@ Three-way merge model (RFC-033 core slice).
 
 ---
 
-## [0.39.0] — 2026-06-09
+## [0.39.0] - 2026-06-09
 
 Patch export (RFC-039 export slice).
 
@@ -7447,7 +6681,7 @@ Patch export (RFC-039 export slice).
 
 ---
 
-## [0.38.0] — 2026-06-09
+## [0.38.0] - 2026-06-09
 
 Explorer row alignment and path bar polish.
 
@@ -7586,19 +6820,6 @@ Explorer redesign and ignore-pattern feature. Implements RFCs 054–057.
   demand (progressive disclosure). The form collapses after a profile is added or
   the action is cancelled.
 
-### Core
-
-- `IgnoreRules` struct in `forskscope-core` (`src/ignore.rs`) — `from_settings`,
-  `is_file_ignored`, `is_dir_ignored`, `is_empty`. Public re-export from crate
-  root. 10 new tests.
-
----
-
-
-
-Hardening release from a full codebase audit. No new user-facing features; three
-correctness/consistency findings fixed.
-
 ### Fixed
 
 - **Panic risk from unchecked tab indexing** — five event handlers used
@@ -7619,21 +6840,7 @@ correctness/consistency findings fixed.
   removed four orphaned dead rules (`.tabs`, `.tab .close`, `.tab .dirty`,
   `.tab .name`) left over from the pre-v0.30.0 tab structure.
 
-### Audit notes (no change required)
-
-- `DiffAlgorithm::Lcs` is defined in core but intentionally not exposed in the UI
-  selector; the enum must exhaustively map `similar`'s algorithms while the UI
-  curates Myers/Patience/Histogram. The `DiffAlgorithmSetting → DiffAlgorithm`
-  conversion is consistent.
-- No production `.unwrap()`/`.expect()`/`panic!`/`todo!` calls outside tests.
-- No `TODO`/`FIXME`/`HACK` markers in source.
-- ELOC under the 300 soft limit across all files (`state.rs` 284 is the largest).
-
----
-
----
-
-## [0.34.0] — 2026-06-09
+## [0.34.0] - 2026-06-09
 
 ### Fixed
 
@@ -7675,7 +6882,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.33.0] — 2026-06-09
+## [0.33.0] - 2026-06-09
 
 ### Added
 
@@ -7720,7 +6927,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.32.0] — 2026-06-09
+## [0.32.0] - 2026-06-09
 
 ### Changed
 
@@ -7766,7 +6973,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.31.0] — 2026-06-09
+## [0.31.0] - 2026-06-09
 
 ### Changed
 
@@ -7806,7 +7013,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.30.0] — 2026-06-09
+## [0.30.0] - 2026-06-09
 
 ### Added
 
@@ -7831,7 +7038,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.29.0] — 2026-06-09
+## [0.29.0] - 2026-06-09
 
 ### Added
 
@@ -7864,7 +7071,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.28.0] — 2026-06-09
+## [0.28.0] - 2026-06-09
 
 ### Added
 
@@ -7907,7 +7114,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.27.0] — 2026-06-09
+## [0.27.0] - 2026-06-09
 
 ### Added
 
@@ -7943,7 +7150,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.26.0] — 2026-06-09
+## [0.26.0] - 2026-06-09
 
 ### Added
 
@@ -7976,7 +7183,7 @@ correctness/consistency findings fixed.
   path is saved to `AppSettings` and loaded on the next launch. Stored
   separately for the left and right panes.
 
-### Improved (accessibility — RFC-046)
+### Changed
 
 - Every safety modal now carries `role="dialog"`, `aria-modal="true"`, and
   `aria-label`; the first button has `autofocus` so keyboard users land
@@ -7990,7 +7197,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.25.0] — 2026-06-09
+## [0.25.0] - 2026-06-09
 
 ### Added
 
@@ -8026,7 +7233,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.24.0] — 2026-06-09
+## [0.24.0] - 2026-06-09
 
 ### Added
 
@@ -8077,7 +7284,7 @@ correctness/consistency findings fixed.
 
 ---
 
-## [0.23.0] — 2026-06-09
+## [0.23.0] - 2026-06-09
 
 First release of the Dioxus migration.  Previous releases (through 0.22.x)
 used Tauri v2 and Svelte 5; this version replaces that stack with a
@@ -8155,3 +7362,193 @@ See the [v0.22.x repository](https://github.com/forskscope/forskscope/tree/v0.22
 for the previous changelog.
 
 ---
+
+[Unreleased]: https://github.com/forskscope/forskscope/compare/0.205.0...HEAD
+[0.205.0]: https://github.com/forskscope/forskscope/compare/0.204.0...0.205.0
+[0.204.0]: https://github.com/forskscope/forskscope/compare/0.203.0...0.204.0
+[0.203.0]: https://github.com/forskscope/forskscope/compare/0.202.0...0.203.0
+[0.202.0]: https://github.com/forskscope/forskscope/compare/0.201.0...0.202.0
+[0.201.0]: https://github.com/forskscope/forskscope/compare/0.200.0...0.201.0
+[0.200.0]: https://github.com/forskscope/forskscope/compare/0.199.0...0.200.0
+[0.199.0]: https://github.com/forskscope/forskscope/compare/0.198.1...0.199.0
+[0.198.1]: https://github.com/forskscope/forskscope/compare/0.198.0...0.198.1
+[0.198.0]: https://github.com/forskscope/forskscope/compare/0.197.0...0.198.0
+[0.197.0]: https://github.com/forskscope/forskscope/compare/0.196.3...0.197.0
+[0.196.3]: https://github.com/forskscope/forskscope/compare/0.196.2...0.196.3
+[0.196.2]: https://github.com/forskscope/forskscope/compare/0.196.1...0.196.2
+[0.196.1]: https://github.com/forskscope/forskscope/compare/0.196.0...0.196.1
+[0.196.0]: https://github.com/forskscope/forskscope/compare/0.195.0...0.196.0
+[0.195.0]: https://github.com/forskscope/forskscope/compare/0.194.0...0.195.0
+[0.194.0]: https://github.com/forskscope/forskscope/compare/0.193.0...0.194.0
+[0.193.0]: https://github.com/forskscope/forskscope/compare/0.192.0...0.193.0
+[0.192.0]: https://github.com/forskscope/forskscope/compare/0.191.0...0.192.0
+[0.191.0]: https://github.com/forskscope/forskscope/compare/0.190.0...0.191.0
+[0.190.0]: https://github.com/forskscope/forskscope/compare/0.189.0...0.190.0
+[0.189.0]: https://github.com/forskscope/forskscope/compare/0.188.0...0.189.0
+[0.188.0]: https://github.com/forskscope/forskscope/compare/0.187.0...0.188.0
+[0.187.0]: https://github.com/forskscope/forskscope/compare/0.186.0...0.187.0
+[0.186.0]: https://github.com/forskscope/forskscope/compare/0.185.0...0.186.0
+[0.185.0]: https://github.com/forskscope/forskscope/compare/0.184.0...0.185.0
+[0.184.0]: https://github.com/forskscope/forskscope/compare/0.183.0...0.184.0
+[0.183.0]: https://github.com/forskscope/forskscope/compare/0.182.0...0.183.0
+[0.182.0]: https://github.com/forskscope/forskscope/compare/0.181.0...0.182.0
+[0.181.0]: https://github.com/forskscope/forskscope/compare/0.180.0...0.181.0
+[0.180.0]: https://github.com/forskscope/forskscope/compare/0.179.0...0.180.0
+[0.179.0]: https://github.com/forskscope/forskscope/compare/0.178.0...0.179.0
+[0.178.0]: https://github.com/forskscope/forskscope/compare/0.177.0...0.178.0
+[0.177.0]: https://github.com/forskscope/forskscope/compare/0.176.0...0.177.0
+[0.176.0]: https://github.com/forskscope/forskscope/compare/0.175.0...0.176.0
+[0.175.0]: https://github.com/forskscope/forskscope/compare/0.174.0...0.175.0
+[0.174.0]: https://github.com/forskscope/forskscope/compare/0.173.0...0.174.0
+[0.173.0]: https://github.com/forskscope/forskscope/compare/0.172.0...0.173.0
+[0.172.0]: https://github.com/forskscope/forskscope/compare/0.171.0...0.172.0
+[0.171.0]: https://github.com/forskscope/forskscope/compare/0.170.1...0.171.0
+[0.170.1]: https://github.com/forskscope/forskscope/compare/0.170.0...0.170.1
+[0.170.0]: https://github.com/forskscope/forskscope/compare/0.169.0...0.170.0
+[0.169.0]: https://github.com/forskscope/forskscope/compare/0.168.0...0.169.0
+[0.168.0]: https://github.com/forskscope/forskscope/compare/0.167.2...0.168.0
+[0.167.2]: https://github.com/forskscope/forskscope/compare/0.167.1...0.167.2
+[0.167.1]: https://github.com/forskscope/forskscope/compare/0.167.0...0.167.1
+[0.167.0]: https://github.com/forskscope/forskscope/compare/0.166.0...0.167.0
+[0.166.0]: https://github.com/forskscope/forskscope/compare/0.165.0...0.166.0
+[0.165.0]: https://github.com/forskscope/forskscope/compare/0.164.0...0.165.0
+[0.164.0]: https://github.com/forskscope/forskscope/compare/0.163.0...0.164.0
+[0.163.0]: https://github.com/forskscope/forskscope/compare/0.162.0...0.163.0
+[0.162.0]: https://github.com/forskscope/forskscope/compare/0.161.0...0.162.0
+[0.161.0]: https://github.com/forskscope/forskscope/compare/0.160.0...0.161.0
+[0.160.0]: https://github.com/forskscope/forskscope/compare/0.159.0...0.160.0
+[0.159.0]: https://github.com/forskscope/forskscope/compare/0.158.0...0.159.0
+[0.158.0]: https://github.com/forskscope/forskscope/compare/0.157.0...0.158.0
+[0.157.0]: https://github.com/forskscope/forskscope/compare/0.156.0...0.157.0
+[0.156.0]: https://github.com/forskscope/forskscope/compare/0.155.0...0.156.0
+[0.155.0]: https://github.com/forskscope/forskscope/compare/0.154.0...0.155.0
+[0.154.0]: https://github.com/forskscope/forskscope/compare/0.153.0...0.154.0
+[0.153.0]: https://github.com/forskscope/forskscope/compare/0.152.0...0.153.0
+[0.152.0]: https://github.com/forskscope/forskscope/compare/0.151.0...0.152.0
+[0.151.0]: https://github.com/forskscope/forskscope/compare/0.150.0...0.151.0
+[0.150.0]: https://github.com/forskscope/forskscope/compare/0.149.0...0.150.0
+[0.149.0]: https://github.com/forskscope/forskscope/compare/0.148.0...0.149.0
+[0.148.0]: https://github.com/forskscope/forskscope/compare/0.147.0...0.148.0
+[0.147.0]: https://github.com/forskscope/forskscope/compare/0.146.0...0.147.0
+[0.146.0]: https://github.com/forskscope/forskscope/compare/0.145.3...0.146.0
+[0.145.3]: https://github.com/forskscope/forskscope/compare/0.145.2...0.145.3
+[0.145.2]: https://github.com/forskscope/forskscope/compare/0.145.1...0.145.2
+[0.145.1]: https://github.com/forskscope/forskscope/compare/0.145.0...0.145.1
+[0.145.0]: https://github.com/forskscope/forskscope/compare/0.144.0...0.145.0
+[0.144.0]: https://github.com/forskscope/forskscope/compare/0.143.0...0.144.0
+[0.143.0]: https://github.com/forskscope/forskscope/compare/0.142.0...0.143.0
+[0.142.0]: https://github.com/forskscope/forskscope/compare/0.141.0...0.142.0
+[0.141.0]: https://github.com/forskscope/forskscope/compare/0.140.0...0.141.0
+[0.140.0]: https://github.com/forskscope/forskscope/compare/0.139.0...0.140.0
+[0.139.0]: https://github.com/forskscope/forskscope/compare/0.138.0...0.139.0
+[0.138.0]: https://github.com/forskscope/forskscope/compare/0.137.0...0.138.0
+[0.137.0]: https://github.com/forskscope/forskscope/compare/0.136.0...0.137.0
+[0.136.0]: https://github.com/forskscope/forskscope/compare/0.135.0...0.136.0
+[0.135.0]: https://github.com/forskscope/forskscope/compare/0.134.0...0.135.0
+[0.134.0]: https://github.com/forskscope/forskscope/compare/0.133.0...0.134.0
+[0.133.0]: https://github.com/forskscope/forskscope/compare/0.132.0...0.133.0
+[0.132.0]: https://github.com/forskscope/forskscope/compare/0.131.0...0.132.0
+[0.131.0]: https://github.com/forskscope/forskscope/compare/0.130.0...0.131.0
+[0.130.0]: https://github.com/forskscope/forskscope/compare/0.129.0...0.130.0
+[0.129.0]: https://github.com/forskscope/forskscope/compare/0.128.0...0.129.0
+[0.128.0]: https://github.com/forskscope/forskscope/compare/0.127.0...0.128.0
+[0.127.0]: https://github.com/forskscope/forskscope/compare/0.126.0...0.127.0
+[0.126.0]: https://github.com/forskscope/forskscope/compare/0.125.0...0.126.0
+[0.125.0]: https://github.com/forskscope/forskscope/compare/0.124.0...0.125.0
+[0.124.0]: https://github.com/forskscope/forskscope/compare/0.123.0...0.124.0
+[0.123.0]: https://github.com/forskscope/forskscope/compare/0.122.0...0.123.0
+[0.122.0]: https://github.com/forskscope/forskscope/compare/0.121.0...0.122.0
+[0.121.0]: https://github.com/forskscope/forskscope/compare/0.120.0...0.121.0
+[0.120.0]: https://github.com/forskscope/forskscope/compare/0.119.0...0.120.0
+[0.119.0]: https://github.com/forskscope/forskscope/compare/0.118.0...0.119.0
+[0.118.0]: https://github.com/forskscope/forskscope/compare/0.117.0...0.118.0
+[0.117.0]: https://github.com/forskscope/forskscope/compare/0.116.0...0.117.0
+[0.116.0]: https://github.com/forskscope/forskscope/compare/0.115.0...0.116.0
+[0.115.0]: https://github.com/forskscope/forskscope/compare/0.114.0...0.115.0
+[0.114.0]: https://github.com/forskscope/forskscope/compare/0.113.0...0.114.0
+[0.113.0]: https://github.com/forskscope/forskscope/compare/0.112.0...0.113.0
+[0.112.0]: https://github.com/forskscope/forskscope/compare/0.111.0...0.112.0
+[0.111.0]: https://github.com/forskscope/forskscope/compare/0.110.0...0.111.0
+[0.110.0]: https://github.com/forskscope/forskscope/compare/0.109.0...0.110.0
+[0.109.0]: https://github.com/forskscope/forskscope/compare/0.108.0...0.109.0
+[0.108.0]: https://github.com/forskscope/forskscope/compare/0.107.0...0.108.0
+[0.107.0]: https://github.com/forskscope/forskscope/compare/0.106.0...0.107.0
+[0.106.0]: https://github.com/forskscope/forskscope/compare/0.105.0...0.106.0
+[0.105.0]: https://github.com/forskscope/forskscope/compare/0.104.0...0.105.0
+[0.104.0]: https://github.com/forskscope/forskscope/compare/0.103.0...0.104.0
+[0.103.0]: https://github.com/forskscope/forskscope/compare/0.102.0...0.103.0
+[0.102.0]: https://github.com/forskscope/forskscope/compare/0.101.0...0.102.0
+[0.101.0]: https://github.com/forskscope/forskscope/compare/0.100.0...0.101.0
+[0.100.0]: https://github.com/forskscope/forskscope/compare/0.99.0...0.100.0
+[0.99.0]: https://github.com/forskscope/forskscope/compare/0.98.0...0.99.0
+[0.98.0]: https://github.com/forskscope/forskscope/compare/0.97.0...0.98.0
+[0.97.0]: https://github.com/forskscope/forskscope/compare/0.96.0...0.97.0
+[0.96.0]: https://github.com/forskscope/forskscope/compare/0.95.0...0.96.0
+[0.95.0]: https://github.com/forskscope/forskscope/compare/0.94.0...0.95.0
+[0.94.0]: https://github.com/forskscope/forskscope/compare/0.93.0...0.94.0
+[0.93.0]: https://github.com/forskscope/forskscope/compare/0.92.0...0.93.0
+[0.92.0]: https://github.com/forskscope/forskscope/compare/0.91.0...0.92.0
+[0.91.0]: https://github.com/forskscope/forskscope/compare/0.90.0...0.91.0
+[0.90.0]: https://github.com/forskscope/forskscope/compare/0.89.0...0.90.0
+[0.89.0]: https://github.com/forskscope/forskscope/compare/0.88.0...0.89.0
+[0.88.0]: https://github.com/forskscope/forskscope/compare/0.87.0...0.88.0
+[0.87.0]: https://github.com/forskscope/forskscope/compare/0.86.0...0.87.0
+[0.86.0]: https://github.com/forskscope/forskscope/compare/0.85.0...0.86.0
+[0.85.0]: https://github.com/forskscope/forskscope/compare/0.84.0...0.85.0
+[0.84.0]: https://github.com/forskscope/forskscope/compare/0.83.0...0.84.0
+[0.83.0]: https://github.com/forskscope/forskscope/compare/0.82.0...0.83.0
+[0.82.0]: https://github.com/forskscope/forskscope/compare/0.81.0...0.82.0
+[0.81.0]: https://github.com/forskscope/forskscope/compare/0.80.0...0.81.0
+[0.80.0]: https://github.com/forskscope/forskscope/compare/0.79.0...0.80.0
+[0.79.0]: https://github.com/forskscope/forskscope/compare/0.78.0...0.79.0
+[0.78.0]: https://github.com/forskscope/forskscope/compare/0.77.0...0.78.0
+[0.77.0]: https://github.com/forskscope/forskscope/compare/0.76.0...0.77.0
+[0.76.0]: https://github.com/forskscope/forskscope/compare/0.75.0...0.76.0
+[0.75.0]: https://github.com/forskscope/forskscope/compare/0.74.0...0.75.0
+[0.74.0]: https://github.com/forskscope/forskscope/compare/0.73.0...0.74.0
+[0.73.0]: https://github.com/forskscope/forskscope/compare/0.72.0...0.73.0
+[0.72.0]: https://github.com/forskscope/forskscope/compare/0.71.0...0.72.0
+[0.71.0]: https://github.com/forskscope/forskscope/compare/0.70.0...0.71.0
+[0.70.0]: https://github.com/forskscope/forskscope/compare/0.69.0...0.70.0
+[0.69.0]: https://github.com/forskscope/forskscope/compare/0.68.0...0.69.0
+[0.68.0]: https://github.com/forskscope/forskscope/compare/0.67.0...0.68.0
+[0.67.0]: https://github.com/forskscope/forskscope/compare/0.66.0...0.67.0
+[0.66.0]: https://github.com/forskscope/forskscope/compare/0.65.0...0.66.0
+[0.65.0]: https://github.com/forskscope/forskscope/compare/0.64.0...0.65.0
+[0.64.0]: https://github.com/forskscope/forskscope/compare/0.63.0...0.64.0
+[0.63.0]: https://github.com/forskscope/forskscope/compare/0.62.0...0.63.0
+[0.62.0]: https://github.com/forskscope/forskscope/compare/0.61.0...0.62.0
+[0.61.0]: https://github.com/forskscope/forskscope/compare/0.60.0...0.61.0
+[0.60.0]: https://github.com/forskscope/forskscope/compare/0.59.0...0.60.0
+[0.59.0]: https://github.com/forskscope/forskscope/compare/0.58.0...0.59.0
+[0.58.0]: https://github.com/forskscope/forskscope/compare/0.57.0...0.58.0
+[0.57.0]: https://github.com/forskscope/forskscope/compare/0.56.0...0.57.0
+[0.56.0]: https://github.com/forskscope/forskscope/compare/0.55.0...0.56.0
+[0.55.0]: https://github.com/forskscope/forskscope/compare/0.54.0...0.55.0
+[0.54.0]: https://github.com/forskscope/forskscope/compare/0.53.0...0.54.0
+[0.53.0]: https://github.com/forskscope/forskscope/compare/0.52.0...0.53.0
+[0.52.0]: https://github.com/forskscope/forskscope/compare/0.51.0...0.52.0
+[0.51.0]: https://github.com/forskscope/forskscope/compare/0.50.0...0.51.0
+[0.50.0]: https://github.com/forskscope/forskscope/compare/0.49.0...0.50.0
+[0.49.0]: https://github.com/forskscope/forskscope/compare/0.48.0...0.49.0
+[0.48.0]: https://github.com/forskscope/forskscope/compare/0.47.0...0.48.0
+[0.47.0]: https://github.com/forskscope/forskscope/compare/0.46.0...0.47.0
+[0.46.0]: https://github.com/forskscope/forskscope/compare/0.45.0...0.46.0
+[0.45.0]: https://github.com/forskscope/forskscope/compare/0.44.0...0.45.0
+[0.44.0]: https://github.com/forskscope/forskscope/compare/0.43.0...0.44.0
+[0.43.0]: https://github.com/forskscope/forskscope/compare/0.42.0...0.43.0
+[0.42.0]: https://github.com/forskscope/forskscope/compare/0.41.0...0.42.0
+[0.41.0]: https://github.com/forskscope/forskscope/compare/0.40.0...0.41.0
+[0.40.0]: https://github.com/forskscope/forskscope/compare/0.39.0...0.40.0
+[0.39.0]: https://github.com/forskscope/forskscope/compare/0.38.0...0.39.0
+[0.38.0]: https://github.com/forskscope/forskscope/compare/0.37.0...0.38.0
+[0.34.0]: https://github.com/forskscope/forskscope/compare/0.33.0...0.34.0
+[0.33.0]: https://github.com/forskscope/forskscope/compare/0.32.0...0.33.0
+[0.32.0]: https://github.com/forskscope/forskscope/compare/0.30.0...0.32.0
+[0.30.0]: https://github.com/forskscope/forskscope/compare/0.29.0...0.30.0
+[0.29.0]: https://github.com/forskscope/forskscope/compare/0.28.0...0.29.0
+[0.28.0]: https://github.com/forskscope/forskscope/compare/0.27.0...0.28.0
+[0.27.0]: https://github.com/forskscope/forskscope/compare/0.26.0...0.27.0
+[0.26.0]: https://github.com/forskscope/forskscope/compare/0.25.0...0.26.0
+[0.25.0]: https://github.com/forskscope/forskscope/compare/0.23.0...0.25.0
+[0.23.0]: https://github.com/forskscope/forskscope/compare/0.22.13...0.23.0

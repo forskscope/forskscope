@@ -543,9 +543,18 @@ fn run_version_sync(expected_version: Option<&str>) {
         &format!("Version=\"{version}.0\""),
         "Windows AppxManifest package version",
     );
+    // Dev mode (no `expected_version`) checks for the in-progress section,
+    // which Keep a Changelog 1.1.0 heads `## [Unreleased]` with no version
+    // number attached. Release mode checks for the real tag's own heading,
+    // which the cut commit renames `## [Unreleased]` to.
     assert_contains(
         &root.join("CHANGELOG.md"),
-        &format!("## [{version}]"),
+        if expected_version.is_some() {
+            format!("## [{version}]")
+        } else {
+            "## [Unreleased]".to_string()
+        }
+        .as_str(),
         "CHANGELOG release section",
     );
 
