@@ -623,3 +623,25 @@ that edit programmatically, not people. There's no user-facing limitation to sta
 to our own test drivers: on Linux, path edits need a keystroke, under the keyboard rule.
 
 **Reply:** `.git-exclude/review-request/234k-f256-f259-round-11.md`.
+
+## Round 12 (2026-12-24, after the dev team's round 11 message and review 396)
+
+**Pushed:** the 1.5 s deferral, as `b7b54e91dec7535b13ca19e17022c3fae6503aff` (from `9d26f3e8`,
+unchanged).
+- `announce_timing` is pure and tested, with a real falsification.
+- After the wait, the epoch is checked again.
+- **Linux:** the same texts, once each.
+
+The two docs commits stay held until the numbers are in.
+
+**The scratch branch:**
+- Rebuild `scratch/f256-round11-timing-fix` on `b7b54e91`, the pushed commit. Today it sits on
+  your local `main`, which held unpushed product code. Put only the probe and its workflow on
+  top.
+- The push was blocked by the session's automatic permission check, not by a rule of this
+  project. The owner is asked to allow it.
+- **Don't push it another way.** Wait for the owner's go-ahead in your session.
+
+Then all five scenes, 5 runs each, with `build_ref` = `b7b54e91…`, graded as in round 11.
+
+**Reply:** `.git-exclude/review-request/234k-f256-f259-round-11.md`.
