@@ -104,6 +104,40 @@ one test that can only fail under one (F41) — not reproduced above since it
 needs a dedicated shell, not a bare `cargo test` invocation; see
 `ci.yml`'s own "File permission tests under a non-default umask" step.
 
+Several other CI steps are not reproduced above either, each for its own
+reason:
+
+- **Workflow linting.** `ci.yml`'s "Lint workflow files (actionlint)" step
+  runs a pinned `actionlint` binary, fetched and checked against a SHA-256
+  sum rather than installed by `cargo` — see "Install actionlint" just
+  above it. Its own bundled shellcheck pass needs `shellcheck` on `PATH`
+  too (asserted by "Verify shellcheck is present (F42)").
+- **`packaging/macos/build-dmg.sh`'s own shellcheck.** actionlint's
+  shellcheck pass above only covers inline `run:` blocks, not a separate
+  script file, so `ci.yml`'s "Shellcheck build-dmg.sh (F262)" step runs
+  `shellcheck` directly against it — needs the same `shellcheck` binary.
+- **The MetaInfo lint.** `ci.yml`'s "AppStream metainfo lint (RFC-095 §5)"
+  step runs `appstreamcli validate --strict` inside a pinned, digest-locked
+  `flatpak-builder-lint` Docker image — no Rust tool involved.
+- **The desktop-file lint.** `ci.yml`'s "Desktop file lint (handoff 155)"
+  step runs `desktop-file-validate` in the same pinned Docker image, and
+  fails on any output at all, not just a nonzero exit (see its own comment
+  in `ci.yml` for why).
+- **F237's empty-XDG check.** `ci.yml`'s "Test suite never writes outside
+  its own empty XDG folders (F237)" step runs the workspace suite twice
+  under four scratch `XDG_*` directories, then asserts nothing was left
+  behind — a dedicated shell and a post-run file check, not a bare `cargo
+  test` invocation.
+- **The third-party licence credits check.** `ci.yml`'s "Third-party
+  licence credits check (F250)" step runs `cargo xtask third-party-licenses
+  --check`, but needs the `cargo-about` binary installed first ("Install
+  cargo-about") and every shipped target's dependencies fetched first
+  ("Fetch dependencies for every release target (F250)").
+- **The UI build.** `ci.yml`'s "cargo build (UI — ensures it compiles)"
+  step is `cargo build -p forskscope` — reproducible as written, just never
+  folded into the block above since nothing here needs the built binary
+  itself, only the licence-credits check that follows it.
+
 The UI crate (`forskscope-ui`) requires WebKitGTK/GTK3 to build and cannot
 be tested in environments without a display server. The four engine crates
 and ui-logic run anywhere Rust is installed.

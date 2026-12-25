@@ -710,6 +710,27 @@ by defensive programming:
   is added for it (`cargo xtask audit-deps` still asserts all three
   absent); it reuses the TLS stack already linked for Dioxus desktop's
   loopback WebSocket transport, that section's reviewed exception.
+  **On Windows, before `0.206.0`, this did not fully hold either** (F268):
+  the bundled WebView2 runtime made its own background HTTPS connections
+  while the app sat idle, most likely its own update/telemetry traffic —
+  no application code requested them, so this was the one place the
+  "absence of application code" guarantee above did not apply as stated.
+  It now holds by defensive programming, not absence of code: four
+  switches set at startup (`crates/forskscope-ui/src/startup_resolve.rs`)
+  — `--disable-background-networking`, `--disable-component-update`,
+  `--no-pings`, and
+  `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"`
+  — alongside wry's own defaults. Proven on a build of `8310df29` (P14 run
+  `50422104202`): a 60-second idle dwell saw no web-view DNS query and no
+  non-loopback connection from the app's process tree. Microsoft warns
+  these switches may change, so P14's idle check guards each release, not
+  just this one. **Separately, and not covered by this fix:** on Windows,
+  Microsoft's web view may still update a few small files in Windows' own
+  account-token cache outside the folder ForskScope is told to use (F270).
+  This is disclosed, not promised away — see `installation.md`'s "Running
+  portably": "Everything of ForskScope's own (settings, session, and the
+  web view's data) stays in the folder you chose. ForskScope doesn't read
+  those cache files and can't prevent the write."
 - **No telemetry or analytics** — no beacon calls, no usage counters written
   to any remote endpoint.
 - **No code execution from diff content** — diffs are rendered as text with
@@ -737,7 +758,6 @@ Key crates touching file I/O or process execution:
 | `chardetng` | * | Encoding detection | No I/O |
 | `serde` / `serde_json` | 1.0.228 / 1.0.157 | RFC-076 settings/session schema v2: envelope parsing and payload (de)serialization in `forskscope-desktop` | Local serialization only; parses/writes local settings and session JSON, never network input; introduces no data flow |
 | `tokio` | 1 | Async runtime + `spawn_blocking` | Standard; no network features enabled |
-| `app_json_settings` | 2.4.1 | Settings persistence (production call sites being converged onto RFC-076 core repositories; see `persist::v2`) | Local JSON file only |
 | `dirs_next` | * | Platform dirs | Read-only path resolution |
 | `jiff` | 1.1.0 | Local-timestamp formatting (F258, replaces `chrono`) in `forskscope-compare`, shared by the CLI report header and the exported report's "generated at" line | Reads `/etc/localtime` and `/usr/share/zoneinfo` (via `TimeZone::system()`) to resolve the local offset; no network, no writes. Falls back to `Etc/Unknown` (UTC-equivalent) if the system zone can't be resolved, logging a warning rather than failing |
 | `rfd` | 0.17 | File picker dialog | OS dialog; no custom code |
@@ -751,7 +771,7 @@ Key crates touching file I/O or process execution:
 | `quick-xml` | 0.42.0 | XML parsing under `calamine` | **Reachable from user-supplied files.** Not covered by the `.cargo/audit.toml` ignore list (which names 0.39 only) |
 | `zip` | 9.2.3 | Archive reading under `calamine` | **Reachable from user-supplied files.** Compressed size is bounded (50 MiB); expansion is not |
 | `cfb` | 0.16.0 | OLE-container read under `calamine` (F252, `calamine` 0.39.0; a second, unrelated `cfb` 0.7.3 is pulled in by `dioxus`'s `infer` crate, file-type sniffing, no workbook content) | **Reachable from user-supplied files**, through `Xlsx::new`'s encrypted-workbook check, which every `.xlsx` open calls. Not the BIFF/XLSB/ODS record parsers `RUSTSEC-2026-0628` names (see "Enabled third-party parser"); `cfb` itself is not audited, same as `calamine`. Immediate dependents: `infer` (0.7.3) and `calamine` (0.16.0), both asserted by `audit-deps` |
-| `rustls` | 0.23.45 | TLS library compiled into `tungstenite` (v0.171.0: RUSTSEC-2026-0285) | Framework transport only, see "Accepted local WebView transport"; not reachable from file content |
+| `rustls` | 0.23.46 | TLS library compiled into `tungstenite` (v0.171.0: RUSTSEC-2026-0285) | Framework transport only, see "Accepted local WebView transport"; not reachable from file content |
 | `tempfile` | 3.27.0 | RFC-077: promoted from a `forskscope-core` dev-dependency to a normal one (now `forskscope-edit`'s, since RFC-093 §1 step 3) for the Git mergetool save target's no-clobber commit (`save::persist_noclobber`, using `NamedTempFile::persist_noclobber`) | Local filesystem only — creates a same-directory temp file and commits or discards it; no network data flow; re-audited with `cargo xtask audit-deps` and `cargo audit` after promotion, no new advisories |
 | `muda` | 0.17.2 (vendored, F179) | `dioxus-desktop`'s native-menu crate | **Patched, path dependency** — see "Vendored crate" below |
 

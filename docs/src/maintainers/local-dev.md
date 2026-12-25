@@ -59,7 +59,7 @@ crates/
     compare/          # diff/compare view-model modules
     explore/          # explorer view-model modules
     settings/         # settings form view-model modules
-    command/, conflict_nav.rs, diff_decoration.rs, line_map.rs  # not yet wired into forskscope-ui
+    command/, line_map.rs  # not yet wired into forskscope-ui
 tests/
   fixtures/           # diff acceptance corpus (text/, newlines/, whitespace/)
     README.md         # documents each fixture pair and how to add new ones

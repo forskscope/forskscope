@@ -178,9 +178,12 @@ highlighted with gutter markers.
 |-----|----------|
 | **↑ / ↓** | Moves focus through file/directory rows |
 | **Enter** on a directory | Opens that directory |
-| **Enter** on a same-name file | Opens diff tab |
 | **Space** | Selects file as comparison candidate |
+| **F6** | Switch focused pane (left ↔ right) |
 | **Alt+↑** | Navigates up to parent directory |
+| **Alt+←** | Back in the focused pane's directory history (same as ◀) |
+| **Alt+→** | Forward in the focused pane's directory history (same as ▶) |
+| **Alt+Home** | Go to your home directory (focused pane only) |
 
 ### 3b. Diff keyboard
 

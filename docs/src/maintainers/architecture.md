@@ -70,6 +70,7 @@ without a display server.
 |---|---|
 | `lib` | Crate root: `pub mod compare; pub mod mcp;` - one entry point per subcommand (`run(args) -> i32`), dispatched to by `forskscope-ui`'s own `main` before anything the app uses starts (RFC-096 §1). |
 | `compare` | `compare <left> <right> [options]` (RFC-096 §2, formerly RFC-094 §2): file-vs-folder decided from the paths; `--format text\|json\|patch\|html`; exit codes follow `diff`. Binary/workbook files report status only. |
+| `mcp` | `mcp --root <dir> [--root <dir> …] [--allow-show]` (RFC-094 §4, RFC-096): an MCP server over standard input/output for AI agents, hand-written, at protocol revision `2025-11-25` (review 182 §1). Stateless and read-only, like `compare`: no settings read, no session written, and `--root` bounds every path before it's read. `--allow-show` opts into starting the GUI beside it. |
 
 ## `forskscope-edit` modules
 
