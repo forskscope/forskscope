@@ -723,8 +723,8 @@ by defensive programming:
   — alongside wry's own defaults. Proven on a build of `8310df29` (P14 run
   `50422104202`): a 60-second idle dwell saw no web-view DNS query and no
   non-loopback connection from the app's process tree. Microsoft warns
-  these switches may change, so P14's idle check guards each release, not
-  just this one. **Separately, and not covered by this fix:** on Windows,
+  these switches may change; P14's idle check, run with each round of
+  release evidence, is what would show it. **Separately, and not covered by this fix:** on Windows,
   Microsoft's web view may still update a few small files in Windows' own
   account-token cache outside the folder ForskScope is told to use (F270).
   This is disclosed, not promised away — see `installation.md`'s "Running
