@@ -307,28 +307,25 @@ fn assert_threat_model_versions() {
     let path = workspace_root().join("docs/src/maintainers/threat-model.md");
     let doc = read_file(&path);
 
-    let specs: [(&str, &str, Option<&str>); 4] = [
-        ("sheets-diff", "forskscope-compare", None),
-        ("calamine", "sheets-diff", None),
-        // quick-xml also appears, correctly at a different version, as the
-        // unrelated Wayland/GTK build-time dependency - its table row names
-        // `calamine`, that one does not, so that is what distinguishes the
-        // row this check owns from the one it must leave alone.
-        ("quick-xml", "calamine", Some("calamine")),
-        ("zip", "calamine", None),
+    let specs: [(&str, &str); 4] = [
+        ("sheets-diff", "forskscope-compare"),
+        ("calamine", "sheets-diff"),
+        ("quick-xml", "calamine"),
+        ("zip", "calamine"),
     ];
 
     let prose = ProseWindow::find(&path, &doc);
-    for (package, via, table_disambiguator) in specs {
+    for (package, via) in specs {
         let resolved = resolve_version_via(package, via);
         prose.assert_quotes_version(&path, package, &resolved);
-        assert_table_row_quotes_version(&path, &doc, package, &resolved, table_disambiguator);
     }
 
     println!(
         "threat model dependency versions check passed: sheets-diff, calamine, quick-xml and \
-         zip all match what cargo actually resolves."
+         zip all match what cargo actually resolves in their .xlsx parser sentence."
     );
+
+    assert_dependency_surface_table_versions();
 }
 
 /// The one prose sentence describing the `.xlsx` parser chain's current
@@ -406,57 +403,187 @@ impl ProseWindow {
     }
 }
 
-/// Checks `package`'s row in the current-state dependency table - a line
-/// starting with `` | `package` | `` (no history-table row does this; those
-/// lead with a version tag or date, naming the package only in a later
-/// cell), optionally requiring the row to also contain `same_line_requires`
-/// (disambiguating `quick-xml`'s two rows). Fails with the exact line number
-/// and text on a mismatch, and fails if no such row was found at all -
-/// either this check or the table has gone stale.
-fn assert_table_row_quotes_version(
-    path: &Path,
-    doc: &str,
-    package: &str,
-    resolved: &str,
-    same_line_requires: Option<&str>,
-) {
-    let marker = format!("| `{package}` | ");
+/// F142 round 2 (review 400): the per-package check above only ever covered
+/// the four `.xlsx`-chain packages named in its own prose sentence - the
+/// `rustls` row drifted (0.23.45 quoted, 0.23.46 already resolved) with
+/// nothing in this gate to catch it. This checks every row of the
+/// "Dependency surface" table instead, with the same anchoring the removed
+/// per-package check used (a line starting with `` | `package` | ``; no
+/// history-table row does, since those lead with a version tag or date and
+/// name the package only in a later cell), bounded to that one table so a
+/// `## Audit history` row is never touched.
+///
+/// A row's first cell may name two packages at once (`` `serde` /
+/// `serde_json` ``, their versions in the second cell with the same " / "
+/// separator) - both are checked. A version of `*` (`encoding_rs`,
+/// `chardetng`, `dirs_next`) means the table deliberately doesn't track
+/// one - skipped, not a mismatch. A version shorter than the resolved one
+/// (`tokio` "1", `rfd` "0.17") is checked as a dot-separated prefix, not
+/// full equality: these are intentionally abbreviated, and what's quoted
+/// still has to agree with the real value exactly that far.
+fn assert_dependency_surface_table_versions() {
+    let path = workspace_root().join("docs/src/maintainers/threat-model.md");
+    let doc = read_file(&path);
+
+    const HEADING: &str = "## Dependency surface";
+    let start = doc.find(HEADING).unwrap_or_else(|| {
+        fail(&format!(
+            "{}: could not find the \"{HEADING}\" heading - update this check or restore it",
+            path.display()
+        ))
+    });
+    let table = &doc[start..][..doc[start..].find("\n### ").unwrap_or_else(|| {
+        fail(&format!(
+            "{}: could not find the heading that closes the dependency surface table",
+            path.display()
+        ))
+    })];
+
     let mut checked = 0usize;
-    for (idx, line) in doc.lines().enumerate() {
-        let trimmed = line.trim_start();
-        if !trimmed.starts_with(&marker) {
+    let mut consumed = 0usize;
+    for line in table.lines() {
+        let line_no = doc[..start + consumed].matches('\n').count() + 1;
+        consumed += line.len() + 1;
+
+        let trimmed = line.trim();
+        if !trimmed.starts_with("| `") {
             continue;
         }
-        if let Some(req) = same_line_requires
-            && !line.contains(req)
-        {
-            continue;
-        }
-        let after = trimmed[marker.len()..].trim_start();
-        let quoted: String = after
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
+        let cells: Vec<&str> = trimmed
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
             .collect();
-        if !quoted.starts_with(|c: char| c.is_ascii_digit()) {
+        if cells.len() < 2 {
             continue;
         }
-        checked += 1;
-        if quoted != resolved {
-            fail(&format!(
-                "{}:{} quotes {package} {quoted} in its dependency table, but the dependency \
-                 graph resolves it to {resolved}:\n  {line}",
-                path.display(),
-                idx + 1
-            ));
+        let names: Vec<&str> = cells[0]
+            .split(" / ")
+            .filter_map(|tok| tok.strip_prefix('`')?.strip_suffix('`'))
+            .collect();
+        if names.is_empty() {
+            continue;
+        }
+        let versions: Vec<&str> = cells[1].split(" / ").collect();
+
+        for (idx, name) in names.iter().enumerate() {
+            let Some(version_cell) = versions.get(idx) else {
+                fail(&format!(
+                    "{}:{line_no} names {name} but \"{}\" has no matching version:\n  {trimmed}",
+                    path.display(),
+                    cells[1]
+                ));
+            };
+            let quoted: String = version_cell
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.')
+                .collect();
+            if !quoted.starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let via = dependency_surface_via(name, trimmed);
+            let resolved = resolve_dependency_surface_version(name, via);
+            if !version_is_prefix_of(&quoted, &resolved) {
+                fail(&format!(
+                    "{}:{line_no} quotes {name} {quoted} in the dependency surface table, but \
+                     the dependency graph resolves it to {resolved}:\n  {trimmed}",
+                    path.display()
+                ));
+            }
+            checked += 1;
         }
     }
     if checked == 0 {
         fail(&format!(
-            "{} no longer has a `{package}` row in its dependency table - update this check or \
-             restore the row",
+            "{}: the dependency surface table has no checkable version left - update this \
+             check or restore the table",
             path.display()
         ));
     }
+    println!(
+        "dependency surface table versions check passed: {checked} version(s) across its rows \
+         match what cargo actually resolves."
+    );
+}
+
+/// `quick-xml` and `cfb` each resolve to more than one version in the graph
+/// at once (RFC-085's `quick-xml`; F252's `cfb`), so - the same way the
+/// `.xlsx`-chain check above always has - the row's own text, which already
+/// names the parent for a reader, picks the one this check means too.
+fn dependency_surface_via<'a>(name: &str, row_text: &'a str) -> Option<&'a str> {
+    match name {
+        "quick-xml" if row_text.contains("calamine") => Some("calamine"),
+        "quick-xml" => Some("wayland-scanner"),
+        "cfb" => Some("calamine"),
+        _ => None,
+    }
+}
+
+/// Resolves `name`'s version for the dependency surface table check: through
+/// `via` when the table's own text named one (an ambiguous package), or
+/// directly when `cargo` already resolves it to exactly one version. A
+/// package this doc spells the Rust-identifier way, not cargo's crate name
+/// (`dirs_next`'s crate is `dirs-next`), is translated first.
+fn resolve_dependency_surface_version(name: &str, via: Option<&str>) -> String {
+    let crate_name = match name {
+        "dirs_next" => "dirs-next",
+        other => other,
+    };
+    if let Some(via) = via {
+        return resolve_version_via(crate_name, via);
+    }
+    match resolve_specs(crate_name).as_slice() {
+        [] => fail(&format!(
+            "{crate_name} is absent from the dependency graph - the dependency surface table \
+             still quotes a version for it"
+        )),
+        [spec] => resolve_root_version(spec),
+        _ => fail(&format!(
+            "{crate_name} resolves to more than one version at once, and the dependency \
+             surface table's row for it names no parent to disambiguate - add one to \
+             `dependency_surface_via`"
+        )),
+    }
+}
+
+/// The version at depth 0 of `cargo tree --prefix depth -i <spec>` - `spec`
+/// already names one exact version, so there is exactly one depth-0 line to
+/// read, unlike `resolve_version_via`'s walk of every immediate dependent.
+fn resolve_root_version(spec: &str) -> String {
+    let output = cargo_tree(&["tree", "--prefix", "depth", "-i", spec]);
+    if !output.status.success() {
+        eprintln!("could not inspect {spec} dependency path");
+        eprintln!("{}", String::from_utf8_lossy(&output.stderr));
+        process::exit(1);
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let Some((0, root)) = stdout.lines().filter_map(depth_prefixed_package).next() else {
+        fail(&format!(
+            "unexpected `cargo tree -i {spec}` output:\n{stdout}"
+        ));
+    };
+    let version = root
+        .rsplit_once(" v")
+        .map(|(_, version)| version)
+        .unwrap_or_else(|| fail(&format!("could not parse a version from `{root}`")));
+    // A path dependency (`muda`, F179) prints "0.17.2 (/abs/path/to/vendor/muda)"
+    // here, not a bare version - the parenthesised path is not part of it.
+    version
+        .split_once(' ')
+        .map_or(version, |(version, _path)| version)
+        .to_string()
+}
+
+/// `quoted` matches `resolved` if every dot-separated component present in
+/// `quoted` equals the same-position component of `resolved` - `tokio`'s
+/// row says "1" and the graph resolves "1.53.3"; accepted, since nothing
+/// past the major version was claimed. A mismatched component anywhere
+/// (`rustls` "0.23.45" against a graph resolving "0.23.46") fails,
+/// regardless of which of the two strings is longer.
+fn version_is_prefix_of(quoted: &str, resolved: &str) -> bool {
+    let q: Vec<&str> = quoted.split('.').collect();
+    let r: Vec<&str> = resolved.split('.').collect();
+    q.len() <= r.len() && q.iter().zip(&r).all(|(a, b)| a == b)
 }
 
 /// The version `cargo` resolves for `package`, confirmed to be reached
