@@ -17,11 +17,12 @@ Every tagged release runs the "Microsoft Store package" job. Find the tag's
 release run, then download its package:
 
 ```sh
-gh run list --workflow release.yml --branch 0.205.1 --limit 1   # shows the run ID
-gh run download <run-id> -n store-msix-0.205.1
+gh run list --workflow release.yml --branch <version> --limit 1   # shows the run ID
+gh run download <run-id> -n store-msix-<version>
 ```
 
-You get `forskscope-0.205.1.msix` in the current folder.
+You get `forskscope-<version>.msix` in the current folder, where `<version>` is the tag, for
+example `0.206.0`.
 
 ### For an older tag, or after the artifact's 90 days
 
