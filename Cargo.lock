@@ -1491,7 +1491,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope"
-version = "0.205.1"
+version = "0.206.0"
 dependencies = [
  "dioxus",
  "dioxus-core",
@@ -1520,7 +1520,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-commands"
-version = "0.205.1"
+version = "0.206.0"
 dependencies = [
  "forskscope-compare",
  "forskscope-report",
@@ -1531,7 +1531,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-compare"
-version = "0.205.1"
+version = "0.206.0"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-desktop"
-version = "0.205.1"
+version = "0.206.0"
 dependencies = [
  "forskscope-compare",
  "forskscope-edit",
@@ -1557,7 +1557,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-edit"
-version = "0.205.1"
+version = "0.206.0"
 dependencies = [
  "forskscope-compare",
  "libc",
@@ -1567,7 +1567,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-report"
-version = "0.205.1"
+version = "0.206.0"
 dependencies = [
  "forskscope-compare",
  "libc",
@@ -1579,7 +1579,7 @@ dependencies = [
 
 [[package]]
 name = "forskscope-ui-logic"
-version = "0.205.1"
+version = "0.206.0"
 dependencies = [
  "forskscope-compare",
  "forskscope-desktop",

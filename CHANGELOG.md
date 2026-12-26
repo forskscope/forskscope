@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.206.0] - 2026-12-27
+
+**Every Explorer row is heard.**
+
 ### Added
 
 - **The Explorer announces one summary once the files it compares by itself
@@ -7406,7 +7410,8 @@ for the previous changelog.
 
 ---
 
-[Unreleased]: https://github.com/forskscope/forskscope/compare/0.205.0...HEAD
+[Unreleased]: https://github.com/forskscope/forskscope/compare/0.206.0...HEAD
+[0.206.0]: https://github.com/forskscope/forskscope/compare/0.205.0...0.206.0
 [0.205.0]: https://github.com/forskscope/forskscope/compare/0.204.0...0.205.0
 [0.204.0]: https://github.com/forskscope/forskscope/compare/0.203.0...0.204.0
 [0.203.0]: https://github.com/forskscope/forskscope/compare/0.202.0...0.203.0
