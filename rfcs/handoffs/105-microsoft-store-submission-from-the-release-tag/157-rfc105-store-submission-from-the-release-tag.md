@@ -191,3 +191,35 @@ holds one line, `2028-12-26`.
 `.git-exclude/review-request/243-store-submission.md`, with evidence in `243-evidence/`.
 - **Every log ends with its command's exit status.**
 - **First line:** whether the CLI hash agrees three ways.
+
+## Round 2 (2026-12-27, review 402)
+
+**Start after handoff 156's round 6** (the `0.206.0` cut commit). This handoff's commits are
+pushed after the `0.206.0` tag, so `0.206.0`'s `release.yml` is unchanged, as RFC-105 says.
+
+**Fix review 402's findings 1–9,** in a new commit on top of `4f0bae5f`. Don't amend it.
+1. **Step 0 calls `submission get` with the product ID.** Then it requires the draft's `Id` to
+   be the pending ID, and its `Status` to be `PendingCommit`. The fake refuses any command
+   whose ID isn't `STORE_PRODUCT_ID`. Show the new test failing on `4f0bae5f` first.
+2. **`bash <script>` in every `release.yml` call,** the scripts set to mode `100755`, and a
+   `release-workflow` rule for it.
+3. **The three missing RFC §6 rules:**
+   - `microsoft-store` named in any other workflow file;
+   - a checkout before the first script call;
+   - no approval job.
+
+   Each gets its mutation test, and the file-wide `always()` check gets its own.
+4. **A "cargo test (xtask)" step in `ci.yml`** (F278).
+5. **`store-check.sh app`** compares the answer's `id` with `STORE_PRODUCT_ID`.
+6. **`PHASE=committing`** around the commit call, with its own wording and a test.
+7. **The temporary folder:** a step makes it, and the script refuses one that is missing or not
+   empty.
+8. **`threat-model.md` §6 and `release.md`,** worded as review 402 gives.
+9. **The nits:**
+   - a template's trailing newline stripped;
+   - the exact versions in the pin comments;
+   - one step numbering;
+   - `env:` for `github.ref_name` and `runner.temp` in `run:` blocks.
+
+**Reply:** `.git-exclude/review-request/243b-store-submission-round-2.md`, with evidence in
+`243b-evidence/`. For each finding, give the commit hunk and the test or command that shows it.
