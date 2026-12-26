@@ -93,6 +93,12 @@ cargo xtask xlsx-fixtures --check
 cargo xtask version-sync
 cargo xtask i18n
 
+# RFC-105 §6/§5: release.yml's Microsoft Store jobs hold their structural
+# rules, and the microsoft-store credential is not close to its recorded
+# expiry
+cargo xtask release-workflow
+cargo xtask store-key-expiry
+
 # RFC schedule, and the ui-logic module tables' connectivity and docs (F54, F93)
 cargo xtask rfc-sync
 cargo xtask ui-logic-connectivity
@@ -116,6 +122,14 @@ reason:
   shellcheck pass above only covers inline `run:` blocks, not a separate
   script file, so `ci.yml`'s "Shellcheck build-dmg.sh (F262)" step runs
   `shellcheck` directly against it — needs the same `shellcheck` binary.
+- **The Microsoft Store scripts' own shellcheck and own tests (RFC-105).**
+  Same gap, same fix: `ci.yml`'s "Shellcheck the Microsoft Store scripts
+  (RFC-105)" step runs `shellcheck` against every file under
+  `packaging/windows/store/`. Their own behaviour is covered by
+  `packaging/windows/store/test-store-scripts.sh` (plain, then again with
+  `--crlf`), run on `windows-latest` by `store-package.yml`'s "Rehearse
+  the Store scripts" job — a fake `msstore` and a fake upload, not a bare
+  `cargo test`.
 - **The MetaInfo lint.** `ci.yml`'s "AppStream metainfo lint (RFC-095 §5)"
   step runs `appstreamcli validate --strict` inside a pinned, digest-locked
   `flatpak-builder-lint` Docker image — no Rust tool involved.

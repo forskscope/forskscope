@@ -17,3 +17,12 @@
 # ForskScope *is*, not everything the repository *contains*. That is a
 # presentation choice, made on purpose.
 packaging/** linguist-detectable=false
+
+# RFC-105: packaging/windows/store/*.sh is the first tracked shell script
+# this repository checks out onto a Windows runner and then runs by path
+# (not through an inline `run:` block, which the Actions runner always
+# writes fresh with LF) - a Windows runner's git can check out a tracked
+# text file as CRLF, which Git Bash's shebang handling does not tolerate.
+# Forced LF, repo-wide: every other .sh file here is already LF on disk,
+# so this changes nothing for them.
+*.sh text eol=lf

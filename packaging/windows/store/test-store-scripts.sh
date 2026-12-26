@@ -1,0 +1,374 @@
+#!/usr/bin/env bash
+# Adapted from the omriss project's scripts/test-store-release-notes.sh
+# (Apache-2.0), at commit 0549785: the harness pattern (a fake `msstore`
+# backed by a small JSON state file, and a fake `curl`) is theirs. The
+# cases here cover install-msstore.sh and store-check.sh too, and
+# store-submit.sh's own new behaviour (RFC-105 Goal 3: a pending
+# submission at the very start). The one real call of the real `curl`,
+# to an address that cannot answer, is a separate step in
+# store-package.yml's "Rehearse the Store scripts" job, not in this file.
+#
+#   test-store-scripts.sh          every case below
+#   test-store-scripts.sh --crlf   the same, with every fake's answer
+#                                   CRLF-terminated
+#
+# `store-package.yml`'s "Rehearse the Store scripts" job runs this, with
+# no secret and no environment, on Windows, on every tag and dispatch.
+#
+# `bash -n X && ok Y || fail Z` is safe throughout (ok/fail never fail);
+# single quotes around an eval'd shell expression are deliberate
+# everywhere below, the same as in the file this is adapted from.
+# shellcheck disable=SC2015,SC2016
+set -uo pipefail
+cd "$(dirname "$0")" || exit 1
+PY=${PYTHON:-$(command -v python3 || command -v python || true)}
+[ -n "$PY" ] || { echo "FAIL  there is no python"; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fails=0
+ok()   { echo "ok    $1"; }
+fail() { echo "FAIL  $1"; fails=$((fails + 1)); }
+
+# --crlf: every fake answer comes back CRLF-terminated, as a real Windows
+# exe's would; `env` still inherits this into every case below, with no
+# other change to this file.
+if [ "${1:-}" = --crlf ]; then
+  export FAKE_FORCE_CRLF=1
+  echo "-- every fake's answer is CRLF-terminated"
+fi
+
+bash -n install-msstore.sh && ok "install-msstore.sh parses" || fail "install-msstore.sh does not parse"
+bash -n store-check.sh && ok "store-check.sh parses" || fail "store-check.sh does not parse"
+bash -n store-submit.sh && ok "store-submit.sh parses" || fail "store-submit.sh does not parse"
+
+echo "-- install-msstore.sh"
+im_mk_asset() { # DIR KIND -> writes DIR/asset.zip
+  "$PY" -I - "$1" "$2" <<'PY'
+import os, sys, zipfile
+d, kind = sys.argv[1], sys.argv[2]
+z = os.path.join(d, "asset.zip")
+with zipfile.ZipFile(z, "w") as f:
+    if kind == "ok":
+        f.writestr("msstore.exe", b"#!/bin/sh\necho 0.4.5\n"); f.writestr("x.pdb", b"debug"); f.writestr("_manifest/spdx.json", b"{}")
+    elif kind == "traversal":
+        f.writestr("msstore.exe", b"ok")
+        zi = zipfile.ZipInfo("../../evil.txt"); f.writestr(zi, b"escaped")
+    elif kind == "wrongversion":
+        f.writestr("msstore.exe", b"wrong")
+PY
+}
+im_pin() { printf 'version %s\nasset %s\nsha256 %s\n' "$1" "$2" "$3" > "$tmp/im/pin"; }
+mkdir -p "$tmp/im"
+cat > "$tmp/im-fakecurl" <<'FAKE'
+#!/bin/sh
+echo "curl $*" >> "$IM_LOG"
+out=""; prev=""
+for a in "$@"; do
+  [ "$prev" = "-o" ] && out="$a"
+  prev="$a"
+done
+url=$prev
+case "$url" in
+  *"/v$IM_VER/MSStoreCLI-win-x64.zip") cp "$IM_SRV/v$IM_VER/MSStoreCLI-win-x64.zip" "$out" ;;
+  *) exit 22 ;;
+esac
+FAKE
+chmod +x "$tmp/im-fakecurl"
+im() { # LABEL want(pass|fail) WORDS KIND VERSION HASH(right|wrong)
+  local label=$1 want=$2 words=$3 kind=$4 ver=${5:-0.4.5}
+  rm -rf "$tmp/im"; mkdir -p "$tmp/im/srv/v$ver" "$tmp/im/dest"
+  im_mk_asset "$tmp/im" "$kind"
+  cp "$tmp/im/asset.zip" "$tmp/im/srv/v$ver/MSStoreCLI-win-x64.zip"
+  local real
+  real=$(sha256sum "$tmp/im/asset.zip" | cut -d' ' -f1)
+  case "${6:-right}" in
+    right) im_pin "$ver" MSStoreCLI-win-x64.zip "$real" ;;
+    wrong) im_pin "$ver" MSStoreCLI-win-x64.zip "$(printf '0%.0s' $(seq 64))" ;;
+  esac
+  : > "$tmp/im/log"
+  if env PIN="$tmp/im/pin" CURL="$tmp/im-fakecurl" IM_LOG="$tmp/im/log" IM_VER="$ver" IM_SRV="$tmp/im/srv" \
+       MSSTORE_BASE="https://fake" PYTHON="$PY" \
+       timeout 30 bash install-msstore.sh "$tmp/im/dest" > "$tmp/im/out" 2>&1; then got=pass; else got=fail; fi
+  local good=1
+  [ "$got" = "$want" ] || good=0
+  [ -z "$words" ] || grep -qF -- "$words" "$tmp/im/out" || good=0
+  if [ $good = 1 ]; then ok "$label"; else fail "$label (wanted $want${words:+ saying '$words'}, got $got)"; cat "$tmp/im/out"; fi
+}
+im "a good asset at the pinned hash: installed, and says so" pass "as pinned" ok
+im "the pin's hash does not match: refused, and nothing unpacked" fail "Nothing was unpacked" ok 0.4.5 wrong
+im "a path in the archive escapes DEST: refused" fail "outside" traversal
+im "msstore.exe says the wrong version: refused" fail "says" wrongversion
+bad_pin() { # LABEL FIELD_LINE WORDS
+  printf '%s\n' "$2" > "$tmp/im-pin"
+  if env PIN="$tmp/im-pin" PYTHON="$PY" bash install-msstore.sh "$tmp/im-dest" > "$tmp/im-out" 2>&1; then r=pass; else r=fail; fi
+  if [ "$r" = fail ] && grep -qF -- "$3" "$tmp/im-out"; then ok "$1"; else fail "$1"; cat "$tmp/im-out"; fi
+}
+bad_pin "no version line: refused" $'asset a.zip\nsha256 '"$(printf '0%.0s' $(seq 64))" "has 0 lines beginning 'version'"
+bad_pin "a version that is not X.Y.Z: refused" $'version 1\nasset a.zip\nsha256 '"$(printf '0%.0s' $(seq 64))" "is not X.Y.Z"
+bad_pin "an asset that is not a .zip: refused" $'version 1.2.3\nasset a.exe\nsha256 '"$(printf '0%.0s' $(seq 64))" "is not the name of a zip"
+bad_pin "a sha256 that is not 64 hex digits: refused" $'version 1.2.3\nasset a.zip\nsha256 abc' "is not 64 lowercase hex digits"
+rm -f "$tmp/im-pin"
+im_out=$(env PIN="$tmp/im-pin" PYTHON="$PY" bash install-msstore.sh "$tmp/im-dest" 2>&1); im_rc=$?
+if [ "$im_rc" -ne 0 ] && printf '%s' "$im_out" | grep -qF "no pin file"; then ok "no pin file: refused"; else fail "no pin file: refused"; echo "$im_out"; fi
+
+echo "-- store-check.sh"
+sc() { # LABEL want(pass|fail) WORDS SUBCMD ENV...
+  local label=$1 want=$2 words=$3 sub=$4; shift 4
+  if env "$@" bash store-check.sh "$sub" > "$tmp/sc-out" 2>&1; then got=pass; else got=fail; fi
+  local good=1
+  [ "$got" = "$want" ] || good=0
+  [ -z "$words" ] || grep -qF -- "$words" "$tmp/sc-out" || good=0
+  if [ $good = 1 ]; then ok "$label"; else fail "$label (wanted $want${words:+ saying '$words'}, got $got)"; cat "$tmp/sc-out"; fi
+}
+allcreds=(AZURE_AD_TENANT_ID=t SELLER_ID=s AZURE_AD_APPLICATION_CLIENT_ID=c AZURE_AD_APPLICATION_SECRET=x STORE_PRODUCT_ID=9ABC)
+sc "all five credentials present: ok" pass "All five" credentials "${allcreds[@]}"
+sc "the secret is missing: refused, and names it" fail "AZURE_AD_APPLICATION_SECRET" credentials AZURE_AD_TENANT_ID=t SELLER_ID=s AZURE_AD_APPLICATION_CLIENT_ID=c STORE_PRODUCT_ID=9ABC
+sc "nothing set: refused, names all five, and the escape hatch" fail "STORE_PUBLISH" credentials
+
+cat > "$tmp/fake-sc-msstore" <<'FAKE'
+#!/bin/sh
+exec "$PYTHON" "$(dirname "$0")/fake-sc-msstore.py" "$@"
+FAKE
+cat > "$tmp/fake-sc-msstore.py" <<'FAKE'
+import json, os, sys
+env = os.environ.get
+args = sys.argv[1:]
+if args[:1] == ["reconfigure"]:
+    if env("FAKE_SIGNIN_RC"):
+        sys.stderr.write(env("FAKE_SIGNIN_ERR", "refused") + "\n"); sys.exit(int(env("FAKE_SIGNIN_RC")))
+    sys.exit(0)
+elif args[:2] == ["apps", "get"]:
+    if env("FAKE_APPS_RC"):
+        sys.stderr.write("refused\n"); sys.exit(int(env("FAKE_APPS_RC")))
+    mode = env("FAKE_PENDING", "none")
+    pend = {"none": None, "ours": {"Id": "9ABC-SUB"}}[mode]
+    obj = {"Id": "9ABC", "PendingApplicationSubmission": pend}
+    if env("FAKE_NOID"):
+        del obj["Id"]
+    text = env("FAKE_BANNER", "") + json.dumps(obj) + "\n"
+    if env("FAKE_FORCE_CRLF"):
+        text = text.replace("\n", "\r\n")
+    sys.stdout.write(text)
+else:
+    sys.exit(99)
+FAKE
+chmod +x "$tmp/fake-sc-msstore"
+sc "signed in" pass "Signed in" signin "${allcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY"
+sc "sign-in refused: refused" fail "refused" signin "${allcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_SIGNIN_RC=1
+sc "the app answers, nothing pending: ok" pass "no submission is pending" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY"
+sc "a submission is pending: refused" fail "already pending" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_PENDING=ours
+sc "msstore apps get refused: refused" fail "does not answer" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_APPS_RC=1
+sc "msstore apps get prints no Id: refused" fail "nothing to read an ID" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_NOID=1
+sc "a banner line before the JSON: still read" pass "no submission is pending" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_BANNER=$'Loading...\n'
+
+echo "ForskScope {version}. Release notes: no-placeholder-here" > "$tmp/t-missing-url"
+sc "a template with no {url}: refused" fail "no {url}" templates TEMPLATE_GLOB="$tmp/t-missing-url"
+echo "ForskScope {version}. {url}" > "$tmp/t-ok"
+sc "a template with both placeholders: ok" pass "1 release-notes.txt" templates TEMPLATE_GLOB="$tmp/t-ok"
+sc "no template matches the glob: refused" fail "no release-notes.txt" templates TEMPLATE_GLOB="$tmp/does-not-exist-*/x.txt"
+echo 2099-01-01 > "$tmp/expiry-far"; echo 2027-02-10 > "$tmp/expiry-near"
+sc "today, far from expiry: no warning" pass "no warning yet" expiry-warning EXPIRY_FILE="$tmp/expiry-far" NOW_DATE=2026-12-26
+sc "45 days before expiry: a warning" pass "::warning::" expiry-warning EXPIRY_FILE="$tmp/expiry-near" NOW_DATE=2026-12-26
+
+echo "-- store-submit.sh: a fake msstore and a fake upload, every RFC-105 §6 case"
+cat > "$tmp/fake-sb-msstore" <<'FAKE'
+#!/bin/sh
+exec "$PYTHON" "$(dirname "$0")/fake-sb-msstore.py" "$@"
+FAKE
+cat > "$tmp/fake-sb-msstore.py" <<'FAKE'
+import json, os, sys
+d = os.environ["FAKE_DIR"]; env = os.environ.get
+def rd(n, default=None):
+    p = os.path.join(d, n)
+    return open(p, encoding="utf-8", newline="").read() if os.path.exists(p) else default
+def wr(n, s): open(os.path.join(d, n), "w", encoding="utf-8", newline="\n").write(s)
+args = sys.argv[1:]
+open(os.path.join(d, "log"), "a", encoding="utf-8", newline="\n").write(" ".join(args) + "\n")
+URL = env("FAKE_URL", "https://store.example/blob/up?sv=2023-11-03&sig=SIGSECRET+abc/def==&se=2030")
+
+def initial():
+    kind = env("FAKE_KIND", "two")
+    en = {"BaseListing": {"Title": "ForskScope", "Description": "An editor", "ReleaseNotes": "old notes", "Keywords": ["a"], "Images": []}, "PlatformOverrides": {}}
+    ja = {"BaseListing": {"Title": "フォルクスコープ", "Description": "エディタ", "ReleaseNotes": None}}
+    s = {"Id": "1152921504", "Pricing": {"PriceId": "Free"}, "Listings": {"en-us": en, "ja-jp": ja},
+         "ApplicationPackages": [{"FileName": "forskscope-0.19.1.msix", "FileStatus": "PendingUpload", "Id": None}],
+         "FileUploadUrl": URL, "Status": "PendingCommit", "StatusDetails": {"Errors": []}}
+    if kind == "one": s["Listings"] = {"en-us": en}
+    if kind == "nolangtemplate": s["Listings"]["fr-fr"] = en
+    if kind == "nolistings": s["Listings"] = {}
+    if kind == "nolistingkey": del s["Listings"]
+    if kind == "nobase": s["Listings"]["ja-jp"] = {"PlatformOverrides": {}}
+    if kind == "nopkg": s["ApplicationPackages"] = []
+    return s
+
+if rd("state.json") is None: wr("state.json", json.dumps(initial(), ensure_ascii=False))
+state = json.loads(rd("state.json")); phase = rd("phase", "draft")
+if env("FAKE_ERR"): sys.stderr.write(env("FAKE_ERR") + "\n")
+
+def emit(obj):
+    text = env("FAKE_BANNER", "").replace("\\n", "\n") + json.dumps(obj, indent=2, ensure_ascii=True) + "\n"
+    if env("FAKE_FORCE_CRLF"):
+        text = text.replace("\n", "\r\n")
+    sys.stdout.write(text)
+
+if args[:1] == ["reconfigure"]:
+    sys.exit(0)
+elif args[:1] == ["publish"]:
+    if env("FAKE_PUBLISH_RC"): sys.exit(int(env("FAKE_PUBLISH_RC")))
+    sys.exit(0)
+elif args[:2] == ["apps", "get"]:
+    if env("FAKE_APPS_RC"):
+        sys.stderr.write("refused\n"); sys.exit(int(env("FAKE_APPS_RC")))
+    n = int(rd("apps.n", "0")) + 1; wr("apps.n", str(n))
+    if n == 1:
+        mode = env("FAKE_PENDING0", "none")
+        if mode == "none":
+            emit({"Id": "9ABC", "PendingApplicationSubmission": None})
+        else:
+            emit({"Id": "9ABC", "PendingApplicationSubmission": {"Id": "D0PENDING"}})
+    else:
+        mode = env("FAKE_PENDING_LATE") if (env("FAKE_PENDING_LATE") and n >= 3) else env("FAKE_PENDING", "ours")
+        emit({"Id": "9ABC", "PendingApplicationSubmission": {"none": None, "ours": {"Id": state.get("Id")}, "other": {"Id": "OTHER"}}[mode]})
+elif args[:2] == ["submission", "get"]:
+    sub_id = args[2] if len(args) > 2 else None
+    if sub_id == "D0PENDING":
+        st = {"stale_pendingcommit": "PendingCommit", "stale_other": "CommitStarted"}.get(env("FAKE_PENDING0", "none"), "PendingCommit")
+        emit({"Id": "D0PENDING", "Status": st}); sys.exit(0)
+    if env("FAKE_GET_RC"): sys.exit(int(env("FAKE_GET_RC")))
+    if env("FAKE_GET_RAW") is not None: sys.stdout.write(env("FAKE_GET_RAW") + "\n"); sys.exit(0)
+    out = dict(state)
+    if phase == "committed":
+        n = int(rd("poll.n", "0")); wr("poll.n", str(n + 1))
+        sts = env("FAKE_STATUSES", "CommitStarted,PreProcessing").split(",")
+        out["Status"] = sts[min(n, len(sts) - 1)]
+        if env("FAKE_STATUS_ERRORS"): out["StatusDetails"] = {"Errors": json.loads(env("FAKE_STATUS_ERRORS"))}
+        if env("FAKE_POLL_ID"): out["Id"] = env("FAKE_POLL_ID")
+    emit(out)
+elif args[:2] == ["submission", "update"]:
+    body = sys.stdin.read(); wr("update.json", body)
+    if env("FAKE_UPDATE_RC"): sys.exit(int(env("FAKE_UPDATE_RC")))
+    new = json.loads(body); a = env("FAKE_AFTER", "")
+    if a == "drop_notes": list(new["Listings"].values())[-1]["BaseListing"]["ReleaseNotes"] = "old notes"
+    if a == "pkg": new["ApplicationPackages"][0]["FileStatus"] = "Uploaded"
+    if a == "pkg_gone": new["ApplicationPackages"] = []
+    if a == "id": new["Id"] = "CHANGED"
+    if a == "lang": new["Listings"]["fr-fr"] = new["Listings"].pop("ja-jp")
+    if a == "url_none": del new["FileUploadUrl"]
+    if a == "url_http": new["FileUploadUrl"] = URL.replace("https:", "http:")
+    wr("state.json", json.dumps(new)); wr("phase", "updated"); emit(new)
+elif args[:2] == ["submission", "publish"]:
+    if env("FAKE_COMMIT_RC"): sys.exit(int(env("FAKE_COMMIT_RC")))
+    wr("phase", "committed"); sys.stderr.write("Submission Committed with status CommitStarted\n")
+else:
+    sys.stderr.write("fake: not a command this script may run: %s\n" % " ".join(args)); sys.exit(99)
+FAKE
+cat > "$tmp/fake-sb-curl" <<'FAKE'
+#!/bin/sh
+echo "curl $*" >> "$FAKE_DIR/log"
+cat > "$FAKE_DIR/curl.cfg"
+prev=; for a in "$@"; do [ "$prev" = -T ] && cp "$a" "$FAKE_DIR/uploaded.zip"; prev=$a; done
+[ -n "${FAKE_CURL_ERR:-}" ] && echo "$FAKE_CURL_ERR" >&2
+[ -n "${FAKE_CURL_RC:-}" ] && exit "$FAKE_CURL_RC"
+printf '%s' "${FAKE_CURL_CODE:-201}"
+FAKE
+chmod +x "$tmp/fake-sb-msstore" "$tmp/fake-sb-curl"
+
+sb_bad=0; sb_say=1
+sb_ok() { [ $sb_say = 0 ] && [ $sb_bad -gt 0 ] && return 0
+  if eval "$2"; then [ $sb_say = 1 ] && ok "$1"; else sb_bad=$((sb_bad + 1)); [ $sb_say = 1 ] && fail "$1"; fi
+}
+sb() { # LABEL want(pass|fail) WORDS ENV... --
+  local label=$1 want=$2 words=$3; shift 3
+  [ $sb_say = 0 ] && [ $sb_bad -gt 0 ] && return 0
+  local envs=() sb_a=""
+  while [ "$1" != -- ]; do
+    case $1 in SB_A=*) sb_a=${1#SB_A=} ;; *) envs+=("$1") ;; esac
+    shift
+  done
+  rm -rf "$tmp/sb"; mkdir -p "$tmp/sb/tmp/MSStore/TempUpload/abc"
+  head -c 4096 /dev/urandom > "$tmp/sb/forskscope-0.19.1.msix"
+  "$PY" -I -c "
+import zipfile
+with zipfile.ZipFile('$tmp/sb/tmp/MSStore/TempUpload/abc/Upload.zip', 'w') as f:
+    f.write('$tmp/sb/forskscope-0.19.1.msix', 'forskscope-0.19.1.msix')
+"
+  : > "$tmp/sb/log"
+  local a=${sb_a:-"$tmp/sb/forskscope-0.19.1.msix 0.19.1"}
+  # shellcheck disable=SC2086
+  if env FAKE_DIR="$tmp/sb" MSSTORE="$tmp/fake-sb-msstore" CURL="$tmp/fake-sb-curl" STORE_UPLOAD_ROOT="$tmp/sb/tmp" PYTHON="$PY" STORE_PRODUCT_ID=9ABC \
+       GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=forskscope/forskscope STORE_POLL_SECONDS=2 STORE_POLL_DELAY=0 \
+       GITHUB_RUN_ATTEMPT=1 TEMPLATE_GLOB="$tmp/sb-templates/*/release-notes.txt" "${envs[@]}" \
+       timeout 60 bash store-submit.sh $a > "$tmp/sb/out" 2>&1; then got=pass; else got=fail; fi
+  local good=1
+  [ "$got" = "$want" ] || good=0
+  [ -z "$words" ] || grep -qF -- "$words" "$tmp/sb/out" || good=0
+  if grep -v '^::add-mask::' "$tmp/sb/out" | grep -qE 'SIGSECRET|store\.(example|invalid)/blob'; then good=0; echo "(the upload address was printed)"; fi
+  if [ $good = 1 ]; then [ $sb_say = 1 ] && ok "$label"; else sb_bad=$((sb_bad + 1)); [ $sb_say = 1 ] && { fail "$label (wanted $want${words:+ saying '$words'}, got $got)"; cat "$tmp/sb/out"; }; fi
+}
+sb_no() { sb_ok "$1" "! grep -q '$2' \"\$tmp/sb/log\""; }
+
+mkdir -p "$tmp/sb-templates/en-us" "$tmp/sb-templates/ja-jp"
+printf 'ForskScope {version}. Release notes: {url}' > "$tmp/sb-templates/en-us/release-notes.txt"
+printf 'ForskScope {version}。リリースノート: {url}' > "$tmp/sb-templates/ja-jp/release-notes.txt"
+
+sb "two languages, attempt 1, nothing pending: committed" pass "the submission is in" --
+sb_ok "the CLI is asked, in this order: apps get, publish, get, apps get, update, get, (upload), apps get, commit, get, get" \
+  '[ "$(sed "s/^curl .*/curl/" "$tmp/sb/log")" = "$(printf "apps get 9ABC\npublish %s/forskscope-0.19.1.msix -id 9ABC --noCommit\nsubmission get 9ABC\napps get 9ABC\nsubmission update 9ABC -\nsubmission get 9ABC\ncurl\napps get 9ABC\nsubmission publish 9ABC\nsubmission get 9ABC\nsubmission get 9ABC" "$tmp/sb")" ]'
+sb_ok "the en-us notes read the template, filled in" '"$PY" -I -c "
+import json
+d = json.load(open(\"$tmp/sb/update.json\", encoding=\"ascii\"))
+assert d[\"Listings\"][\"en-us\"][\"BaseListing\"][\"ReleaseNotes\"] == \"ForskScope 0.19.1. Release notes: https://github.com/forskscope/forskscope/releases/tag/0.19.1\", d
+"'
+sb_ok "the ja-jp notes read their own template, with non-ASCII escaped in the JSON on the wire" '"$PY" -I -c "
+raw = open(\"$tmp/sb/update.json\", \"rb\").read(); raw.decode(\"ascii\")
+import json
+d = json.loads(raw)
+assert d[\"Listings\"][\"ja-jp\"][\"BaseListing\"][\"ReleaseNotes\"] == \"ForskScope 0.19.1。リリースノート: https://github.com/forskscope/forskscope/releases/tag/0.19.1\", d
+"'
+sb_ok "the upload is the CLI's own Upload.zip, byte for byte" 'cmp -s "$tmp/sb/uploaded.zip" "$tmp/sb/tmp/MSStore/TempUpload/abc/Upload.zip"'
+
+# RFC-105 Goal 3: a submission already pending, at the start
+sb "attempt 1, a stale PendingCommit draft pending: refused on the first attempt" fail "already pending" FAKE_PENDING0=stale_pendingcommit --
+sb_no "no publish --noCommit on a refused attempt 1" '^publish'
+sb "attempt 2, a stale PendingCommit draft pending: accepted, replaced" pass "the submission is in" FAKE_PENDING0=stale_pendingcommit GITHUB_RUN_ATTEMPT=2 --
+sb "attempt 2, a pending submission that is not PendingCommit: refused, look in Partner Center" fail "Partner Center" FAKE_PENDING0=stale_other GITHUB_RUN_ATTEMPT=2 --
+sb_no "no publish --noCommit when an unrelated submission is pending" '^publish' FAKE_PENDING0=stale_other GITHUB_RUN_ATTEMPT=2 --
+sb "attempt 1, nothing pending: unaffected" pass "the submission is in" FAKE_PENDING0=none --
+
+# the app present and absent; a pending draft; a committed pending submission
+sb "msstore apps get refused at the start: refused" fail "apps get was refused" FAKE_APPS_RC=1 --
+sb "nothing is pending (mid-run check): refused" fail "no submission is pending" FAKE_PENDING=none --
+sb "another submission is pending (mid-run check): refused, and says which" fail "OTHER" FAKE_PENDING=other --
+sb_no "no update when the pending check fails" '^submission update' FAKE_PENDING=other --
+sb "the submission is pending another Id at the commit: refused" fail "OTHER" FAKE_PENDING_LATE=other --
+sb_no "no commit when it is not ours at the end" '^submission publish' FAKE_PENDING_LATE=other --
+
+# CRLF output, and a banner line before the JSON
+sb "a banner and CRLF lines around every answer: the same" pass "the submission is in" FAKE_BANNER=$'Loading [x]\r\n' --
+
+# an unknown status
+sb "a status nobody knows: refused" fail "a status this script does not know: Teleporting" FAKE_STATUSES=Teleporting --
+
+# a 4xx and a 5xx upload
+sb "the upload is answered 403: refused" fail "answered 403, not 201" FAKE_CURL_CODE=403 --
+sb_no "no commit after a 403" '^submission publish' FAKE_CURL_CODE=403 --
+sb "the upload is answered 500: refused" fail "answered 500, not 201" FAKE_CURL_CODE=500 --
+
+# a draft replaced between steps
+sb "the Id changes between the write and the read-back: refused" fail "the Id of the draft changed" FAKE_AFTER=id --
+sb "a listing is renamed between the write and the read-back: refused" fail "the listings changed" FAKE_AFTER=lang --
+sb "the package changes between the write and the read-back: refused" fail "ApplicationPackages is not as it was" FAKE_AFTER=pkg --
+
+# a listing language with no template
+sb "a listing language with no template: refused, before the commit" fail "no release-notes template" FAKE_KIND=nolangtemplate --
+sb_no "no update when a template is missing" '^submission update' FAKE_KIND=nolangtemplate --
+
+# run attempt 1 against attempt 2 (plain runs, no pending at start, retried after an earlier failure of something else)
+sb "attempt 1, plain run: committed" pass "the submission is in" GITHUB_RUN_ATTEMPT=1 --
+sb "attempt 2, plain run, no draft pending: committed the same way" pass "the submission is in" GITHUB_RUN_ATTEMPT=2 --
+
+sb_say=0
+[ "$sb_bad" = 0 ] || fail "store-submit.sh: $sb_bad case(s) failed (above)"
+sb_say=1
+
+[ "$fails" -eq 0 ] && { echo "all store script tests passed"; exit 0; } || { echo "$fails FAILED"; exit 1; }

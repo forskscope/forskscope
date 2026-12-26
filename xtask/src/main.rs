@@ -22,6 +22,8 @@
 //!   cargo xtask crate-boundaries — verify forskscope-compare/-report never write a file or spawn a process, and every crate's dependency graph matches RFC-093 §1's table
 //!   cargo xtask json-schema  — verify forskscope compare --format json's output against docs/schemas/forskscope.comparison.v1.json (RFC-094 §3, RFC-096 §5)
 //!   cargo xtask metainfo-release <tag> — verify the AppStream metainfo's first <release> entry names <tag> (RFC-095 §5, review 189 §3)
+//!   cargo xtask release-workflow — verify release.yml's Microsoft Store jobs hold every RFC-105 §6 structural rule (no YAML parser; see release_workflow.rs)
+//!   cargo xtask store-key-expiry [YYYY-MM-DD] — verify the microsoft-store credential is not within 30 days of its recorded expiry (RFC-105 §5); the date defaults to today, UTC
 //!   cargo xtask layout-check [--release] [--out-dir <dir>] — RFC-098 stage A (handoff 101): build and run the layout-probe, report overflow/clipped-text findings and per-measurement cost
 //!
 //! CSS source files under assets/css/ are assembled in alphabetical order.
@@ -39,7 +41,9 @@ mod keyboard_docs;
 mod layout_check;
 mod metainfo_release;
 mod pages_check;
+mod release_workflow;
 mod rfc_sync;
+mod store_key_expiry;
 mod third_party_licenses;
 mod ui_logic_connectivity;
 mod ui_logic_docs;
@@ -94,6 +98,10 @@ fn main() {
         Some("metainfo-release") if args.len() == 2 => {
             metainfo_release::run(&workspace_root(), &args[1])
         }
+        Some("release-workflow") if args.len() == 1 => release_workflow::run(&workspace_root()),
+        Some("store-key-expiry") if args.len() <= 2 => {
+            store_key_expiry::run_cli(&workspace_root(), args.get(1).map(String::as_str))
+        }
         Some("layout-check") => {
             let release = args.iter().any(|a| a == "--release");
             let out_dir = args
@@ -146,6 +154,8 @@ fn print_usage() {
     eprintln!("       cargo xtask crate-boundaries");
     eprintln!("       cargo xtask json-schema");
     eprintln!("       cargo xtask metainfo-release <tag>");
+    eprintln!("       cargo xtask release-workflow");
+    eprintln!("       cargo xtask store-key-expiry [YYYY-MM-DD]");
     eprintln!("       cargo xtask layout-check [--release] [--out-dir <dir>] [--inject <defect>]");
     eprintln!("         <defect> is one of: overflow, clipped, off-screen, hit-area, text-size,");
     eprintln!("         rendered-contrast, label-placement, dialog-occlusion, overlap");

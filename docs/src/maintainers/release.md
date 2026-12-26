@@ -496,6 +496,27 @@ What that means for a maintainer:
    workflow generates and discards; the uploaded MSIX stays unsigned until
    Microsoft signs it during certification).
 
+   **Once `STORE_PUBLISH` is `true` (RFC-105), submission is automatic** —
+   `release.yml`'s `store-check` and `store-submit` jobs do the above for
+   you, and step 6's text above stays true only until the owner turns that
+   on; it is written here, ahead of that, rather than edited once it
+   happens, since it stays true in the meantime. These operating rules
+   apply from the first tag that runs the automated path:
+
+   - **Once the API creates a submission, change it only through the
+     API.** Editing it in Partner Center strands it: the API can no
+     longer commit it, and it must be deleted and recreated. If the
+     listing needs editing, do it between releases, on a submission
+     created in the browser, and commit or delete it before the next
+     tag. `store-check` refuses while that draft is pending.
+   - **If Partner Center shows *Review price per market* (Pricing Version
+     2), the API can't change pricing.** Nothing here changes pricing, so
+     this is recorded and not acted on — check once that it is still true.
+   - **Watching a run:** poll every minute or two. Never run several `gh
+     run watch` sessions at once — they use up the account's API limit (a
+     sibling project's own release-day lesson: 403s from doing exactly
+     that).
+
 ## A packaging-only fix, with no new release
 
 **There is no between-release path for this any more** (F176; RFC-081

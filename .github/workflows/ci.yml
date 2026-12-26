@@ -59,6 +59,12 @@ jobs:
       - name: Shellcheck build-dmg.sh (F262)
         run: shellcheck packaging/macos/build-dmg.sh
 
+      # Same gap as F262 above, for the scripts RFC-105 adds:
+      # packaging/windows/store/*.sh is referenced by path from
+      # release.yml/store-package.yml, not inlined into a `run:` block.
+      - name: Shellcheck the Microsoft Store scripts (RFC-105)
+        run: shellcheck packaging/windows/store/*.sh
+
       - name: Install system dependencies (WebKitGTK, GTK3)
         run: |
           sudo apt-get update -qq
@@ -137,6 +143,22 @@ jobs:
 
       - name: i18n coverage check
         run: cargo xtask i18n
+
+      # RFC-105 §6: release.yml's two Microsoft Store jobs hold every
+      # structural rule the RFC names (the tag-only/STORE_PUBLISH gate,
+      # the needs chain, pinned actions, no secret in a `run:` block, no
+      # `always()`, no workflow_dispatch) - none of this is provable by a
+      # real run, since no CI run of this project's own may name the
+      # microsoft-store environment.
+      - name: Release workflow structure check (RFC-105)
+        run: cargo xtask release-workflow
+
+      # RFC-105 §5: fails from 30 days before the microsoft-store
+      # credential's recorded expiry (UTC), so the owner has a month's
+      # warning in CI, not only store-check.sh's 60-day notice on a run
+      # that may not happen again before the cut.
+      - name: Store credential expiry check (RFC-105)
+        run: cargo xtask store-key-expiry
 
       # RFC-095 §5: flatpak-builder-lint's "appstream" command is a thin
       # wrapper over `appstreamcli validate --explain <path>` (read from

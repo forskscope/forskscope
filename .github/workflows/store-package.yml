@@ -73,3 +73,57 @@ jobs:
           path: ${{ steps.build.outputs.msix_path }}
           retention-days: 90
           if-no-files-found: error
+
+  # RFC-105 §4: a job a dry run skips can't prove it isn't broken (the
+  # omriss letter's lesson 8). Runs on every tag (through release.yml's
+  # call) and on every direct dispatch, with no secret and no environment
+  # — independent of build_and_validate above, not a dependency of it, so
+  # a Store-script regression never holds back the MSIX build it has
+  # nothing to do with. Checks out the workflow's own commit, not
+  # `inputs.tag`: a *resubmission* dispatch (see release.md) names an
+  # already-released tag, but the scripts under rehearsal here are the
+  # ones on this commit, which is what is actually about to run them —
+  # not whatever was on disk when that old tag was cut.
+  rehearse_store_scripts:
+    name: Rehearse the Store scripts
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install the Microsoft Store CLI (real download, real hash check)
+        shell: bash
+        run: bash packaging/windows/store/install-msstore.sh "${{ runner.temp }}\msstore"
+
+      - name: Run the script tests
+        shell: bash
+        run: bash packaging/windows/store/test-store-scripts.sh
+
+      - name: Run the script tests (every fake's answer CRLF-terminated)
+        shell: bash
+        run: bash packaging/windows/store/test-store-scripts.sh --crlf
+
+      # A real curl, with the upload step's own flags, to an address that
+      # cannot answer: it must fail at the connection (6 or 7), not on an
+      # option, a config it cannot read, or a file it cannot open — so a
+      # typo'd flag here fails loudly instead of waiting for the first
+      # real tag to find it.
+      - name: curl's own upload flags reach an address that cannot answer
+        shell: bash
+        run: |
+          set +e
+          curl --silent --show-error --proto '=https' --proto-redir '=https' \
+            --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            -T packaging/windows/store/install-msstore.sh \
+            -X PUT -H 'x-ms-blob-type: BlockBlob' -H 'Content-Type: application/zip' \
+            'https://store.invalid/blob/up?sv=2023-11-03&sig=x'
+          rc=$?
+          echo "curl exit: $rc"
+          case $rc in
+            6|7) echo "failed at the connection, as expected" ;;
+            *) echo "::error::expected curl to fail at the connection (6 or 7), got $rc"; exit 1 ;;
+          esac

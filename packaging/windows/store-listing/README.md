@@ -1,12 +1,20 @@
 # Store listing content
 
 Tracked, reviewable source for the Microsoft Store listing — RFC-079 §9 Q5's
-precondition. **Publishing this to Partner Center stays a manual step**;
-nothing in this repository reads it — these files are copied into Partner
-Center by hand. This exists so that manual step has something
-version-controlled to copy from, instead of text that only ever existed
-inside Partner Center.
+precondition. **Publishing `listing.toml` and `identity.toml` to Partner
+Center stays a manual step**; nothing in this repository reads them — these
+files are copied into Partner Center by hand. This exists so that manual
+step has something version-controlled to copy from, instead of text that
+only ever existed inside Partner Center.
 
+- `en-us/release-notes.txt`, `ja-jp/release-notes.txt` — RFC-105 §4: the
+  one line `packaging/windows/store/store-submit.sh` sets as "What's new in
+  this version" for each market, with `{version}` and `{url}` filled in from
+  the tag. **This one is read by CI**, not copied by hand — unlike every
+  other file in this directory. `store-check.sh`'s own `templates` check
+  asserts every file here holds both placeholders, and `store-submit.sh`
+  fails before writing anything if a market the Store actually lists has no
+  matching file here.
 - `en-us/listing.toml`, `ja-jp/listing.toml` — title, short/long
   description, search terms, and which screenshots represent the listing,
   one per market.

@@ -402,6 +402,140 @@ jobs:
     with:
       tag: ${{ github.ref_name }}
 
+  # ── Microsoft Store submission (RFC-105) ────────────────────────────────────
+  # Gated on the `STORE_PUBLISH` repository variable, set by the owner, not by
+  # this workflow. With it unset or anything but "true", both jobs below are
+  # skipped and today's manual Partner Center upload (release.md step 6) is
+  # unchanged. The `microsoft-store` environment's deployment rule accepts a
+  # release tag only (set and proved before either job below existed to name
+  # it, 2026-12-26, run 51954786298) — the `github.ref_type == 'tag'` term
+  # below is this workflow's own half of that; GitHub enforces its own half.
+  store-check:
+    name: Microsoft Store pre-flight
+    needs: preflight
+    if: ${{ vars.STORE_PUBLISH == 'true' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: windows-latest
+    environment: microsoft-store
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Static checks first: no secret, no CLI, nothing to sign in to yet.
+      - name: Release-notes templates hold {version} and {url}
+        run: packaging/windows/store/store-check.sh templates
+
+      - name: The credential's own expiry
+        run: packaging/windows/store/store-check.sh expiry-warning
+
+      - name: The five credentials are present
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          STORE_PRODUCT_ID: ${{ secrets.STORE_PRODUCT_ID }}
+        run: packaging/windows/store/store-check.sh credentials
+
+      - name: Install the Microsoft Store CLI
+        run: packaging/windows/store/install-msstore.sh "${{ runner.temp }}\msstore"
+
+      - name: Sign in
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+        run: packaging/windows/store/store-check.sh signin
+
+      - name: The app answers, and nothing is pending
+        env:
+          STORE_PRODUCT_ID: ${{ secrets.STORE_PRODUCT_ID }}
+        run: packaging/windows/store/store-check.sh app
+
+  store-submit:
+    name: Microsoft Store submission
+    needs: [preflight, store, store-check, release]
+    if: ${{ vars.STORE_PUBLISH == 'true' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: windows-latest
+    environment: microsoft-store
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # This run's own MSIX, already built and validated by `store` above —
+      # never rebuilt here.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: store-msix-${{ github.ref_name }}
+          path: ${{ runner.temp }}\store-msix
+
+      - name: Install the Microsoft Store CLI
+        run: packaging/windows/store/install-msstore.sh "${{ runner.temp }}\msstore"
+
+      - name: Sign in
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+        run: packaging/windows/store/store-check.sh signin
+
+      - name: Submit, set What's new, and commit
+        id: submit
+        env:
+          STORE_PRODUCT_ID: ${{ secrets.STORE_PRODUCT_ID }}
+          STORE_UPLOAD_ROOT: ${{ runner.temp }}\store-tmp
+          TMP: ${{ runner.temp }}\store-tmp
+          TEMP: ${{ runner.temp }}\store-tmp
+        run: |
+          packaging/windows/store/store-submit.sh \
+            "${{ runner.temp }}\store-msix\forskscope-${{ github.ref_name }}.msix" \
+            "${{ github.ref_name }}"
+
+      - name: Say the submission is in
+        run: |
+          echo "## Microsoft Store: ${{ github.ref_name }} submitted and committed" >> "$GITHUB_STEP_SUMMARY"
+
+      # No `always()`: a step with no `if:` already runs only when every
+      # step before it in this job succeeded, which is exactly "on
+      # failure, and only on failure" once paired with the one above.
+      - name: Say what is left to do
+        if: failure()
+        env:
+          PHASE: ${{ steps.submit.outputs.phase }}
+        run: |
+          if [ "$PHASE" = late ]; then
+            {
+              echo "## Microsoft Store: ${{ github.ref_name }} failed after the commit"
+              echo
+              echo "The submission IS committed. Look in Partner Center before this tag's run is tried again — a retry would replace a pending submission that may already be past this script's own reach."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Microsoft Store: ${{ github.ref_name }} did not reach the commit"
+              echo
+              echo "The submission was NOT committed (or none exists yet). This release is still published — the GitHub Release does not wait on this job."
+              echo
+              echo "Rerun this job (Re-run failed jobs), or fall back to the manual upload in Partner Center:"
+              echo
+              echo '```sh'
+              echo "gh run download ${{ github.run_id }} -n store-msix-${{ github.ref_name }}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   # ── Create GitHub release ───────────────────────────────────────────────────
   # `release` does not `need` the `store` job above - a Store packaging
   # failure must not hold back the GitHub release. This run still goes red
@@ -530,6 +664,7 @@ jobs:
           VER: ${{ github.ref_name }}
           URL: ${{ steps.create_release.outputs.url }}
           RUN_ID: ${{ github.run_id }}
+          STORE_PUBLISH: ${{ vars.STORE_PUBLISH }}
         run: |
           {
             echo "## ${VER} is published"
@@ -548,14 +683,20 @@ jobs:
             echo
             echo "See the maintainer release guide for the dry-run rehearsal."
             echo
-            echo "**Microsoft Store:** once this run's \"Microsoft Store package\""
-            echo "job has succeeded, download the package and upload it in"
-            echo "Partner Center:"
-            echo
-            echo "\`\`\`sh"
-            echo "gh run download ${RUN_ID} -n store-msix-${VER}"
-            echo "\`\`\`"
-            echo
-            echo "If that job failed, this release is still published. Fix the"
-            echo "cause and dispatch \`store-package.yml\` for ${VER}."
+            if [ "$STORE_PUBLISH" = true ]; then
+              echo "**Microsoft Store:** submission is automatic on this tag (RFC-105)."
+              echo "See the \`store-submit\` job's own summary, below this one, for"
+              echo "what it did."
+            else
+              echo "**Microsoft Store:** once this run's \"Microsoft Store package\""
+              echo "job has succeeded, download the package and upload it in"
+              echo "Partner Center:"
+              echo
+              echo "\`\`\`sh"
+              echo "gh run download ${RUN_ID} -n store-msix-${VER}"
+              echo "\`\`\`"
+              echo
+              echo "If that job failed, this release is still published. Fix the"
+              echo "cause and dispatch \`store-package.yml\` for ${VER}."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

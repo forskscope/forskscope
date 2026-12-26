@@ -1,0 +1,19 @@
+# The Microsoft Store CLI that release.yml installs, and the bytes it must be (RFC-105 §3).
+#
+# It is handed the Store's secret, so it is not taken at `latest` from a release that GitHub
+# does not make immutable: install-msstore.sh downloads exactly this asset of exactly this tag
+# and refuses it unless its SHA-256 is the one below. The three lines are all that is read.
+#
+# To move to another version, in a commit of its own, by a person who has looked at it:
+#   1. download the asset from https://github.com/microsoft/msstore-cli/releases/download/vX.Y.Z/MSStoreCLI-win-x64.zip;
+#   2. compute its SHA-256 yourself (`sha256sum`), and see that it is the one GitHub lists for the asset
+#      (`gh api repos/microsoft/msstore-cli/releases/tags/vX.Y.Z --jq '.assets[] | {name, digest}'`) and the one in
+#      the release's MSStoreCLI-win-x64.zip.sha256.txt (UTF-16: `iconv -f UTF-16 -t UTF-8`);
+#   3. change the three lines together, and run packaging/windows/store/test-store-scripts.sh.
+#
+# 0.4.5 is the version this handoff checked three ways on 2026-12-26: computed locally
+# (`sha256sum`), GitHub's own asset digest, and the release's MSStoreCLI-win-x64.zip.sha256.txt
+# (UTF-16, decoded with `iconv -f UTF-16 -t UTF-8`). All three agree on the value below.
+version 0.4.5
+asset MSStoreCLI-win-x64.zip
+sha256 a47aac4fc8e48ea7a46d9ac6e99988a881000eb9750ecdc9632b90cd05389060

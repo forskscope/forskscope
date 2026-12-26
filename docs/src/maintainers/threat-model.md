@@ -230,14 +230,13 @@ a `CommandDefinition` with an allowlist of argument templates.
 **Residual concerns:** none beyond the user choosing to launch an untrusted
 external tool, which is outside ForskScope's control.
 
-### 6. Microsoft Store distribution: no credential in CI
+### 6. Microsoft Store distribution: a credential gated three ways
 
-**RFC-079, amended 2026-12-07 (handoff 140).** The project has no Microsoft
-Store API token, so nothing in CI submits to the Store.
-`.github/workflows/store-package.yml` builds and validates the MSIX, on every
-tag and on dispatch for a released tag, and keeps it as a workflow artifact.
-It reads no secret. A maintainer downloads the package and uploads it in
-Partner Center.
+**RFC-079, amended 2026-12-07 (handoff 140), then superseded for submission
+by RFC-105 (accepted 2026-12-26, handoff 157).**
+`.github/workflows/store-package.yml`'s `build_and_validate` job still builds
+and validates the MSIX, on every tag and on dispatch for a released tag, and
+keeps it as a workflow artifact. It reads no secret.
 
 **Until 2026-12-07** a `publish` job authenticated to the Store submission API
 with an Entra ID client secret held in the `store-publish` GitHub Environment.
@@ -249,11 +248,63 @@ secret in the Entra ID app registration stay valid until the owner deletes or
 revokes them. No workflow reads them.
 **Status: deleted and revoked by the owner, 2026-12-26.**
 
-**Since 2026-12-26** a new Entra application's credential is held in the `microsoft-store`
-GitHub Environment, for RFC-105 (accepted the same day). **No workflow reads it yet.**
-The environment's deployment rule accepts release tags only. It was set before any job named
-the environment, and proved the same day: a branch was refused before any step ran (run
-`51954786298`). This section is rewritten with the code that first reads the credential.
+**Since 2026-12-26**, RFC-105 has a new Entra application's credential (five
+secrets: `AZURE_AD_TENANT_ID`, `SELLER_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`,
+`AZURE_AD_APPLICATION_SECRET`, `STORE_PRODUCT_ID`) held in the
+`microsoft-store` GitHub Environment, read by two new jobs in `release.yml`:
+`store-check` (read-only: credentials present, sign in, the application
+answers with nothing pending) and `store-submit` (the real publish). Three
+independent gates stand between a tag and a real submission, not one:
+
+1. **The repository variable `STORE_PUBLISH`.** Both jobs' `if:` requires it
+   to be the literal string `'true'`. The owner sets it, after reviewing this
+   handoff's evidence — not this workflow, and not either job.
+2. **The environment's own deployment rule.** `microsoft-store` accepts a
+   release tag only (`[0-9]*.[0-9]*.[0-9]*`, type `tag`); it was set and
+   proved before either job existed to name it — a branch was refused before
+   any step ran (run `51954786298`, 2026-12-26), and the probe's own
+   leftovers (branch, run, deployment records, control environment) were
+   deleted the same day. `github.ref_type == 'tag'` in the `if:` above is
+   this workflow's own half of the same rule; GitHub enforces the other half
+   regardless of what this file says.
+3. **`cargo xtask release-workflow`** (`ci.yml`) parses this file and fails
+   if either gate's exact text changes, if the `needs:` chain is wrong, if an
+   action loses its SHA pin, if a secret reaches a `run:` block outside
+   `env:`, if `always()` appears, or if `workflow_dispatch` is added to this
+   workflow — `xtask/src/release_workflow.rs`'s own doc comment has the full
+   list, each with its own mutation test.
+
+**The CLI is pinned and hashed, not installed at `latest`.**
+`packaging/windows/store/install-msstore.sh` downloads one fixed release of
+Microsoft's own `msstore` CLI over https, checks its SHA-256 against
+`msstore-cli.pin`, and unpacks nothing on a mismatch — Microsoft's own
+maintained GitHub Action for this CLI was not used, because it installs the
+CLI at `latest` even when the action itself is pinned (a lesson from a
+sibling project's own release pipeline work). `cargo xtask store-key-expiry`
+(`ci.yml`) fails from 30 days
+before `packaging/windows/store-credential-expiry.txt`'s recorded date, UTC;
+`store-check.sh`'s own `expiry-warning` gives an earlier, softer notice, from
+60 days before.
+
+**`FileUploadUrl` is itself a credential** — a SAS that can write to the
+draft's upload blob. `store-submit.sh` masks it (`::add-mask::`) the moment
+it is read, keeps it only in a file removed on exit, never puts it in an
+argument list, and never prints the CLI's own stdout (`submission get`/
+`update` carry it). What the CLI prints on stderr is shown only with every
+masked value replaced first.
+
+**Secrets never reach a `run:` block as `${{ secrets.* }}` text.** Every one
+is passed through `env:`, read by the script as a shell variable, quoted.
+`store-check.sh`/`store-submit.sh` never read, print, or set a secret beyond
+that — the tests for both run against a fake `msstore`, never the real
+account.
+
+**Residual concern:** none of this is provable by a real CI run — no run of
+this project's own may name the `microsoft-store` environment, so the first
+real submission is also the first real proof the whole chain works. The
+rehearsal job in `store-package.yml` (no secret, no environment) proves the
+scripts' own logic and the CLI install on every tag and dispatch; it cannot
+rehearse Partner Center itself.
 
 ### 7. Saving: the write path
 
