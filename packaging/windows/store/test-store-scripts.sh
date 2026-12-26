@@ -142,7 +142,7 @@ elif args[:2] == ["apps", "get"]:
         sys.stderr.write("refused\n"); sys.exit(int(env("FAKE_APPS_RC")))
     mode = env("FAKE_PENDING", "none")
     pend = {"none": None, "ours": {"Id": "9ABC-SUB"}}[mode]
-    obj = {"Id": "9ABC", "PendingApplicationSubmission": pend}
+    obj = {"Id": env("FAKE_OTHER_ID", "9ABC"), "PendingApplicationSubmission": pend}
     if env("FAKE_NOID"):
         del obj["Id"]
     text = env("FAKE_BANNER", "") + json.dumps(obj) + "\n"
@@ -160,6 +160,9 @@ sc "a submission is pending: refused" fail "already pending" app STORE_PRODUCT_I
 sc "msstore apps get refused: refused" fail "does not answer" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_APPS_RC=1
 sc "msstore apps get prints no Id: refused" fail "nothing to read an ID" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_NOID=1
 sc "a banner line before the JSON: still read" pass "no submission is pending" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_BANNER=$'Loading...\n'
+# review 402 finding 5: RFC-105 §2 step 3's own words - "fail unless the
+# answer is an object with an id equal to STORE_PRODUCT_ID".
+sc "msstore apps get answers a different application's id: refused" fail "a different application's id" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_OTHER_ID=OTHERAPP
 
 echo "ForskScope {version}. Release notes: no-placeholder-here" > "$tmp/t-missing-url"
 sc "a template with no {url}: refused" fail "no {url}" templates TEMPLATE_GLOB="$tmp/t-missing-url"
@@ -176,8 +179,9 @@ cat > "$tmp/fake-sb-msstore" <<'FAKE'
 exec "$PYTHON" "$(dirname "$0")/fake-sb-msstore.py" "$@"
 FAKE
 cat > "$tmp/fake-sb-msstore.py" <<'FAKE'
-import json, os, sys
+import json, os, sys, zipfile
 d = os.environ["FAKE_DIR"]; env = os.environ.get
+PRODUCT_ID = env("STORE_PRODUCT_ID", "9ABC")
 def rd(n, default=None):
     p = os.path.join(d, n)
     return open(p, encoding="utf-8", newline="").read() if os.path.exists(p) else default
@@ -185,6 +189,17 @@ def wr(n, s): open(os.path.join(d, n), "w", encoding="utf-8", newline="\n").writ
 args = sys.argv[1:]
 open(os.path.join(d, "log"), "a", encoding="utf-8", newline="\n").write(" ".join(args) + "\n")
 URL = env("FAKE_URL", "https://store.example/blob/up?sv=2023-11-03&sig=SIGSECRET+abc/def==&se=2030")
+
+# review 402 finding 1: `submission get`/`update`/`publish` and `apps get`
+# and `publish -id` all take the PRODUCT id at v0.4.5, never a submission
+# id - passing one is simply refused, the way a real wrong argument
+# would be. This is what caught store-submit.sh passing `pending_id`
+# there before the fix (the test this enforces is below, "attempt 2,
+# submission get is asked for the product id, not the pending submission
+# id").
+def need_product_id(pid, cmd):
+    if pid != PRODUCT_ID:
+        sys.stderr.write("fake: %s wants the product id %s, not %s\n" % (cmd, PRODUCT_ID, pid)); sys.exit(97)
 
 def initial():
     kind = env("FAKE_KIND", "two")
@@ -201,8 +216,18 @@ def initial():
     if kind == "nopkg": s["ApplicationPackages"] = []
     return s
 
-if rd("state.json") is None: wr("state.json", json.dumps(initial(), ensure_ascii=False))
-state = json.loads(rd("state.json")); phase = rd("phase", "draft")
+# A pre-existing draft, left by an earlier attempt, only when the test
+# asks for one. Otherwise state.json stays absent until `publish` makes
+# it - real Partner Center has at most one submission per app at a time,
+# so one state is the whole state, whichever step reads or writes it.
+if rd("seeded") is None:
+    wr("seeded", "1")
+    mode0 = env("FAKE_PENDING0", "none")
+    if mode0 != "none":
+        st0 = {"stale_pendingcommit": "PendingCommit", "stale_other": "CommitStarted"}.get(mode0, "PendingCommit")
+        wr("state.json", json.dumps({"Id": "D0PENDING", "Status": st0}))
+
+phase = rd("phase", "draft")
 if env("FAKE_ERR"): sys.stderr.write(env("FAKE_ERR") + "\n")
 
 def emit(obj):
@@ -214,29 +239,41 @@ def emit(obj):
 if args[:1] == ["reconfigure"]:
     sys.exit(0)
 elif args[:1] == ["publish"]:
+    pid = args[args.index("-id") + 1] if "-id" in args else None
+    need_product_id(pid, "publish -id")
     if env("FAKE_PUBLISH_RC"): sys.exit(int(env("FAKE_PUBLISH_RC")))
+    wr("state.json", json.dumps(initial(), ensure_ascii=False))
+    # The real CLI writes its own Upload.zip under STORE_UPLOAD_ROOT -
+    # review 402 finding 7's precondition (empty beforehand) only means
+    # anything if this, not test setup, is what puts it there.
+    root = env("STORE_UPLOAD_ROOT", "")
+    msix = args[1] if len(args) > 1 else None
+    if root and msix and os.path.exists(msix):
+        updir = os.path.join(root, "MSStore", "TempUpload", "abc")
+        os.makedirs(updir, exist_ok=True)
+        with zipfile.ZipFile(os.path.join(updir, "Upload.zip"), "w") as zf:
+            zf.write(msix, os.path.basename(msix))
     sys.exit(0)
 elif args[:2] == ["apps", "get"]:
+    pid = args[2] if len(args) > 2 else None
+    need_product_id(pid, "apps get")
     if env("FAKE_APPS_RC"):
         sys.stderr.write("refused\n"); sys.exit(int(env("FAKE_APPS_RC")))
     n = int(rd("apps.n", "0")) + 1; wr("apps.n", str(n))
+    cur = json.loads(rd("state.json")) if rd("state.json") else None
     if n == 1:
-        mode = env("FAKE_PENDING0", "none")
-        if mode == "none":
-            emit({"Id": "9ABC", "PendingApplicationSubmission": None})
-        else:
-            emit({"Id": "9ABC", "PendingApplicationSubmission": {"Id": "D0PENDING"}})
+        pend = {"Id": cur["Id"]} if cur else None
+        emit({"Id": "9ABC", "PendingApplicationSubmission": pend})
     else:
         mode = env("FAKE_PENDING_LATE") if (env("FAKE_PENDING_LATE") and n >= 3) else env("FAKE_PENDING", "ours")
-        emit({"Id": "9ABC", "PendingApplicationSubmission": {"none": None, "ours": {"Id": state.get("Id")}, "other": {"Id": "OTHER"}}[mode]})
+        pend = {"none": None, "ours": ({"Id": cur["Id"]} if cur else None), "other": {"Id": "OTHER"}}[mode]
+        emit({"Id": "9ABC", "PendingApplicationSubmission": pend})
 elif args[:2] == ["submission", "get"]:
-    sub_id = args[2] if len(args) > 2 else None
-    if sub_id == "D0PENDING":
-        st = {"stale_pendingcommit": "PendingCommit", "stale_other": "CommitStarted"}.get(env("FAKE_PENDING0", "none"), "PendingCommit")
-        emit({"Id": "D0PENDING", "Status": st}); sys.exit(0)
+    pid = args[2] if len(args) > 2 else None
+    need_product_id(pid, "submission get")
     if env("FAKE_GET_RC"): sys.exit(int(env("FAKE_GET_RC")))
     if env("FAKE_GET_RAW") is not None: sys.stdout.write(env("FAKE_GET_RAW") + "\n"); sys.exit(0)
-    out = dict(state)
+    out = dict(json.loads(rd("state.json")))
     if phase == "committed":
         n = int(rd("poll.n", "0")); wr("poll.n", str(n + 1))
         sts = env("FAKE_STATUSES", "CommitStarted,PreProcessing").split(",")
@@ -245,6 +282,8 @@ elif args[:2] == ["submission", "get"]:
         if env("FAKE_POLL_ID"): out["Id"] = env("FAKE_POLL_ID")
     emit(out)
 elif args[:2] == ["submission", "update"]:
+    pid = args[2] if len(args) > 2 else None
+    need_product_id(pid, "submission update")
     body = sys.stdin.read(); wr("update.json", body)
     if env("FAKE_UPDATE_RC"): sys.exit(int(env("FAKE_UPDATE_RC")))
     new = json.loads(body); a = env("FAKE_AFTER", "")
@@ -257,6 +296,8 @@ elif args[:2] == ["submission", "update"]:
     if a == "url_http": new["FileUploadUrl"] = URL.replace("https:", "http:")
     wr("state.json", json.dumps(new)); wr("phase", "updated"); emit(new)
 elif args[:2] == ["submission", "publish"]:
+    pid = args[2] if len(args) > 2 else None
+    need_product_id(pid, "submission publish")
     if env("FAKE_COMMIT_RC"): sys.exit(int(env("FAKE_COMMIT_RC")))
     wr("phase", "committed"); sys.stderr.write("Submission Committed with status CommitStarted\n")
 else:
@@ -285,13 +326,11 @@ sb() { # LABEL want(pass|fail) WORDS ENV... --
     case $1 in SB_A=*) sb_a=${1#SB_A=} ;; *) envs+=("$1") ;; esac
     shift
   done
-  rm -rf "$tmp/sb"; mkdir -p "$tmp/sb/tmp/MSStore/TempUpload/abc"
+  # STORE_UPLOAD_ROOT starts genuinely empty, as release.yml's own new
+  # step makes it (review 402 finding 7) - the fake `msstore publish`
+  # writes Upload.zip into it itself, same as the real CLI would.
+  rm -rf "$tmp/sb"; mkdir -p "$tmp/sb/tmp"
   head -c 4096 /dev/urandom > "$tmp/sb/forskscope-0.19.1.msix"
-  "$PY" -I -c "
-import zipfile
-with zipfile.ZipFile('$tmp/sb/tmp/MSStore/TempUpload/abc/Upload.zip', 'w') as f:
-    f.write('$tmp/sb/forskscope-0.19.1.msix', 'forskscope-0.19.1.msix')
-"
   : > "$tmp/sb/log"
   local a=${sb_a:-"$tmp/sb/forskscope-0.19.1.msix 0.19.1"}
   # shellcheck disable=SC2086
@@ -308,8 +347,12 @@ with zipfile.ZipFile('$tmp/sb/tmp/MSStore/TempUpload/abc/Upload.zip', 'w') as f:
 sb_no() { sb_ok "$1" "! grep -q '$2' \"\$tmp/sb/log\""; }
 
 mkdir -p "$tmp/sb-templates/en-us" "$tmp/sb-templates/ja-jp"
-printf 'ForskScope {version}. Release notes: {url}' > "$tmp/sb-templates/en-us/release-notes.txt"
-printf 'ForskScope {version}。リリースノート: {url}' > "$tmp/sb-templates/ja-jp/release-notes.txt"
+# A trailing newline, as every tracked release-notes.txt actually has
+# (git/editors add one) - review 402 finding 9: render must strip it, not
+# copy it into ReleaseNotes. The assertions below still expect no
+# trailing newline in the result, so a stripping regression fails them.
+printf 'ForskScope {version}. Release notes: {url}\n' > "$tmp/sb-templates/en-us/release-notes.txt"
+printf 'ForskScope {version}。リリースノート: {url}\n' > "$tmp/sb-templates/ja-jp/release-notes.txt"
 
 sb "two languages, attempt 1, nothing pending: committed" pass "the submission is in" --
 sb_ok "the CLI is asked, in this order: apps get, publish, get, apps get, update, get, (upload), apps get, commit, get, get" \
@@ -343,6 +386,12 @@ sb_no "no update when the pending check fails" '^submission update' FAKE_PENDING
 sb "the submission is pending another Id at the commit: refused" fail "OTHER" FAKE_PENDING_LATE=other --
 sb_no "no commit when it is not ours at the end" '^submission publish' FAKE_PENDING_LATE=other --
 
+# review 402 finding 6: the commit call itself can fail without telling
+# us whether it took effect - the two old messages used to contradict
+# each other here ("NOT committed. Rerun" next to "look there first").
+sb "the commit call itself fails: told the outcome is unknown, not to rerun blind" fail "Whether the submission committed is unknown" FAKE_COMMIT_RC=1 --
+sb_ok "the commit call failing does not also say NOT committed" '! grep -qF "was NOT committed" "$tmp/sb/out"'
+
 # CRLF output, and a banner line before the JSON
 sb "a banner and CRLF lines around every answer: the same" pass "the submission is in" FAKE_BANNER=$'Loading [x]\r\n' --
 
@@ -366,6 +415,14 @@ sb_no "no update when a template is missing" '^submission update' FAKE_KIND=nola
 # run attempt 1 against attempt 2 (plain runs, no pending at start, retried after an earlier failure of something else)
 sb "attempt 1, plain run: committed" pass "the submission is in" GITHUB_RUN_ATTEMPT=1 --
 sb "attempt 2, plain run, no draft pending: committed the same way" pass "the submission is in" GITHUB_RUN_ATTEMPT=2 --
+
+# review 402 finding 7: STORE_UPLOAD_ROOT must exist and be empty before
+# this script does anything - checked before step 1 can write to it.
+sb "STORE_UPLOAD_ROOT does not exist: refused" fail "does not exist" STORE_UPLOAD_ROOT="$tmp/sb-root-missing" --
+sb_no "nothing runs once STORE_UPLOAD_ROOT is found missing" '^apps get' STORE_UPLOAD_ROOT="$tmp/sb-root-missing" --
+mkdir -p "$tmp/sb-root-dirty"; : > "$tmp/sb-root-dirty/leftover"
+sb "STORE_UPLOAD_ROOT is not empty: refused" fail "is not empty" STORE_UPLOAD_ROOT="$tmp/sb-root-dirty" --
+sb_no "nothing runs once STORE_UPLOAD_ROOT is found dirty" '^apps get' STORE_UPLOAD_ROOT="$tmp/sb-root-dirty" --
 
 sb_say=0
 [ "$sb_bad" = 0 ] || fail "store-submit.sh: $sb_bad case(s) failed (above)"

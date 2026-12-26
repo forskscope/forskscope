@@ -26,12 +26,19 @@
 # (default 900), STORE_POLL_DELAY (default 30).
 #
 # 0. A submission already pending, before this run writes anything (RFC-105
-#    Goal 3 - time passes between store-check and here). On run attempt 1,
-#    any pending submission refuses the run. On attempt 2 or later, a
-#    pending submission is accepted only if its own status is
-#    PendingCommit - an uncommitted draft from this run's own earlier,
-#    failed attempt (exactly what `--noCommit` leaves behind). Any other
-#    status refuses, with the message to look in Partner Center first.
+#    Goal 3 - time passes between store-check and here). `submission get`
+#    takes the product id, never a submission id (review 402 finding 1:
+#    `SubmissionCommand.ProductIdArgument` at v0.4.5 - it resolves the
+#    product to the application, then answers whatever submission is
+#    pending for it; passing a submission id there is simply refused). So
+#    this reads the draft through the product id, then checks the draft's
+#    own Id against the pending Id `apps get` named. On run attempt 1, any
+#    pending submission refuses the run. On attempt 2 or later, a pending
+#    submission is accepted only if its own status is PendingCommit - an
+#    uncommitted draft from this run's own earlier, failed attempt
+#    (exactly what `--noCommit` leaves behind). A different Id, or any
+#    other status, refuses, with the message to look in Partner Center
+#    first.
 # 1. `msstore publish MSIX -id id --noCommit`: the CLI makes the draft with
 #    our package, uploads it, and stops before the commit.
 # 2. The text for version V, one per listing language (RFC-105 §4):
@@ -55,7 +62,9 @@
 #    commit). Same bytes, as the CLI sends them: one block blob, "+" as
 #    "%2B", application/zip.
 # 7. `apps get` once more (the pending submission is still ours), then
-#    `submission publish`: the commit.
+#    `submission publish`: the commit. PHASE becomes "committing" just
+#    before that call - a failure here means the commit's own fate is
+#    unknown, not that it safely didn't happen (review 402 finding 6).
 # 8. `submission get`, until the status is past CommitStarted; fails on
 #    CommitFailed or any *Failed, on Canceled, on StatusDetails.Errors, on
 #    a status it does not know, or when the budget is spent. (The CLI's
@@ -78,14 +87,23 @@ PHASE=early
 # release.yml's own summary step for this job reads "phase" (via
 # steps.<id>.outputs.phase) to choose its wording without an `if:
 # always()` anywhere (RFC-105 §6): "early"/"pending" print today's manual
-# fallback, "late" says the commit already happened.
+# fallback, "committing" and "late" both say not to rerun blind - "late"
+# because the commit is known to have happened, "committing" because
+# whether it did is unknown (review 402 finding 6: the commit call itself
+# can fail without telling us which).
 say_phase() { [ -n "${GITHUB_OUTPUT:-}" ] && echo "phase=$1" >> "$GITHUB_OUTPUT"; }
 fail() {
-  if [ "$PHASE" = early ]; then
-    echo "::error::store-submit: $*. The submission was NOT committed. Rerun this tag's run: a retry replaces our own draft." >&2
-  else
-    echo "::error::store-submit: $*. The submission IS committed: look in Partner Center before anything is rerun (a retry would replace the pending submission)." >&2
-  fi
+  case "$PHASE" in
+    early)
+      echo "::error::store-submit: $*. The submission was NOT committed. Rerun this tag's run: a retry replaces our own draft." >&2
+      ;;
+    committing)
+      echo "::error::store-submit: $*. Whether the submission committed is unknown: look in Partner Center before this tag's run is tried again - a retry would replace a pending submission that may already be past this script's own reach." >&2
+      ;;
+    *)
+      echo "::error::store-submit: $*. The submission IS committed: look in Partner Center before anything is rerun (a retry would replace the pending submission)." >&2
+      ;;
+  esac
   say_phase "$PHASE"
   exit 1
 }
@@ -114,6 +132,17 @@ msstore=${MSSTORE:-msstore}
 curl=${CURL:-curl}
 if command -v cygpath >/dev/null 2>&1; then msix=$(cygpath -u "$msix"); fi
 [ -f "$msix" ] || fail "the package $msix is not there"
+
+# review 402 finding 7: the CLI's own Upload.zip (step 2 below) is read
+# from STORE_UPLOAD_ROOT by finding the one it leaves there - which only
+# works if nothing else was already there. release.yml makes this folder;
+# this checks it did, before `msstore publish` (step 1) gets to write to
+# it.
+zroot=${STORE_UPLOAD_ROOT:-}
+[ -n "$zroot" ] || fail "STORE_UPLOAD_ROOT is not set"
+if command -v cygpath >/dev/null 2>&1; then zroot=$(cygpath -u "$zroot"); fi
+[ -d "$zroot" ] || fail "STORE_UPLOAD_ROOT ($zroot) does not exist: make it, empty, before this script runs"
+[ -z "$(find "$zroot" -mindepth 1 -print -quit 2>/dev/null)" ] || fail "STORE_UPLOAD_ROOT ($zroot) is not empty: make it, empty, before this script runs"
 
 work=$(mktemp -d) || fail "no temporary folder"
 trap 'rm -rf "$work"' EXIT
@@ -206,6 +235,8 @@ elif mode == "start":             # OBJ: what has to be true before anything is 
     obj = draft(sys.argv[2]); listings(obj); packages(obj)
 elif mode == "render":            # TEMPLATE OUT VERSION URLFILE: {version}/{url} filled in, verbatim text out
     tpl = open(sys.argv[2], encoding="utf-8").read()
+    if tpl.endswith("\n"):        # the tracked template's own trailing newline is not part of the text (review 402 finding 9)
+        tpl = tpl[:-1]
     ver = sys.argv[4]
     url_ = open(sys.argv[5], encoding="utf-8").read()
     open(sys.argv[3], "w", encoding="utf-8", newline="").write(tpl.replace("{version}", ver).replace("{url}", url_))
@@ -340,8 +371,12 @@ if [ -n "$pending_id" ]; then
   if [ "$attempt" = "1" ]; then
     refuse_pending "a submission ($pending_id) is already pending on run attempt 1"
   fi
-  "$msstore" submission get "$pending_id" > "$work/raw0b" 2> "$work/err0b"; rc=$?
-  if [ $rc -ne 0 ]; then show "$work/err0b"; fail "msstore submission get $pending_id was refused ($rc)"; fi
+  "$msstore" submission get "$id_app" > "$work/raw0b" 2> "$work/err0b"; rc=$?
+  if [ $rc -ne 0 ]; then show "$work/err0b"; fail "msstore submission get was refused ($rc)"; fi
+  got_id=$(py_ id "$work/raw0b" 2> "$work/why") || fail "msstore submission get: $(why)"
+  if [ "$got_id" != "$pending_id" ]; then
+    refuse_pending "submission get on $id_app answered Id $got_id, not the pending $pending_id"
+  fi
   if py_ submission_status "$work/raw0b"; then
     echo "Submission $pending_id is pending as PendingCommit: our own earlier attempt's draft, replacing it."
   else
@@ -354,10 +389,9 @@ fi
 if [ $rc -ne 0 ]; then show "$work/pub.err"; fail "msstore publish --noCommit was refused ($rc)"; fi
 echo "Published, not yet committed."
 
-# 2. the CLI's own zip under STORE_UPLOAD_ROOT, and the templates for whatever languages exist on disk
-zroot=${STORE_UPLOAD_ROOT:-}
-[ -n "$zroot" ] || fail "STORE_UPLOAD_ROOT is not set: nowhere to look for the CLI's Upload.zip"
-if command -v cygpath >/dev/null 2>&1; then zroot=$(cygpath -u "$zroot"); fi
+# 2. the CLI's own zip under STORE_UPLOAD_ROOT (already checked, above,
+# to exist and be empty before step 1 ran), and the templates for
+# whatever languages exist on disk
 zips=()
 while IFS= read -r z; do zips+=("$z"); done < <(find "$zroot/MSStore/TempUpload" -mindepth 2 -maxdepth 2 -type f -name Upload.zip 2>/dev/null)
 [ ${#zips[@]} -eq 1 ] || fail "found ${#zips[@]} Upload.zip files under $zroot/MSStore/TempUpload, not one: the CLI's own zip is the one to upload"
@@ -376,23 +410,24 @@ for tpl in $glob; do
 done
 [ -s "$notes_manifest" ] || fail "no release-notes.txt template matched $glob"
 
+# 3. `submission get` reads the draft; the Id and the package are recorded
 draft_into "$work/before"
 id=$(py_ id "$work/before") || fail "no Id"
 py_ start "$work/before" 2> "$work/why" || fail "the draft cannot take the notes: $(why)"
 pending_is "$id"
 echo "The draft is submission $id, the pending one, with its package."
 
-# 3. the text in every listing, written back, one template per language
+# 4. the text in every listing, written back, one template per language
 py_ notes "$work/before" "$work/new" "$notes_manifest" 2> "$work/why" || fail "$(why)"
 "$msstore" submission update "$id_app" - < "$work/new" > "$work/raw" 2> "$work/err"; rc=$?
 if [ $rc -ne 0 ]; then show "$work/err"; fail "msstore submission update was refused ($rc)"; fi
 
-# 4. read back
+# 5. read back
 draft_into "$work/after"
 py_ compare "$work/before" "$work/after" "$notes_manifest" 2> "$work/why" || fail "the update is not as it was written: $(why)"
 echo "Read back: every listing reads its own text, the Id and the packages are as they were."
 
-# 5. the CLI's own zip, again
+# 6. the CLI's own zip, again
 sv=$(py_ upload "$work/after" "$work/url" 2> "$work/why") || fail "$(why)"
 hdr=(--silent --show-error --proto '=https' --proto-redir '=https' --retry 3 --max-time 1800
      --output /dev/null --write-out '%{http_code}' -T "$zip" -K -)
@@ -403,14 +438,17 @@ if [ $rc -ne 0 ]; then show "$work/err"; fail "the upload of Upload.zip failed (
 [ "$code" = 201 ] || fail "the upload of Upload.zip was answered $code, not 201"
 echo "Upload.zip uploaded again, after the notes."
 
-# 6. the commit, last
+# 7. the commit, last. PHASE becomes "committing" before the call: a
+# refusal from here on is not known to be safe to retry (review 402
+# finding 6).
 pending_is "$id"
+PHASE=committing
 "$msstore" submission publish "$id_app" > "$work/raw" 2> "$work/err"; rc=$?
-if [ $rc -ne 0 ]; then show "$work/err"; fail "msstore submission publish (the commit) was refused ($rc): Partner Center may or may not have taken it; look there first"; fi
+if [ $rc -ne 0 ]; then show "$work/err"; fail "msstore submission publish (the commit) was refused ($rc)"; fi
 PHASE=late
 echo "Committed."
 
-# 7. until the Store is past CommitStarted
+# 8. until the Store is past CommitStarted
 deadline=$((SECONDS + ${STORE_POLL_SECONDS:-900}))
 while :; do
   draft_into "$work/now"

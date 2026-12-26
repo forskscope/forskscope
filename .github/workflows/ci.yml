@@ -108,6 +108,13 @@ jobs:
       - name: cargo clippy (xtask)
         run: cargo clippy --manifest-path xtask/Cargo.toml -- -D warnings
 
+      # F278 (review 402): fmt and clippy above never ran a single xtask
+      # test - every module's own unit tests, this RFC's mutation tests
+      # included, were enforced only by whoever happened to run them by
+      # hand.
+      - name: cargo test (xtask)
+        run: cargo test --manifest-path xtask/Cargo.toml
+
       - name: CSS generated artifact check
         run: cargo xtask css --check
 

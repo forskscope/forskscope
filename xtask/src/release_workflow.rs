@@ -15,6 +15,7 @@ use std::path::Path;
 use std::process;
 
 const RELEASE_WORKFLOW_RELATIVE_PATH: &str = ".github/workflows/release.yml";
+const WORKFLOWS_RELATIVE_DIR: &str = ".github/workflows";
 const STORE_JOBS: [&str; 2] = ["store-check", "store-submit"];
 const EXPECTED_IF: &str = "if: ${{ vars.STORE_PUBLISH == 'true' && github.event_name == 'push' && github.ref_type == 'tag' }}";
 const EXPECTED_SUBMIT_NEEDS: &str = "needs: [preflight, store, store-check, release]";
@@ -23,19 +24,60 @@ pub fn run(root: &Path) {
     let path = root.join(RELEASE_WORKFLOW_RELATIVE_PATH);
     let text =
         fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
-    let violations = check(&text);
+    let mut violations = check(&text);
+
+    let workflows_dir = root.join(WORKFLOWS_RELATIVE_DIR);
+    let entries = fs::read_dir(&workflows_dir)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", workflows_dir.display()));
+    let mut others = Vec::new();
+    for entry in entries {
+        let entry = entry.unwrap_or_else(|e| panic!("cannot read a directory entry: {e}"));
+        let p = entry.path();
+        if p.extension().and_then(|e| e.to_str()) != Some("yml") {
+            continue;
+        }
+        if p.file_name().and_then(|n| n.to_str()) == Some("release.yml") {
+            continue;
+        }
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        let content =
+            fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()));
+        others.push((name, content));
+    }
+    let other_refs: Vec<(&str, &str)> = others
+        .iter()
+        .map(|(n, c)| (n.as_str(), c.as_str()))
+        .collect();
+    violations.extend(check_other_workflows(&other_refs));
+
     if !violations.is_empty() {
         for v in &violations {
             eprintln!("::error::release-workflow: {v}");
         }
         eprintln!(
-            "::error::release-workflow: {} RFC-105 §6 rule(s) violated in {}",
+            "::error::release-workflow: {} RFC-105 §6 rule(s) violated",
             violations.len(),
-            path.display()
         );
         process::exit(1);
     }
     println!("release-workflow: every RFC-105 §6 structural rule holds");
+}
+
+/// RFC-105 §6 (review 402 finding 3): `microsoft-store` is named only
+/// inside `release.yml`'s own two Store jobs - never in any other
+/// `.github/workflows/*.yml` file. `files` is `(file name, content)` for
+/// every such file, so a test can mutate one pure string without
+/// touching disk.
+pub fn check_other_workflows(files: &[(&str, &str)]) -> Vec<String> {
+    let mut v = Vec::new();
+    for (name, content) in files {
+        if without_comment_lines(content).contains("microsoft-store") {
+            v.push(format!(
+                "{name} names microsoft-store - only release.yml's two Store jobs may"
+            ));
+        }
+    }
+    v
 }
 
 /// A job's line range within `lines`: `[header, body_end)`. `header` is
@@ -213,6 +255,70 @@ pub fn check(text: &str) -> Vec<String> {
         if without_comment_lines(&block).contains("always()") {
             v.push(format!("job '{name}' uses `always()`"));
         }
+
+        // Rule (review 402 finding 2): a Store job calls a script in
+        // this repository as `bash packaging/windows/store/<name>.sh` -
+        // never by path alone, which depends on the executable bit
+        // surviving checkout, and never any other way the rehearsal in
+        // store-package.yml wouldn't also exercise.
+        for line in without_comment_lines(&block).lines() {
+            let candidate = match line.find("run:") {
+                Some(i) => line[i + "run:".len()..].trim(),
+                None => line.trim(),
+            };
+            if candidate.contains("packaging/windows/store/")
+                && !candidate.starts_with("bash packaging/windows/store/")
+            {
+                v.push(format!(
+                    "job '{name}' calls a Store script without `bash`: '{candidate}'"
+                ));
+            }
+        }
+
+        // Rule (review 402 finding 3): a Store job that calls a script
+        // has a checkout of the tag before the first such call - the
+        // script run is otherwise not even this tag's own copy.
+        let first_script_call = without_comment_lines(&block)
+            .lines()
+            .position(|l| l.contains("packaging/windows/store/"));
+        if let Some(call_idx) = first_script_call {
+            let first_checkout = without_comment_lines(&block)
+                .lines()
+                .position(|l| l.contains("uses: actions/checkout@"));
+            if !matches!(first_checkout, Some(checkout_idx) if checkout_idx < call_idx) {
+                v.push(format!(
+                    "job '{name}' calls a Store script with no checkout of the tag before it"
+                ));
+            }
+        }
+
+        // Rule (review 402 finding 3): exactly one `environment:` line
+        // at job level - the `microsoft-store` one already required
+        // above, never a second (an approval environment, say).
+        if job_level
+            .lines()
+            .filter(|l| l.trim_start().starts_with("environment:"))
+            .count()
+            > 1
+        {
+            v.push(format!(
+                "job '{name}' declares more than one `environment:`"
+            ));
+        }
+    }
+
+    // Rule (review 402 finding 3): no job in this file exists only to
+    // approve the Store jobs - RFC-105's three gates (the repository
+    // variable, the environment's own deployment rule, this file's own
+    // structure, kept by this very check) are the whole approval; a job
+    // named like `approve*` would be a fourth, undocumented one.
+    for job in &jobs {
+        if job.name.to_ascii_lowercase().starts_with("approve") {
+            v.push(format!(
+                "job '{}' looks like an approval gate - not part of RFC-105's design",
+                job.name
+            ));
+        }
     }
 
     // Rule: store-check runs nothing but the presence check, sign-in and
@@ -348,7 +454,7 @@ mod tests {
              \x20     - name: credentials\n\
              \x20       env:\n\
              \x20         AZURE_AD_APPLICATION_SECRET: ${{{{ secrets.AZURE_AD_APPLICATION_SECRET }}}}\n\
-             \x20       run: packaging/windows/store/store-check.sh credentials\n\
+             \x20       run: bash packaging/windows/store/store-check.sh credentials\n\
              \n\
              \x20 store-submit:\n\
              \x20   name: Microsoft Store submission\n\
@@ -365,7 +471,7 @@ mod tests {
              \x20     - name: submit\n\
              \x20       env:\n\
              \x20         STORE_PRODUCT_ID: ${{{{ secrets.STORE_PRODUCT_ID }}}}\n\
-             \x20       run: packaging/windows/store/store-submit.sh a b\n\
+             \x20       run: bash packaging/windows/store/store-submit.sh a b\n\
              \n\
              \x20 release:\n\
              \x20   runs-on: ubuntu-latest\n\
@@ -400,9 +506,9 @@ mod tests {
     mutation_test!(
         missing_store_publish_gate_is_caught,
         &format!(
-            "    {EXPECTED_IF}\n    runs-on: windows-latest\n    environment: microsoft-store\n    permissions:\n      contents: read\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n        with:\n          persist-credentials: false\n      - name: credentials\n        env:\n          AZURE_AD_APPLICATION_SECRET: ${{{{ secrets.AZURE_AD_APPLICATION_SECRET }}}}\n        run: packaging/windows/store/store-check.sh credentials\n"
+            "    {EXPECTED_IF}\n    runs-on: windows-latest\n    environment: microsoft-store\n    permissions:\n      contents: read\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n        with:\n          persist-credentials: false\n      - name: credentials\n        env:\n          AZURE_AD_APPLICATION_SECRET: ${{{{ secrets.AZURE_AD_APPLICATION_SECRET }}}}\n        run: bash packaging/windows/store/store-check.sh credentials\n"
         ),
-        "    runs-on: windows-latest\n    environment: microsoft-store\n    permissions:\n      contents: read\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n        with:\n          persist-credentials: false\n      - name: credentials\n        env:\n          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}\n        run: packaging/windows/store/store-check.sh credentials\n",
+        "    runs-on: windows-latest\n    environment: microsoft-store\n    permissions:\n      contents: read\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n        with:\n          persist-credentials: false\n      - name: credentials\n        env:\n          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}\n        run: bash packaging/windows/store/store-check.sh credentials\n",
         "job-level"
     );
 
@@ -436,7 +542,7 @@ mod tests {
 
     mutation_test!(
         secret_read_directly_in_run_is_caught,
-        "run: packaging/windows/store/store-check.sh credentials",
+        "run: bash packaging/windows/store/store-check.sh credentials",
         "run: echo ${{ secrets.AZURE_AD_APPLICATION_SECRET }}",
         "reads `secrets.` directly"
     );
@@ -450,10 +556,107 @@ mod tests {
 
     mutation_test!(
         store_check_running_a_submission_command_is_caught,
-        "run: packaging/windows/store/store-check.sh credentials",
-        "run: packaging/windows/store/store-submit.sh submission x",
+        "run: bash packaging/windows/store/store-check.sh credentials",
+        "run: bash packaging/windows/store/store-submit.sh submission x",
         "it may only check presence"
     );
+
+    mutation_test!(
+        store_script_called_without_bash_is_caught,
+        "run: bash packaging/windows/store/store-check.sh credentials",
+        "run: packaging/windows/store/store-check.sh credentials",
+        "without `bash`"
+    );
+
+    mutation_test!(
+        extra_environment_on_a_store_job_is_caught,
+        "environment: microsoft-store",
+        "environment: microsoft-store\n     environment: another-one",
+        "more than one `environment:`"
+    );
+
+    mutation_test!(
+        approval_job_is_caught,
+        "- run: echo bye\n",
+        "- run: echo bye\n\n  approve-store:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+        "approval gate"
+    );
+
+    #[test]
+    fn store_job_with_no_checkout_before_script_call_is_caught() {
+        // Move store-check's own checkout step (3 lines: uses:, with:,
+        // persist-credentials:) from before its first script call to
+        // after it, using the fixture's own lines - no hand-typed
+        // indentation to get wrong.
+        let fixture = good_fixture();
+        let mut lines: Vec<String> = fixture.lines().map(str::to_string).collect();
+        let checkout_at = lines
+            .iter()
+            .position(|l| l.contains("uses: actions/checkout@"))
+            .expect("fixture has a checkout step");
+        let checkout_block: Vec<String> = lines.drain(checkout_at..checkout_at + 3).collect();
+        let call_at = lines
+            .iter()
+            .position(|l| l.contains("store-check.sh credentials"))
+            .expect("fixture calls store-check.sh credentials");
+        for (offset, line) in checkout_block.into_iter().enumerate() {
+            lines.insert(call_at + 1 + offset, line);
+        }
+        let after = lines.join("\n") + "\n";
+        assert_ne!(fixture, after);
+        let violations = check(&after);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("no checkout of the tag before it")),
+            "{violations:#?}"
+        );
+    }
+
+    #[test]
+    fn microsoft_store_named_in_another_workflow_file_is_caught() {
+        let violations = check_other_workflows(&[(
+            "ci.yml",
+            "jobs:\n  build:\n    environment: microsoft-store\n",
+        )]);
+        assert!(violations.iter().any(|v| v.contains("ci.yml")));
+    }
+
+    #[test]
+    fn microsoft_store_in_a_comment_elsewhere_is_not_caught() {
+        let violations = check_other_workflows(&[(
+            "ci.yml",
+            "jobs:\n  build:\n    # mentions microsoft-store only in prose\n    runs-on: ubuntu-latest\n",
+        )]);
+        assert!(violations.is_empty(), "{violations:#?}");
+    }
+
+    #[test]
+    fn file_wide_always_outside_any_store_job_is_caught() {
+        // A per-job test doesn't prove the file-wide check (review 402
+        // finding 3): put `always()` in the unrelated `release` job,
+        // never inside store-check/store-submit.
+        let fixture = good_fixture();
+        let after = fixture.replacen(
+            "- run: echo bye\n",
+            "- if: always()\n         run: echo bye\n",
+            1,
+        );
+        assert_ne!(fixture, after);
+        let violations = check(&after);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v == "release.yml uses `always()` somewhere"),
+            "{violations:#?}"
+        );
+        assert!(
+            !violations
+                .iter()
+                .any(|v| v.contains("job '") && v.contains("uses `always()`")),
+            "a per-job message fired too, which isn't what this test means to prove: {violations:#?}"
+        );
+    }
 
     mutation_test!(
         environment_named_on_another_job_is_caught,

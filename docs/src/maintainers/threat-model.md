@@ -253,12 +253,13 @@ secrets: `AZURE_AD_TENANT_ID`, `SELLER_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`,
 `AZURE_AD_APPLICATION_SECRET`, `STORE_PRODUCT_ID`) held in the
 `microsoft-store` GitHub Environment, read by two new jobs in `release.yml`:
 `store-check` (read-only: credentials present, sign in, the application
-answers with nothing pending) and `store-submit` (the real publish). Three
-independent gates stand between a tag and a real submission, not one:
+answers with nothing pending) and `store-submit` (the real publish). Two
+gates stand between a tag and a real submission, plus a CI check that keeps
+the file's shape:
 
 1. **The repository variable `STORE_PUBLISH`.** Both jobs' `if:` requires it
-   to be the literal string `'true'`. The owner sets it, after reviewing this
-   handoff's evidence — not this workflow, and not either job.
+   to be the literal string `'true'`. The owner sets it; until then both jobs
+   are skipped.
 2. **The environment's own deployment rule.** `microsoft-store` accepts a
    release tag only (`[0-9]*.[0-9]*.[0-9]*`, type `tag`); it was set and
    proved before either job existed to name it — a branch was refused before
@@ -299,12 +300,9 @@ is passed through `env:`, read by the script as a shell variable, quoted.
 that — the tests for both run against a fake `msstore`, never the real
 account.
 
-**Residual concern:** none of this is provable by a real CI run — no run of
-this project's own may name the `microsoft-store` environment, so the first
-real submission is also the first real proof the whole chain works. The
-rehearsal job in `store-package.yml` (no secret, no environment) proves the
-scripts' own logic and the CLI install on every tag and dispatch; it cannot
-rehearse Partner Center itself.
+**Residual concern:** Partner Center's side is proved only by a real tag. The
+rehearsal proves the scripts and the CLI install against fakes, on every tag
+and dispatch.
 
 ### 7. Saving: the write path
 

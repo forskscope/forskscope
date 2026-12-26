@@ -70,11 +70,14 @@ signin() {
   echo "Signed in."
 }
 
-# Reads the application's JSON on stdin. Exit 0: it answers, nothing is
-# pending. 3: not an application. 4: a submission is pending.
+# Reads the application's JSON on stdin. Exit 0: it answers, with our own
+# id, nothing pending. 3: not an application. 4: a submission is pending.
+# 5: it answered, but a different application's id (review 402 finding 5,
+# RFC-105 §2 step 3: "fail unless the answer is an object with an id
+# equal to STORE_PRODUCT_ID").
 read_app() {
   "$py" -I -c '
-import json, re, sys
+import json, os, re, sys
 text = sys.stdin.read()
 # the answer starts at the first line that begins with { or [: a list is no application, and
 # a line of words before it, even with a bracket in it, is no part of the answer
@@ -91,6 +94,8 @@ if not isinstance(app, dict):
 keys = {str(k).lower(): v for k, v in app.items()}
 if "id" not in keys:
     sys.exit(3)
+if str(keys["id"]).lower() != os.environ.get("STORE_PRODUCT_ID", "").lower():
+    sys.exit(5)
 if keys.get("pendingapplicationsubmission") not in (None, "", {}, []):
     sys.exit(4)
 '
@@ -114,6 +119,7 @@ app() {
   case $rc in
     0) echo "The Store answers for the app, and no submission is pending." ;;
     4) die "a submission is already pending in Partner Center: publish would delete it, or fail after it. Finish or delete it there, then run this tag's run again" ;;
+    5) die "msstore apps get answered a different application's id than STORE_PRODUCT_ID: not this app" ;;
     *) die "msstore apps get answered, but not with an application: nothing to read an ID or a pending submission from" ;;
   esac
 }

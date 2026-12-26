@@ -496,12 +496,9 @@ What that means for a maintainer:
    workflow generates and discards; the uploaded MSIX stays unsigned until
    Microsoft signs it during certification).
 
-   **Once `STORE_PUBLISH` is `true` (RFC-105), submission is automatic** —
-   `release.yml`'s `store-check` and `store-submit` jobs do the above for
-   you, and step 6's text above stays true only until the owner turns that
-   on; it is written here, ahead of that, rather than edited once it
-   happens, since it stays true in the meantime. These operating rules
-   apply from the first tag that runs the automated path:
+   **When `STORE_PUBLISH` is `true` (RFC-105), `release.yml` submits the
+   package itself,** and step 6's manual upload is the fallback. These
+   rules apply from the first tag that does:
 
    - **Once the API creates a submission, change it only through the
      API.** Editing it in Partner Center strands it: the API can no

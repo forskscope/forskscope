@@ -422,16 +422,16 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # Static checks first: no secret, no CLI, nothing to sign in to yet.
       - name: Release-notes templates hold {version} and {url}
-        run: packaging/windows/store/store-check.sh templates
+        run: bash packaging/windows/store/store-check.sh templates
 
       - name: The credential's own expiry
-        run: packaging/windows/store/store-check.sh expiry-warning
+        run: bash packaging/windows/store/store-check.sh expiry-warning
 
       - name: The five credentials are present
         env:
@@ -440,10 +440,12 @@ jobs:
           AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
           AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
           STORE_PRODUCT_ID: ${{ secrets.STORE_PRODUCT_ID }}
-        run: packaging/windows/store/store-check.sh credentials
+        run: bash packaging/windows/store/store-check.sh credentials
 
       - name: Install the Microsoft Store CLI
-        run: packaging/windows/store/install-msstore.sh "${{ runner.temp }}\msstore"
+        env:
+          MSSTORE_DEST: ${{ runner.temp }}\msstore
+        run: bash packaging/windows/store/install-msstore.sh "$MSSTORE_DEST"
 
       - name: Sign in
         env:
@@ -451,12 +453,12 @@ jobs:
           SELLER_ID: ${{ secrets.SELLER_ID }}
           AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
           AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
-        run: packaging/windows/store/store-check.sh signin
+        run: bash packaging/windows/store/store-check.sh signin
 
       - name: The app answers, and nothing is pending
         env:
           STORE_PRODUCT_ID: ${{ secrets.STORE_PRODUCT_ID }}
-        run: packaging/windows/store/store-check.sh app
+        run: bash packaging/windows/store/store-check.sh app
 
   store-submit:
     name: Microsoft Store submission
@@ -470,19 +472,21 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # This run's own MSIX, already built and validated by `store` above —
       # never rebuilt here.
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: store-msix-${{ github.ref_name }}
           path: ${{ runner.temp }}\store-msix
 
       - name: Install the Microsoft Store CLI
-        run: packaging/windows/store/install-msstore.sh "${{ runner.temp }}\msstore"
+        env:
+          MSSTORE_DEST: ${{ runner.temp }}\msstore
+        run: bash packaging/windows/store/install-msstore.sh "$MSSTORE_DEST"
 
       - name: Sign in
         env:
@@ -490,7 +494,20 @@ jobs:
           SELLER_ID: ${{ secrets.SELLER_ID }}
           AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
           AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
-        run: packaging/windows/store/store-check.sh signin
+        run: bash packaging/windows/store/store-check.sh signin
+
+      # review 402 finding 7: empty, so store-submit.sh's own check (that
+      # nothing is there yet) can tell "release.yml made this for us" from
+      # "something was already here" before the CLI writes its Upload.zip
+      # into it.
+      - name: An empty folder for the CLI's own files
+        env:
+          STORE_UPLOAD_ROOT: ${{ runner.temp }}\store-tmp
+        run: |
+          root=$STORE_UPLOAD_ROOT
+          command -v cygpath >/dev/null 2>&1 && root=$(cygpath -u "$root")
+          rm -rf "$root"
+          mkdir -p "$root"
 
       - name: Submit, set What's new, and commit
         id: submit
@@ -499,14 +516,18 @@ jobs:
           STORE_UPLOAD_ROOT: ${{ runner.temp }}\store-tmp
           TMP: ${{ runner.temp }}\store-tmp
           TEMP: ${{ runner.temp }}\store-tmp
+          TAG: ${{ github.ref_name }}
+          MSIX_ROOT: ${{ runner.temp }}\store-msix
         run: |
-          packaging/windows/store/store-submit.sh \
-            "${{ runner.temp }}\store-msix\forskscope-${{ github.ref_name }}.msix" \
-            "${{ github.ref_name }}"
+          bash packaging/windows/store/store-submit.sh \
+            "$MSIX_ROOT\forskscope-$TAG.msix" \
+            "$TAG"
 
       - name: Say the submission is in
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          echo "## Microsoft Store: ${{ github.ref_name }} submitted and committed" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Microsoft Store: $TAG submitted and committed" >> "$GITHUB_STEP_SUMMARY"
 
       # No `always()`: a step with no `if:` already runs only when every
       # step before it in this job succeeded, which is exactly "on
@@ -515,23 +536,31 @@ jobs:
         if: failure()
         env:
           PHASE: ${{ steps.submit.outputs.phase }}
+          TAG: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           if [ "$PHASE" = late ]; then
             {
-              echo "## Microsoft Store: ${{ github.ref_name }} failed after the commit"
+              echo "## Microsoft Store: $TAG failed after the commit"
               echo
               echo "The submission IS committed. Look in Partner Center before this tag's run is tried again — a retry would replace a pending submission that may already be past this script's own reach."
             } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$PHASE" = committing ]; then
+            {
+              echo "## Microsoft Store: $TAG failed during the commit"
+              echo
+              echo "Whether the submission committed is unknown. Look in Partner Center before this tag's run is tried again — a retry would replace a pending submission that may already be past this script's own reach. Don't rerun blind."
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             {
-              echo "## Microsoft Store: ${{ github.ref_name }} did not reach the commit"
+              echo "## Microsoft Store: $TAG did not reach the commit"
               echo
               echo "The submission was NOT committed (or none exists yet). This release is still published — the GitHub Release does not wait on this job."
               echo
               echo "Rerun this job (Re-run failed jobs), or fall back to the manual upload in Partner Center:"
               echo
               echo '```sh'
-              echo "gh run download ${{ github.run_id }} -n store-msix-${{ github.ref_name }}"
+              echo "gh run download $RUN_ID -n store-msix-$TAG"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi
