@@ -251,8 +251,9 @@ revokes them. No workflow reads them.
 
 **Since 2026-12-26** a new Entra application's credential is held in the `microsoft-store`
 GitHub Environment, for RFC-105 (accepted the same day). **No workflow reads it yet.**
-RFC-105 gives the environment a deployment rule that accepts release tags only, set before
-any job names it. This section is rewritten with the code that first reads the credential.
+The environment's deployment rule accepts release tags only. It was set before any job named
+the environment, and proved the same day: a branch was refused before any step ran (run
+`51954786298`). This section is rewritten with the code that first reads the credential.
 
 ### 7. Saving: the write path
 

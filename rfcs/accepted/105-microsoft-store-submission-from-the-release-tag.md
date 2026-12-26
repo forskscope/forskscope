@@ -71,6 +71,13 @@ environment**.
 This is a new CI surface and leaves a public trace. It runs only with the owner's go-ahead
 (§9 Q2).
 
+**Set and proved, 2026-12-26.** The probe ran 2026-12-26 as run `51954786298`, from a parentless commit holding only the
+probe workflow, so no other workflow ran. The `microsoft-store` job was refused before any
+step: *Branch "0.0.0-env-probe" is not allowed to deploy to microsoft-store due to
+environment protection rules.* The control job ran its step. Then the branch, the run, both
+deployment records and the control environment were deleted. `microsoft-store` kept its
+five secrets, and has no reviewer and no wait timer.
+
 The repository variable **`STORE_PUBLISH`** is the kill switch: the Store jobs run only when
 it is `true`. A job-level `if` can read `vars` but not `secrets`, so it has to be a variable.
 The owner sets it after the probe passes.
@@ -246,7 +253,7 @@ the letter's §4.6). Each file's header names that source and keeps any notice i
 **Answered by the owner, 2026-12-26.** Q1: **yes**. Q3: **2028-12-26**. Q4: **yes**, revoked.
 Q5: left to the architect. Naming the omriss project as the source is ordinary credit for
 Apache-2.0 code, and that project is public. So the headers name it, and give no personal
-name and no URL. Q2 is still open.
+name and no URL. Q2: **yes** (the same day). The rule was set, and the probe proved it (§1).
 
 - **Q1.** Accept this RFC, for the first release after `0.206.0`?
 - **Q2.** May the architect set `microsoft-store`'s tag-only deployment rule now, and then run

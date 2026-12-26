@@ -12,11 +12,10 @@ whole first.
 ## When, and what you may run
 
 - **Start after handoff 156,** the `0.206.0` cut. Nothing here goes into `0.206.0`.
-- **Commit on local `main`, and hold.** I push only after the `microsoft-store` environment's
-  tag-only rule is set and proved (RFC §1). That needs the owner's go-ahead, which is still
-  pending.
-- **Until then, no CI run of yours may name `microsoft-store`.** That means no push, no
-  dispatch and no scratch branch.
+- **Commit on local `main`, and hold.** I check it and push it.
+- **The `microsoft-store` environment's tag-only rule is set and proved** (2026-12-26, run
+  `51954786298`; RFC §1). Even so, no CI run of yours may name `microsoft-store`. That means
+  no push, no dispatch and no scratch branch.
 - **You never read, print or set a secret.** The tests use fakes only.
 
 ## Required implementation
@@ -180,8 +179,8 @@ holds one line, `2028-12-26`.
 
 ## Non-change scope
 
-- **Not GitHub's settings.** The environment's rule and the probe are mine, with the owner's
-  go-ahead. `STORE_PUBLISH` is the owner's.
+- **Not GitHub's settings.** The environment's rule is set and proved. `STORE_PUBLISH` is the
+  owner's, set after my review.
 - **Not RFC-105's text** (mine), and **not `ROADMAP.md`'s statuses** (mine).
 - **Not `aur-publish.yml`** (F277 is separate).
 - **Not `store-build.ps1` or `store-validate.ps1`.**
