@@ -247,7 +247,12 @@ It never got past `Unauthorized`, and it is deleted.
 The `store-publish` Environment, its three `STORE_*` secrets, and the client
 secret in the Entra ID app registration stay valid until the owner deletes or
 revokes them. No workflow reads them.
-**Status: `<recorded when the owner has deleted them>`.**
+**Status: deleted and revoked by the owner, 2026-12-26.**
+
+**Since 2026-12-26** a new Entra application's credential is held in the `microsoft-store`
+GitHub Environment, for RFC-105 (accepted the same day). **No workflow reads it yet.**
+RFC-105 gives the environment a deployment rule that accepts release tags only, set before
+any job names it. This section is rewritten with the code that first reads the credential.
 
 ### 7. Saving: the write path
 

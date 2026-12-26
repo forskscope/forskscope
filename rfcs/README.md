@@ -7,7 +7,7 @@ Lifecycle: [RFC 000](./done/000-rfc-lifecycle-policy.md). Numbers never reused.
 > (RFC 042) and the non-goals addendum. New feature work introduced after the
 > v0.34 audit is numbered from RFC 054 onward.
 
-## Accepted (5)
+## Accepted (6)
 
 Review complete; the implementer may start. Distinct from **Proposed**, which
 is still open for review. Adopted 2026-09-02 — RFC-000's 5-folder variant.
@@ -19,6 +19,7 @@ is still open for review. Adopted 2026-09-02 — RFC-000's 5-folder variant.
 | 079 | [Microsoft Store Submission Automation](./accepted/079-microsoft-store-submission-automation.md) | Accepted |
 | 081 | [AUR Publication Automation](./accepted/081-aur-publication-automation.md) | Accepted |
 | 095 | [ForskScope as a Flatpak on Flathub](./accepted/095-flatpak-on-flathub.md) | Accepted 2026-10-21 |
+| 105 | [Microsoft Store Submission from the Release Tag](./accepted/105-microsoft-store-submission-from-the-release-tag.md) | Accepted 2026-12-26 |
 
 ## Implemented (79)
 
@@ -104,9 +105,9 @@ is still open for review. Adopted 2026-09-02 — RFC-000's 5-folder variant.
 | 076 | [Versioned Runtime Settings and Session Persistence](./done/076-versioned-runtime-persistence.md) | post-v0.165.1 stabilization |
 | 077 | [Git Mergetool Save-Target Model](./done/077-mergetool-save-target-model.md) | post-v0.165.1 stabilization |
 
-## Proposed (10)
+## Proposed (9)
 
-These are the RFCs not yet accepted. All but RFC-105 are from the early design phase:
+These are the RFCs not yet accepted, all from the early design phase:
 
 - **Editor-adapter track:** RFC-004, 016, 025 and 040.
 - **Platform and packaging:** RFC-010 and 026. RFC-026 is substantially
@@ -115,7 +116,7 @@ These are the RFCs not yet accepted. All but RFC-105 are from the early design p
 - **Governance and roadmap:** RFC-041 and 042.
 
 RFCs from the 2026 stabilization program and later are under **Accepted** or
-**Implemented**, not here, except RFC-105 (2026-12-26), which waits for the owner.
+**Implemented**, not here.
 
 | ID | Title | Category | Progress |
 |----|-------|----------|----------|
@@ -128,7 +129,6 @@ RFCs from the 2026 stabilization program and later are under **Accepted** or
 | 040 | [Editor Adapter Verification Harness and Golden Corpus](./proposed/040-editor-adapter-verification-harness-and-golden-corpus.md) | Editor adapter | Blocked on RFC-004 |
 | 041 | [v1.0 Product Stabilization and RFC Governance](./proposed/041-v1-product-stabilization-and-rfc-governance.md) | Governance | 12/16 checklist items done; 4 require GTK or deferred |
 | 042 | [Roadmap and RFC Execution Plan](./proposed/042-roadmap-and-rfc-execution-plan.md) | Governance | Living document — pre-GTK verification phase |
-| 105 | [Microsoft Store Submission from the Release Tag](./proposed/105-microsoft-store-submission-from-the-release-tag.md) | Platform/packaging | Proposed 2026-12-26; amends RFC-079's 2026-12-07 amendment |
 
 ## Archive (1)
 
@@ -195,6 +195,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-078 promise, F262: sign the macOS app ad hoc (handoff 148)](./handoffs/078-platform-runtime-acceptance/148-rfc078-f262-sign-the-macos-app-ad-hoc.md)
 - [RFC-079 store submission automation (handoff 030)](./handoffs/079-microsoft-store-submission-automation/030-rfc079-store-submission-automation.md)
 - [RFC-079 amended: build the MSIX on every release, submit by hand (handoff 140)](./handoffs/079-microsoft-store-submission-automation/140-rfc079-build-the-msix-on-every-release.md)
+- [RFC-105, Store submission from the release tag (handoff 157)](./handoffs/105-microsoft-store-submission-from-the-release-tag/157-rfc105-store-submission-from-the-release-tag.md)
 - [RFC-080 tier 1 (handoff 039)](./handoffs/080-explorer-tiered-directory-comparison/039-rfc080-tier1.md)
 - [RFC-080 file row size cap (handoff 056)](./handoffs/080-explorer-tiered-directory-comparison/056-file-row-size-cap.md)
 - [RFC-080 tier 2 (handoff 060)](./handoffs/080-explorer-tiered-directory-comparison/060-rfc080-tier2.md)

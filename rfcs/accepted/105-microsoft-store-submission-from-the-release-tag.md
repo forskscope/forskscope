@@ -1,6 +1,7 @@
 # RFC 105: Microsoft Store Submission from the Release Tag
 
-**Status.** Proposed, 2026-12-26 (architect). Waiting for the owner's acceptance.
+**Status.** Accepted 2026-12-26 by the owner ("Yes to Q1 and Q4"). Implemented by handoff 157.
+Moves to `done/` when the first tag proves it (§7).
 **Amends, on acceptance.** RFC-079's amendment of 2026-12-07 ("build on every release; submit
 by hand"). The build and validation it kept (§1, §3) stay unchanged. Its retirement of the
 submission half is reversed, in the new shape below, not in RFC-079's original §2 and §4.
@@ -17,8 +18,8 @@ credential that Partner Center would accept. The rehearsal of 2026-09-17 (run `3
 signed in, then got *"A valid account could not be found"*: Partner Center didn't know the
 Entra application.
 
-Another application team has since solved exactly that, and released through it. Their
-letter of 2026-12-26 ("the letter" below, §4.1) is kept outside this repository. An individual developer account creates its own Entra tenant in Partner
+The omriss team has since solved exactly that, and released through it. Their letter of
+2026-12-26 ("the letter" below, §4.1) is kept outside this repository. An individual developer account creates its own Entra tenant in Partner
 Center, signs in as that tenant's administrator, and creates the Entra application there,
 with the Manager role.
 
@@ -150,7 +151,7 @@ Its order is Microsoft's documented one, create → update → upload → commit
   - the CLI's stdout from `get` and `update` is never printed.
 - **On Windows runners:**
   - Python's stdout is set to `newline="\n"`. A trailing `\r` would stop `::add-mask::` from
-    matching the SAS, which is what the other team caught.
+    matching the SAS, which is what the omriss team caught.
   - Anything URL-shaped is passed as a file, because MSYS rewrites path-like arguments.
 
 ### 4. "What's new"
@@ -162,15 +163,18 @@ The text comes from a tracked template per listing language,
 `packaging/windows/store-listing/<lang>/release-notes.txt`, with `{version}` and `{url}`
 filled from the tag. For example: *ForskScope 0.207.0. Release notes: <the release's URL>.*
 
-A language with no template fails `store-check`, so the check runs before anything is
-published. The JSON is written as pure ASCII, with Japanese text `\u`-escaped.
+A listing language with no template fails `store-submit` at step 4, before the commit. Only
+the draft says which languages the Store has, and `store-check` makes only its two read
+calls. The templates' own shape is checked by the script tests in CI. The JSON is written as
+pure ASCII, with Japanese text `\u`-escaped.
 
 ### 5. The client secret's expiry
 
 RFC-079 §2's requirement stands: an Entra client secret expires (24 months at most), and a
 release must not be the first place that shows it.
 - The owner gives the **date only**. It is recorded in
-  `packaging/windows/store-credential-expiry.txt`.
+  `packaging/windows/store-credential-expiry.txt`: **2028-12-26** (owner, 2026-12-26: two
+  years from the key's creation).
 - **`cargo xtask store-key-expiry`, in `ci.yml`, fails from 30 days before that date** (UTC),
   and names what to do. The owner adds a new key in Partner Center, sets the secret, and
   updates the date.
@@ -207,9 +211,9 @@ The tests run in `ci.yml` on Linux. **On `windows-latest` they run inside `store
 on every tag and every dispatch.** That job reads no secret, and it also installs the pinned
 CLI through the real script.
 
-**The scripts start from the other team's** (Apache-2.0, the same license as ForskScope; the
-letter's §4.6), credited in each file's header as the license requires (§9 Q5). They are
-adapted, not vendored blind.
+**The scripts start from the omriss project's** (Apache-2.0, the same license as ForskScope;
+the letter's §4.6). Each file's header names that source and keeps any notice it carries
+(§9 Q5). They are adapted, not vendored blind.
 
 ### 7. Proof, and what the guide says
 
@@ -235,9 +239,14 @@ adapted, not vendored blind.
   can't change pricing. Nothing here changes pricing, so this is recorded and not acted on.
   The owner checks once.
 - **Watching runs:** poll every minute or two. Never run several `gh run watch` sessions at
-  once: they use up the account's API limit (the other team's release-day 403s).
+  once: they use up the account's API limit (the omriss team's release-day 403s).
 
 ### 9. Questions for the owner
+
+**Answered by the owner, 2026-12-26.** Q1: **yes**. Q3: **2028-12-26**. Q4: **yes**, revoked.
+Q5: left to the architect. Naming the omriss project as the source is ordinary credit for
+Apache-2.0 code, and that project is public. So the headers name it, and give no personal
+name and no URL. Q2 is still open.
 
 - **Q1.** Accept this RFC, for the first release after `0.206.0`?
 - **Q2.** May the architect set `microsoft-store`'s tag-only deployment rule now, and then run
@@ -257,5 +266,7 @@ adapted, not vendored blind.
   dispatch.
 - The first tag's run is green through `store-submit`, and the owner confirms the submission
   and its "What's new" in Partner Center.
-- Then `installation.md`, `release.md` and the threat model's §6 describe the new path,
-  RFC-079 gets a pointer to this RFC, and both move to `done/`.
+- Then `installation.md` and `release.md` step 6 describe the new path, and RFC-105 and
+  RFC-079 move to `done/`.
+- **The threat model's §6 changes with the code, not after the proof.** Once the jobs are on
+  `main`, CI holds a path to the credential, and the threat model must say so from that commit.

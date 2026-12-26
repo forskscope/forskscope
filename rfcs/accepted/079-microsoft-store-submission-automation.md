@@ -17,6 +17,10 @@ version claims, `release.md`, and the threat model.
 **Depends on.** **F60 — blocking** (see Dependencies). One remaining owner
 decision, §9 Q4. Sequencing relative to Gate D in §8.
 
+> **Amended again by [RFC-105](./105-microsoft-store-submission-from-the-release-tag.md)**
+> (accepted 2026-12-26): a release tag submits to the Store again, in a new shape. The build and
+> validation below are unchanged.
+
 ## Amendment, 2026-12-07: build on every release; submit by hand
 
 **Decided by the owner, 2026-12-07.** The project has no Microsoft Store API token, so the

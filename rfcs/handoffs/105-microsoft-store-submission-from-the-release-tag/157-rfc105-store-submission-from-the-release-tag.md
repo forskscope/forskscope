@@ -1,0 +1,194 @@
+# Handoff 157 — RFC-105: Microsoft Store submission from the release tag
+
+**Added 2026-12-26.** **Scoped by:** the architect. **RFC:** 105, accepted 2026-12-26. Read it
+whole first.
+
+**Source material:**
+- **The omriss team's letter:**
+  `.git-exclude/upstream/omriss/receive/omriss-to-app-teams-release-pipeline-2026-12-24.md`.
+  Read §2–§6.
+- **Their scripts and workflow** at commit `0549785`. The letter's §4.6 has the links.
+
+## When, and what you may run
+
+- **Start after handoff 156,** the `0.206.0` cut. Nothing here goes into `0.206.0`.
+- **Commit on local `main`, and hold.** I push only after the `microsoft-store` environment's
+  tag-only rule is set and proved (RFC §1). That needs the owner's go-ahead, which is still
+  pending.
+- **Until then, no CI run of yours may name `microsoft-store`.** That means no push, no
+  dispatch and no scratch branch.
+- **You never read, print or set a secret.** The tests use fakes only.
+
+## Required implementation
+
+### 1. The scripts, in `packaging/windows/store/`
+
+Start from omriss's `install-msstore.sh`, `msstore-cli.pin`, `store-check.sh`,
+`store-release-notes.sh` and `test-store-release-notes.sh`. **Adapt them, don't vendor them
+blind.**
+
+**Each file's header** says it is adapted from the omriss project's `scripts/<name>`
+(Apache-2.0), at commit `0549785`.
+- Name no person, and give no URL.
+- If a source file carries a notice of its own, quote it in the reply before you copy it. I
+  decide how it is kept.
+
+**`install-msstore.sh` and the pin:**
+- One fixed CLI release, over https only, and its SHA-256 compared with the hash in the pin.
+- On a mismatch it deletes the download and unpacks nothing.
+- **Use `v0.4.5` unless a newer release is verified the same way.**
+- Before recording the hash, check it three ways and put all three in the reply:
+  - computed by you;
+  - GitHub's `digest` for the asset;
+  - the release's own `.sha256.txt`, which is UTF-16.
+
+**`store-check.sh`:** RFC §2's four steps, plus two more:
+- the expiry warning from 60 days before (RFC §5);
+- the release-notes templates exist, and each holds both `{version}` and `{url}`.
+
+**`store-submit.sh`** (omriss's `store-release-notes.sh`, renamed): RFC §2's steps 2–8. Every
+safeguard in the letter's §4.5 and RFC §3 is kept:
+- the mask on `FileUploadUrl`, and the SAS kept in a file;
+- Python's stdout set to `newline="\n"`;
+- URL-shaped text passed as files, not arguments;
+- no CLI stdout printed;
+- the status read with a time limit, and never `msstore submission poll`.
+
+**`store-submit.sh` adds one check the letter doesn't have** (RFC Goal 3). It checks for a
+pending submission at its own start, because time passes between `store-check` and
+`store-submit`:
+- **on run attempt 1,** it refuses any pending submission;
+- **on attempt 2 or later,** it replaces only a pending submission whose status is
+  `PendingCommit`. That is an uncommitted draft from this run's failed attempt. Any other
+  status is refused, with the message to look in Partner Center first.
+
+**Messages say which side of the commit the failure is on** (RFC §2).
+
+**The tests** (`test-store-scripts.sh`) use a fake `msstore` and a fake upload. They cover every
+case in RFC §6:
+- the app present, and absent;
+- a pending draft, and a committed pending submission;
+- CRLF output;
+- a banner line before the JSON;
+- an unknown status;
+- a 4xx and a 5xx upload;
+- a draft replaced between steps;
+- a listing language with no template;
+- run attempt 1 against attempt 2.
+
+### 2. `release.yml`
+
+**`store-check` and `store-submit`, exactly as RFC §2 says:**
+- `windows-latest`;
+- environment `microsoft-store`;
+- `permissions: contents: read`;
+- every action pinned to a 40-character SHA, with its version in a comment;
+- `actions/checkout` of the tag with `persist-credentials: false`;
+- secrets passed only through `env:`, and quoted.
+
+**Both jobs' `if`:**
+```yaml
+if: ${{ vars.STORE_PUBLISH == 'true' && github.event_name == 'push' && github.ref_type == 'tag' }}
+```
+The workflow is tag-only already, but the structure test (§5) checks one form.
+
+**`store-submit`'s `needs: [preflight, store, store-check, release]`.** It downloads
+`store-msix-<tag>` from this run. It never rebuilds.
+
+**Summaries:**
+- **The `release` job's Store paragraph:**
+  - with `STORE_PUBLISH` set to `true`, it says that `store-submit`'s summary reports the
+    submission;
+  - otherwise, today's manual text, unchanged.
+- **`store-submit` writes its own summary:**
+  - on success, the submission's result;
+  - on a failure before the commit, a `failure()` step prints today's manual instructions;
+  - on a failure after the commit, the step prints "look in Partner Center first".
+- **No `always()` anywhere.**
+
+### 3. "What's new" templates
+
+`packaging/windows/store-listing/en-us/release-notes.txt`:
+```
+ForskScope {version}. Release notes: {url}
+```
+`packaging/windows/store-listing/ja-jp/release-notes.txt`:
+```
+ForskScope {version}。リリースノート: {url}
+```
+- `{url}` is `https://github.com/forskscope/forskscope/releases/tag/<tag>`.
+- The JSON sent is pure ASCII, with the Japanese `\u`-escaped.
+- Update `store-listing/README.md` to say what these two files are for.
+
+### 4. The Windows rehearsal, in `store-package.yml`
+
+Add a job, "Rehearse the Store scripts":
+- `windows-latest`, with no secret and no environment;
+- it checks out **`${{ github.sha }}`**, the workflow's own commit, not `inputs.tag`. A
+  dispatch from `main` then rehearses `main`'s scripts against an old tag's package;
+- it installs the pinned CLI through the real `install-msstore.sh`;
+- it runs `test-store-scripts.sh`;
+- it makes **one real `curl` call to an address that can't answer**. That call must fail at
+  the connection, not on an option (the letter's §4.5).
+
+It runs on every tag, through `release.yml`'s call, and on every dispatch. **It must not block
+the build job:** the two jobs are independent.
+
+### 5. Two xtask checks, both in `ci.yml`
+
+**`cargo xtask release-workflow`** parses `.github/workflows/*.yml` and enforces every rule in
+RFC §6.
+- Each rule is falsified by a mutation in its tests. A copy of the file breaks that rule,
+  the check goes red and names the rule.
+- List every mutation in the reply, with the line that caught it.
+
+**`cargo xtask store-key-expiry`** reads `packaging/windows/store-credential-expiry.txt`, which
+holds one line, `2028-12-26`.
+- It fails from 30 days before that date, in UTC, and names the fix: the owner adds a new
+  key in Partner Center, sets the secret, and updates the date.
+- It takes the date to compare as a function argument, so tests can inject one.
+- Test it with `TZ=UTC` and with this machine's zone.
+
+### 6. Documents, in the same commits as the code
+
+- **`threat-model.md` §6:**
+  - rewrite it for the new flow: the credential's path, the tag-only rule, `STORE_PUBLISH`,
+    the pinned and hashed CLI, the SAS handling, and the expiry check;
+  - keep the dated record of the old credential's deletion.
+- **If you add the CLI to the "Dependency surface" table,** check what `audit-deps`'s
+  table-wide version check makes of a row that isn't a crate. Report it.
+- **`release.md`:** add RFC §8's operating rules, F106 (a), F106 (b) and how to watch runs, to
+  the Store step, before the first automated submission exists.
+  - **Leave step 6's manual instructions as they are.** They stay true until the first tag
+    proves the new path, and I rewrite them then.
+- **`testing.md`:** list the two new `ci.yml` steps.
+- **Not `installation.md`, and no CHANGELOG entry.** Nothing changes for users until the
+  proof.
+
+## Required checks
+
+- **Every gate in `ci.yml`**, the xtask's own fmt, clippy and tests, and a YAML parse of
+  every workflow.
+- **The script tests on Linux,** and once more with every fake's output converted to CRLF.
+- **`git grep` must find none of these** in tracked files, outside RFC-105 and this handoff:
+  - `microsoft-store-apppublisher`;
+  - `submission poll`;
+  - `secrets.` inside a `run:` block of the two new jobs;
+  - a person's name, or a URL to the omriss repository.
+- **No CI run.** After my push, I dispatch `store-package.yml` for `0.206.0` from `main`, which
+  rehearses the scripts on Windows.
+
+## Non-change scope
+
+- **Not GitHub's settings.** The environment's rule and the probe are mine, with the owner's
+  go-ahead. `STORE_PUBLISH` is the owner's.
+- **Not RFC-105's text** (mine), and **not `ROADMAP.md`'s statuses** (mine).
+- **Not `aur-publish.yml`** (F277 is separate).
+- **Not `store-build.ps1` or `store-validate.ps1`.**
+- **Not `release.md` step 6's manual text, and not `installation.md`.**
+
+## Reply
+
+`.git-exclude/review-request/243-store-submission.md`, with evidence in `243-evidence/`.
+- **Every log ends with its command's exit status.**
+- **First line:** whether the CLI hash agrees three ways.
