@@ -223,3 +223,54 @@ pushed after the `0.206.0` tag, so `0.206.0`'s `release.yml` is unchanged, as RF
 
 **Reply:** `.git-exclude/review-request/243b-store-submission-round-2.md`, with evidence in
 `243b-evidence/`. For each finding, give the commit hunk and the test or command that shows it.
+
+## Round 3 (2026-12-27, review 405)
+
+**The Windows rehearsal failed.** `store-package.yml` ran for `0.206.0` from `main` at
+`c9bb2efb` (run `52104304186`). The MSIX build, the real CLI download and its hash check, and
+43 script cases passed. **20 `store-submit.sh` cases failed, with one cause:**
+- Git Bash converts an MSYS path such as `/tmp/tmp.…` only when it is a command-line argument
+  or an environment variable.
+- A path written **inside a file**, or pasted **into Python source**, reaches native Windows
+  Python unchanged. Windows has no `/tmp`.
+
+On Linux the two forms are the same string, so the suite passed. **The owner does not set
+`STORE_PUBLISH` until this round is accepted.**
+
+**Start from `main`** (`c9bb2efb` or later). Commit on top. Don't amend.
+
+1. **`store-submit.sh` never gives Python a path inside data.**
+   - Lines 401–409 write `lang<TAB>/full/path` into `notes-manifest`, which `py_ notes` and
+     `py_ compare` then open. The manifest carries only the language codes. Python finds
+     `notes-<lang>.txt` beside the manifest it was given as an argument.
+   - Then check every `py_` subcommand and every file the script writes for Python to read.
+     Each path Python opens must come from its own arguments, not from a file's contents.
+     List what you checked in the reply.
+2. **The harness does the same.** Lines 362 and 366 put `$tmp/sb/update.json` inside
+   `python -c` source. Pass it as an argument (`"$PY" - "$tmp/sb/update.json" <<'PY'` with
+   `sys.argv[1]`). Check the rest of `test-store-scripts.sh` and the fakes for the same thing.
+3. **The script tests run on Windows on every push.**
+   - Add a job to `ci.yml`: `runs-on: windows-latest`, `permissions: contents: read`, no
+     secret, no environment.
+   - It runs `bash packaging/windows/store/test-store-scripts.sh`, plain and with `--crlf`.
+   - This is what would have caught this on the first push, not on the rehearsal after the
+     release. It must pass `cargo xtask release-workflow` unchanged. If a rule there blocks it,
+     say which; don't loosen the rule.
+4. **A Linux reproduction, if it is cheap.** If you find a small way to make Linux behave as
+   Windows does here, add it to the harness and show it failing on `c9bb2efb`. For example, a
+   `PYTHON` wrapper that can reach `$tmp` only through paths rewritten in its arguments. If
+   it isn't cheap, say why in the reply. Item 3's Windows job is then the guard.
+5. **Proof on Windows, before the reply.** You may make **one** scratch branch,
+   `scratch/157-round-3`, holding your round-3 commits on top of `main`.
+   - Dispatch `store-package.yml` on it:
+     `gh workflow run store-package.yml --ref scratch/157-round-3 -f tag=0.206.0`.
+   - Item 3's job needs a push to `main` or a pull request to run, so it can't run there.
+     Run its two commands in the rehearsal's own job, which already does.
+   - Give the run ID. Delete the branch once the run is done, and say so.
+   - Nothing else may be dispatched, and nothing may name `microsoft-store`.
+
+**Reply:** `.git-exclude/review-request/243c-store-submission-round-3.md`, with evidence in
+`243c-evidence/`:
+- for each item, the commit hunk and the test or run that shows it;
+- the Windows run's job and step list, all green;
+- the scratch branch's deletion.
