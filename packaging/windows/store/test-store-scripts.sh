@@ -109,7 +109,7 @@ bad_pin "an asset that is not a .zip: refused" $'version 1.2.3\nasset a.exe\nsha
 bad_pin "a sha256 that is not 64 hex digits: refused" $'version 1.2.3\nasset a.zip\nsha256 abc' "is not 64 lowercase hex digits"
 rm -f "$tmp/im-pin"
 im_out=$(env PIN="$tmp/im-pin" PYTHON="$PY" bash install-msstore.sh "$tmp/im-dest" 2>&1); im_rc=$?
-if [ "$im_rc" -ne 0 ] && printf '%s' "$im_out" | grep -qF "no pin file"; then ok "no pin file: refused"; else fail "no pin file: refused"; echo "$im_out"; fi
+if [ "$im_rc" -ne 0 ] && grep -qF "no pin file" <<<"$im_out"; then ok "no pin file: refused"; else fail "no pin file: refused"; echo "$im_out"; fi
 
 echo "-- store-check.sh"
 sc() { # LABEL want(pass|fail) WORDS SUBCMD ENV...
@@ -341,7 +341,7 @@ sb() { # LABEL want(pass|fail) WORDS ENV... --
   local good=1
   [ "$got" = "$want" ] || good=0
   [ -z "$words" ] || grep -qF -- "$words" "$tmp/sb/out" || good=0
-  if grep -v '^::add-mask::' "$tmp/sb/out" | grep -qE 'SIGSECRET|store\.(example|invalid)/blob'; then good=0; echo "(the upload address was printed)"; fi
+  if grep -qE 'SIGSECRET|store\.(example|invalid)/blob' < <(grep -v '^::add-mask::' "$tmp/sb/out"); then good=0; echo "(the upload address was printed)"; fi
   if [ $good = 1 ]; then [ $sb_say = 1 ] && ok "$label"; else sb_bad=$((sb_bad + 1)); [ $sb_say = 1 ] && { fail "$label (wanted $want${words:+ saying '$words'}, got $got)"; cat "$tmp/sb/out"; }; fi
 }
 sb_no() { sb_ok "$1" "! grep -q '$2' \"\$tmp/sb/log\""; }
