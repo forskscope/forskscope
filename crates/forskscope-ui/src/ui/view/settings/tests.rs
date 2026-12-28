@@ -12,10 +12,7 @@ use forskscope_desktop::persist::schema::settings::runtime::{
 };
 use forskscope_desktop::persist::schema::settings::{PersistedSettings, SettingsRepository};
 
-use super::{
-    build_save_payload, load_settings, persist_settings, recovery_modal, repository_for_load,
-    reset_settings,
-};
+use super::{build_save_payload, load_settings, persist_settings, recovery_modal, reset_settings};
 use crate::state::{AppSettings, ConfigRootOverrideGuard, Modal};
 
 fn temp_path(tag: &str) -> PathBuf {
@@ -24,114 +21,47 @@ fn temp_path(tag: &str) -> PathBuf {
     dir.join("settings.json")
 }
 
-// ── F246 (handoff 130): repository_for_load relocates settings.json from
-//    its pre-0.204.0 misplaced location ─────────────────────────────────
+// ── F246's relocation is removed (F248, RFC-076's 2026-12-28 amendment) ──
 
 fn config_root(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("fsk-ui-settings-f246-{tag}-{}", std::process::id()))
 }
 
-/// `0.200.0`–`0.203.x` never wrote to the correct path at all — only
-/// misplaced. Writable: moved into place, and read from there.
+/// 0.207.0 onward, a settings file left behind in the pre-0.204.0 doubled
+/// `forskscope/forskscope/` folder is never read, moved, or written to —
+/// the app starts exactly as it would on a genuine first run, and the
+/// doubled folder's own file is left exactly as it was.
 #[test]
-fn repository_for_load_moves_a_settings_file_found_only_at_the_misplaced_path() {
-    let root = config_root("only-misplaced");
+fn a_settings_file_in_the_doubled_folder_is_never_read_moved_or_written() {
+    let root = config_root("doubled-folder-ignored");
     let _ = fs::remove_dir_all(&root);
-    let misplaced_dir = root.join("forskscope");
-    fs::create_dir_all(&misplaced_dir).unwrap();
-    SettingsRepository::new(misplaced_dir.join("settings.json"))
+    let doubled_dir = root.join("forskscope");
+    fs::create_dir_all(&doubled_dir).unwrap();
+    SettingsRepository::new(doubled_dir.join("settings.json"))
         .save(&PersistedSettings {
             context_lines: 15,
             ..PersistedSettings::default()
         })
         .unwrap();
+    let doubled_bytes = fs::read(doubled_dir.join("settings.json")).unwrap();
     let _guard = ConfigRootOverrideGuard::set(root.clone());
 
-    let repo = repository_for_load(true);
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(value.context_lines, 15),
-        other => panic!("expected Current, got {other:?}"),
-    }
-    assert!(
-        root.join("settings.json").exists(),
-        "the misplaced file must have been moved into the correct path"
+    let (_settings, resolution, _initial_system_color_scheme) = load_settings(&super::repository());
+
+    assert_eq!(
+        resolution.outcome,
+        SettingsRuntimeOutcome::Fresh,
+        "the correct path has no file, so this must resolve exactly as a first run would -\
+         the doubled folder must never be consulted"
     );
-    assert!(
-        !misplaced_dir.exists(),
-        "the empty misplaced folder must be removed"
-    );
-}
-
-/// Both exist: the misplaced file (written by `0.200.0`–`0.203.x`, which
-/// never read the correct one back) wins; the file it replaces is kept,
-/// not deleted.
-#[test]
-fn repository_for_load_prefers_the_misplaced_settings_file_when_both_exist() {
-    let root = config_root("both");
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).unwrap();
-    SettingsRepository::new(root.join("settings.json"))
-        .save(&PersistedSettings {
-            context_lines: 3,
-            ..PersistedSettings::default()
-        })
-        .unwrap();
-    let misplaced_dir = root.join("forskscope");
-    fs::create_dir_all(&misplaced_dir).unwrap();
-    SettingsRepository::new(misplaced_dir.join("settings.json"))
-        .save(&PersistedSettings {
-            context_lines: 12,
-            ..PersistedSettings::default()
-        })
-        .unwrap();
-    let _guard = ConfigRootOverrideGuard::set(root.clone());
-
-    let repo = repository_for_load(true);
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(
-            value.context_lines, 12,
-            "the misplaced (more recent) file must win"
-        ),
-        other => panic!("expected Current, got {other:?}"),
-    }
-    let backup_repo = SettingsRepository::new(root.join("settings.json.before-0.204"));
-    match backup_repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(
-            value.context_lines, 3,
-            "the replaced file must be preserved, not discarded"
-        ),
-        other => panic!("expected the backup to still load as Current, got {other:?}"),
-    }
-}
-
-/// Read-only Portable (RFC-091 §2): the misplaced file is read from —
-/// the rule still applies — but nothing on disk is written.
-#[test]
-fn repository_for_load_reads_the_misplaced_settings_file_without_writing_when_read_only() {
-    let root = config_root("read-only");
-    let _ = fs::remove_dir_all(&root);
-    let misplaced_dir = root.join("forskscope");
-    fs::create_dir_all(&misplaced_dir).unwrap();
-    SettingsRepository::new(misplaced_dir.join("settings.json"))
-        .save(&PersistedSettings {
-            context_lines: 17,
-            ..PersistedSettings::default()
-        })
-        .unwrap();
-    let _guard = ConfigRootOverrideGuard::set(root.clone());
-
-    let repo = repository_for_load(false);
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(value.context_lines, 17),
-        other => panic!("expected Current, got {other:?}"),
-    }
     assert!(
         !root.join("settings.json").exists(),
-        "read-only must never write the correct path"
+        "nothing must ever be written to the correct path by resolving alone"
     );
-    assert!(
-        misplaced_dir.join("settings.json").exists(),
-        "read-only must never remove the source"
+    assert_eq!(
+        fs::read(doubled_dir.join("settings.json")).unwrap(),
+        doubled_bytes,
+        "the doubled folder's own file must be left exactly as it was"
     );
 }
 

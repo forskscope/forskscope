@@ -20,8 +20,8 @@ use forskscope_desktop::persist::schema::session::{
 };
 
 use super::{
-    build_save_payload, load_session, persist_session, recovery_modal, repository_for_load,
-    request_close_file_tab, reset_session, restore_tabs, save_session_if_allowed, set_active_tab,
+    build_save_payload, load_session, persist_session, recovery_modal, request_close_file_tab,
+    reset_session, restore_tabs, save_session_if_allowed, set_active_tab,
 };
 use crate::state::{ConfigRootOverrideGuard, Modal, with_test_store};
 
@@ -591,8 +591,7 @@ fn request_close_file_tab_asks_first_when_dirty() {
     });
 }
 
-// ── F246 (handoff 130): repository_for_load relocates session.json from
-//    its pre-0.204.0 misplaced location ─────────────────────────────────
+// ── F246's relocation is removed (F248, RFC-076's 2026-12-28 amendment) ──
 
 fn config_root(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("fsk-ui-session-f246-{tag}-{}", std::process::id()))
@@ -608,102 +607,37 @@ fn session_with(marker: &str) -> PersistedSession {
     }
 }
 
-/// `0.200.0`–`0.203.x` never wrote to the correct path at all — only
-/// misplaced. Writable: moved into place, and read from there.
+/// 0.207.0 onward, a session file left behind in the pre-0.204.0 doubled
+/// `forskscope/forskscope/` folder is never read, moved, or written to —
+/// the app starts exactly as it would on a genuine first run, and the
+/// doubled folder's own file is left exactly as it was.
 #[test]
-fn repository_for_load_moves_a_session_file_found_only_at_the_misplaced_path() {
-    let root = config_root("only-misplaced");
+fn a_session_file_in_the_doubled_folder_is_never_read_moved_or_written() {
+    let root = config_root("doubled-folder-ignored");
     let _ = fs::remove_dir_all(&root);
-    let misplaced_dir = root.join("forskscope");
-    fs::create_dir_all(&misplaced_dir).unwrap();
-    SessionRepository::new(misplaced_dir.join("session.json"))
-        .save(&session_with("misplaced-only"))
+    let doubled_dir = root.join("forskscope");
+    fs::create_dir_all(&doubled_dir).unwrap();
+    SessionRepository::new(doubled_dir.join("session.json"))
+        .save(&session_with("doubled-folder"))
         .unwrap();
+    let doubled_bytes = fs::read(doubled_dir.join("session.json")).unwrap();
     let _guard = ConfigRootOverrideGuard::set(root.clone());
 
-    let repo = repository_for_load(true);
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(
-            value.tabs[0].left,
-            PathBuf::from("/misplaced-only/left.txt")
-        ),
-        other => panic!("expected Current, got {other:?}"),
-    }
-    assert!(
-        root.join("session.json").exists(),
-        "the misplaced file must have been moved into the correct path"
+    let resolved = load_session(&super::repository());
+
+    assert_eq!(
+        resolved.outcome,
+        SessionRuntimeOutcome::Fresh,
+        "the correct path has no file, so this must resolve exactly as a first run would -\
+         the doubled folder must never be consulted"
     );
-    assert!(
-        !misplaced_dir.exists(),
-        "the empty misplaced folder must be removed"
-    );
-}
-
-/// Both exist: the misplaced file (written by `0.200.0`–`0.203.x`, which
-/// never read the correct one back) wins; the file it replaces is kept,
-/// not deleted.
-#[test]
-fn repository_for_load_prefers_the_misplaced_session_file_when_both_exist() {
-    let root = config_root("both");
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).unwrap();
-    SessionRepository::new(root.join("session.json"))
-        .save(&session_with("old-correct"))
-        .unwrap();
-    let misplaced_dir = root.join("forskscope");
-    fs::create_dir_all(&misplaced_dir).unwrap();
-    SessionRepository::new(misplaced_dir.join("session.json"))
-        .save(&session_with("newer-misplaced"))
-        .unwrap();
-    let _guard = ConfigRootOverrideGuard::set(root.clone());
-
-    let repo = repository_for_load(true);
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(
-            value.tabs[0].left,
-            PathBuf::from("/newer-misplaced/left.txt"),
-            "the misplaced (more recent) file must win"
-        ),
-        other => panic!("expected Current, got {other:?}"),
-    }
-    let backup_repo = SessionRepository::new(root.join("session.json.before-0.204"));
-    match backup_repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(
-            value.tabs[0].left,
-            PathBuf::from("/old-correct/left.txt"),
-            "the replaced file must be preserved, not discarded"
-        ),
-        other => panic!("expected the backup to still load as Current, got {other:?}"),
-    }
-}
-
-/// Read-only Portable (RFC-091 §2): the misplaced file is read from —
-/// the rule still applies — but nothing on disk is written.
-#[test]
-fn repository_for_load_reads_the_misplaced_session_file_without_writing_when_read_only() {
-    let root = config_root("read-only");
-    let _ = fs::remove_dir_all(&root);
-    let misplaced_dir = root.join("forskscope");
-    fs::create_dir_all(&misplaced_dir).unwrap();
-    SessionRepository::new(misplaced_dir.join("session.json"))
-        .save(&session_with("read-only-misplaced"))
-        .unwrap();
-    let _guard = ConfigRootOverrideGuard::set(root.clone());
-
-    let repo = repository_for_load(false);
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(
-            value.tabs[0].left,
-            PathBuf::from("/read-only-misplaced/left.txt")
-        ),
-        other => panic!("expected Current, got {other:?}"),
-    }
     assert!(
         !root.join("session.json").exists(),
-        "read-only must never write the correct path"
+        "nothing must ever be written to the correct path by resolving alone"
     );
-    assert!(
-        misplaced_dir.join("session.json").exists(),
-        "read-only must never remove the source"
+    assert_eq!(
+        fs::read(doubled_dir.join("session.json")).unwrap(),
+        doubled_bytes,
+        "the doubled folder's own file must be left exactly as it was"
     );
 }

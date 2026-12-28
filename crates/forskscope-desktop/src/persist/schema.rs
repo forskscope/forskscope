@@ -42,7 +42,6 @@
 //! of these fields, that change reintroduces the exact silent-reset
 //! behaviour this module exists to remove — reconsider before doing that.
 
-pub mod relocate;
 mod repository;
 pub mod session;
 pub mod settings;
