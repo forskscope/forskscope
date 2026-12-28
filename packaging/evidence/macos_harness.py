@@ -1658,15 +1658,28 @@ def p12(binary, break_mode=False):
                 print(f"FAIL: could not select Language=日本語: {r}", file=sys.stderr)
                 return 1
             time.sleep(0.5)
+            # The dialog turns Japanese the moment 日本語 is selected - the
+            # popup itself is now named "言語", not "Language" (the
+            # architect's own 0.206.0 dispatch, run `52296572245`: looking
+            # it up by "Language" here found NOT_FOUND). Everything else
+            # found in this same launch, after this point, is looked up by
+            # its Japanese name too (dump the AX tree once if a lookup
+            # ever fails, rather than guess at another English name).
             r = poll_ui(
                 "get_value_by_name",
                 "AXPopUpButton",
-                "Language",
+                "言語",
                 predicate=lambda r: r == "VALUE: 日本語",
                 timeout=10,
             )
             if r != "VALUE: 日本語":
-                print(f"FAIL: Language popup does not read back 日本語: {r}", file=sys.stderr)
+                # `dump_roles`'s bulk tree dump is a documented dead end on
+                # this exact view (`recon_settings`'s own doc: "AppleEvent
+                # handler failed (-10000)" on the Settings view specifically)
+                # - not called here; `r` above is already the real value
+                # this lookup found (or NOT_FOUND), which is the only
+                # reliable diagnostic this harness has for this view.
+                print(f"FAIL: Language popup ('言語') does not read back 日本語: {r}", file=sys.stderr)
                 return 1
 
             # Settings' own Close button is now rendered in Japanese.
@@ -3345,9 +3358,17 @@ def recon_p03_scroll(binary, break_mode=False):
 EXPECTED_GATEKEEPER_MESSAGE_UNSIGNED = (
     '"ForskScope" is damaged and can\'t be opened. You should move it to the Trash.'
 )
-EXPECTED_GATEKEEPER_MESSAGE_SIGNED = (
-    '"ForskScope" Not Opened. Apple could not verify "ForskScope" is free of '
-    "malware that may harm your Mac or compromise your privacy."
+# From 0.206.0 the real dialog renders the title and the body as two
+# separate static-text elements (two lines in
+# `_dump_core_services_ui_agent_dialog_texts`'s own one-per-line dump,
+# confirmed live in run `52296545683`) - joined with ". " as one sentence
+# below, that joined form never matches either line exactly. The guide
+# still quotes them as one sentence (fine for a reader); only this
+# harness's own check needs the two parts kept apart.
+EXPECTED_GATEKEEPER_TITLE_SIGNED = '"ForskScope" Not Opened'
+EXPECTED_GATEKEEPER_BODY_SIGNED = (
+    'Apple could not verify "ForskScope" is free of malware that may harm '
+    "your Mac or compromise your privacy."
 )
 
 
@@ -3382,17 +3403,21 @@ def _expected_gatekeeper_message(binary):
     """Reads the binary's own `--version` (via `run_diagnostics`, the
     same source `p01` already trusts for this) rather than taking a tag
     as a separate argument - the build under test is the single source
-    of truth for which message it should produce."""
+    of truth for which message it should produce.
+
+    Below 0.206.0: one message, checked as a substring (unchanged).
+    0.206.0 and later: a `(title, body)` pair, checked as two separate
+    exact lines - see `EXPECTED_GATEKEEPER_TITLE_SIGNED`'s own doc.
+    """
     code, out, _err = run_diagnostics(binary)
     version_str = ""
     if code == 0 and out:
         first_line = out.splitlines()[0]
         version_str = first_line.removeprefix("ForskScope ").strip()
     signed_release = _version_tuple(version_str) >= (0, 206, 0)
-    return (
-        EXPECTED_GATEKEEPER_MESSAGE_SIGNED if signed_release else EXPECTED_GATEKEEPER_MESSAGE_UNSIGNED,
-        version_str,
-    )
+    if signed_release:
+        return (EXPECTED_GATEKEEPER_TITLE_SIGNED, EXPECTED_GATEKEEPER_BODY_SIGNED), version_str
+    return EXPECTED_GATEKEEPER_MESSAGE_UNSIGNED, version_str
 
 
 def _click_core_services_ui_agent_button(button_name, timeout=20):
@@ -3515,18 +3540,37 @@ def f46_gatekeeper(binary, break_mode=False):
             break
         time.sleep(0.5)
 
-    normalized_expected = _normalize_gatekeeper_text(expected_message)
-    normalized_dialog_text = _normalize_gatekeeper_text(dialog_text)
-    if normalized_expected not in normalized_dialog_text:
-        print(
-            f"FAIL: Gatekeeper's dialog did not show the guide's message.\n"
-            f"  expected (normalized): {normalized_expected!r}\n"
-            f"  dialog text: {dialog_text!r}",
-            file=sys.stderr,
-        )
-        _macos_stop_new_pids(before_quarantined)
-        return 1
-    print(f"OK: dialog text matches the guide: {dialog_text!r}")
+    if isinstance(expected_message, tuple):
+        expected_title, expected_body = expected_message
+        normalized_title = _normalize_gatekeeper_text(expected_title)
+        normalized_body = _normalize_gatekeeper_text(expected_body)
+        dialog_lines = [_normalize_gatekeeper_text(line) for line in dialog_text.splitlines()]
+        title_found = normalized_title in dialog_lines
+        body_found = normalized_body in dialog_lines
+        if not (title_found and body_found):
+            print(
+                f"FAIL: Gatekeeper's dialog did not show the title and body as two exact lines.\n"
+                f"  expected title (normalized): {normalized_title!r} (found={title_found})\n"
+                f"  expected body (normalized): {normalized_body!r} (found={body_found})\n"
+                f"  dialog lines: {dialog_lines!r}",
+                file=sys.stderr,
+            )
+            _macos_stop_new_pids(before_quarantined)
+            return 1
+        print(f"OK: dialog shows the title and body as two exact lines: {dialog_lines!r}")
+    else:
+        normalized_expected = _normalize_gatekeeper_text(expected_message)
+        normalized_dialog_text = _normalize_gatekeeper_text(dialog_text)
+        if normalized_expected not in normalized_dialog_text:
+            print(
+                f"FAIL: Gatekeeper's dialog did not show the guide's message.\n"
+                f"  expected (normalized): {normalized_expected!r}\n"
+                f"  dialog text: {dialog_text!r}",
+                file=sys.stderr,
+            )
+            _macos_stop_new_pids(before_quarantined)
+            return 1
+        print(f"OK: dialog text matches the guide: {dialog_text!r}")
 
     click_r = _click_core_services_ui_agent_button("Cancel")
     print(f"click Cancel: {click_r!r}")

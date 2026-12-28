@@ -3382,8 +3382,13 @@ def p12(binary, break_mode=False):
             # ComboBox mapping - _combo_shows checks every readback
             # source select_dropdown() itself accepts as evidence of a
             # real change, for the same reason.
-            if not _combo_shows(theme_combo, "Light"):
-                print(f"FAIL: restored Theme combobox does not show Light: {_combo_readback(theme_combo)!r}", file=sys.stderr)
+            # The persisted language is Japanese now, so the Theme
+            # combobox's own option text reads back in Japanese too, the
+            # same way its label does two lines up (the architect's own
+            # 0.206.0 dispatch, run `52296602193`: checking for "Light"
+            # here found "ライト" instead and failed).
+            if not _combo_shows(theme_combo, "ライト"):
+                print(f"FAIL: restored Theme combobox does not show ライト: {_combo_readback(theme_combo)!r}", file=sys.stderr)
                 return 1
             if not _combo_shows(lang_combo, "日本語"):
                 print(f"FAIL: restored Language combobox does not show 日本語: {_combo_readback(lang_combo)!r}", file=sys.stderr)
@@ -3816,9 +3821,16 @@ def p07(binary, break_mode=False):
                 if not wait_for_tokens(win, ["browse"], timeout_s=READY_TIMEOUT_S)[0]:
                     print('FAIL: left pane did not navigate up to show "browse" as a row', file=sys.stderr)
                     return 1
-                back_buttons = [b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "←"]
+                # Back is also found by its real accessible name now
+                # (`dir_pane.rs`'s `aria_label`, "Back") - the same fix
+                # Up already got above; the architect's own 0.206.0
+                # dispatch (run `52296629123`) found no button by "←"
+                # for the identical reason.
+                back_buttons = [
+                    b for b in win.descendants(control_type="Button") if (b.window_text() or "") == "Back"
+                ]
                 if not back_buttons or not is_enabled(back_buttons[0]):
-                    print('FAIL: "Back" (←) button is not enabled after navigating - history was not recorded', file=sys.stderr)
+                    print('FAIL: "Back" button is not enabled after navigating - history was not recorded', file=sys.stderr)
                     return 1
                 invoke(back_buttons[0])
                 ok, _texts, missing = wait_for_tokens(win, ["left_root", "right_root"], timeout_s=READY_TIMEOUT_S)
