@@ -140,3 +140,30 @@ so that no commit leaves the suite red.
 - for each item, its commit hunk, and the test or command that shows it;
 - the `git grep` list from item 6;
 - the test-name diff.
+
+## Round 2 (2026-12-28, review 407)
+
+**Round 1 is accepted and pushed.** The architect's own commit adds two guide notes: a
+portable copy's doubled folder, and getting an old file back after **Reset**. Three small
+items remain, all before the `0.207.0` evidence run. Start from `main`. Commit on top. Don't
+amend.
+
+1. **The new dialog text, through the real catalog, in both languages.** Item 2 asked for
+   English and Japanese. Today only `ui-logic`'s English body is checked (`contains("0.165.0")`).
+   - Add a test in `recovery.rs`: `settings_dialog_text` and `session_dialog_text` for
+     `CorruptPreserved { detail: Unversioned }`, in `Lang::En` and `Lang::Ja`.
+   - It asserts the title, the key, and that the key renders through the real table to the
+     RFC's exact sentence.
+   - Never a copy of the catalog inside the test.
+   - Show it failing once, by renaming the key in one catalog, then restore the key.
+2. **P08's first check tells `Unversioned` from any other `Corrupt` file,** on all three
+   platforms. Today it waits for the shared title, *… file could not be read*, which a
+   generic corrupt file also shows.
+   - Wait for a fragment of the new body as well (English: `0.165.0 or earlier`).
+   - `--break` must still fail for its own reason.
+3. **P08's first check reads the bytes after a clean close, not a kill.** The Linux harness
+   calls `terminate(proc)` and then compares. A clean close (the P14 path) is the one that
+   would save on the way out. Do the same on macOS and Windows if they kill too.
+
+**Reply:** `.git-exclude/review-request/244b-f248-round-2.md`, with evidence in
+`244b-evidence/`.
