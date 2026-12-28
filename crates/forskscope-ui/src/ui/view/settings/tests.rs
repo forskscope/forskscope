@@ -273,6 +273,45 @@ fn a_corrupt_file_does_not_get_the_fresh_install_system_default() {
     );
 }
 
+// ── F248 precondition (RFC-076 amendment, 2026-12-28): proven before the
+//    v0 import comes out ──────────────────────────────────────────────────
+
+/// F248's own removal rule: fix this first, before removing anything. A
+/// settings file this build already cannot read — valid JSON, no
+/// `schema_name`, and not the legacy v0 shape either — must reach
+/// `CorruptPreserved` through the exact loader `App` calls, with its bytes
+/// unchanged after the load (a start-and-quit) and `write_disabled` set, so
+/// nothing downstream saves over it unless the user explicitly resets. This
+/// must pass on today's code — it is not new behavior, only the thing
+/// F248's `Unversioned` case (added next) also has to keep true.
+#[test]
+fn a_file_this_build_cannot_read_reaches_corrupt_preserved_with_bytes_unchanged() {
+    let path = temp_path("precondition-unreadable");
+    let raw: &[u8] = br#"{"totally":"unrelated","shape":true}"#;
+    fs::write(&path, raw).unwrap();
+    let repo = SettingsRepository::new(path.clone());
+
+    let (_settings, resolution, _initial_system_color_scheme) = load_settings(&repo);
+
+    assert!(
+        matches!(
+            resolution.outcome,
+            SettingsRuntimeOutcome::CorruptPreserved { .. }
+        ),
+        "expected CorruptPreserved, got {:?}",
+        resolution.outcome
+    );
+    assert!(
+        resolution.write_disabled,
+        "every save call site gates on this; it must hold so nothing saves over the file"
+    );
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        raw,
+        "the load itself must not touch the file's bytes"
+    );
+}
+
 #[test]
 fn load_settings_round_trips_through_persist_settings() {
     let path = temp_path("round-trip");

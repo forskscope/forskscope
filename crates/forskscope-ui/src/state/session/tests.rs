@@ -340,6 +340,62 @@ fn future_version_session_stays_byte_identical_through_a_disabled_save() {
     );
 }
 
+// ── F248 precondition (RFC-076 amendment, 2026-12-28): proven before the
+//    v0 import comes out ──────────────────────────────────────────────────
+
+/// F248's own removal rule: fix this first, before removing anything. A
+/// session file this build already cannot read — valid JSON, no
+/// `schema_name`, and not the legacy v0 shape either — must reach
+/// `CorruptPreserved` through the exact loader `App` calls, with its bytes
+/// unchanged after the load (a start-and-quit), and a save attempt (tabs
+/// open, as a real launch would trigger) must stay a deliberate no-op, not
+/// silently overwrite it. This must pass on today's code — it is not new
+/// behavior, only the thing F248's `Unversioned` case (added next) also has
+/// to keep true.
+#[test]
+fn a_file_this_build_cannot_read_reaches_corrupt_preserved_with_bytes_unchanged() {
+    let path = temp_path("precondition-unreadable");
+    let raw = r#"{"totally":"unrelated","shape":true}"#;
+    fs::write(&path, raw).unwrap();
+    let repo = SessionRepository::new(path.clone());
+
+    let resolution = load_session(&repo);
+    assert!(
+        matches!(
+            resolution.outcome,
+            SessionRuntimeOutcome::CorruptPreserved { .. }
+        ),
+        "expected CorruptPreserved, got {:?}",
+        resolution.outcome
+    );
+    assert!(
+        resolution.write_disabled,
+        "every save call site gates on this; it must hold so nothing saves over the file"
+    );
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        raw,
+        "the load itself must not touch the file's bytes"
+    );
+
+    let pairs = vec![(Some(PathBuf::from("/left")), Some(PathBuf::from("/right")))];
+    let result = save_session_if_allowed(
+        resolution.write_disabled,
+        &build_save_payload(&pairs, None),
+        &repo,
+    );
+    assert_eq!(
+        result,
+        Ok(()),
+        "a disabled write is a deliberate no-op, not a failure"
+    );
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        raw,
+        "a write-disabled source must stay byte-identical even with tabs open"
+    );
+}
+
 // ── RFC-076 patch 6: reset_session / recovery_modal ────────────────────────
 
 fn resolution(outcome: SessionRuntimeOutcome) -> SessionRuntimeResolution {
