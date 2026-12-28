@@ -167,3 +167,6 @@ amend.
 
 **Reply:** `.git-exclude/review-request/244b-f248-round-2.md`, with evidence in
 `244b-evidence/`.
+
+**Round 2 accepted 2026-12-28 (review 408).** Handoff 158 is complete. P08's changed first
+check runs for the first time in `0.207.0`'s evidence runs.
