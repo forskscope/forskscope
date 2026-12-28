@@ -359,9 +359,10 @@ sb "two languages, attempt 1, nothing pending: committed" pass "the submission i
 # the fake - on Windows, MSYS converts it to a native path when the fake
 # forks into native python.exe, the same as it would for the real CLI.
 # Comparing it byte for byte would bake in Linux's own path shape, so the
-# msix argument itself is normalized out on both sides before comparing.
+# log's msix argument is cut down to its file name, which must still be
+# the package the script was given (review 406).
 sb_ok "the CLI is asked, in this order: apps get, publish, get, apps get, update, get, (upload), apps get, commit, get, get" \
-  '[ "$(sed -E "s/^curl .*/curl/; s/^publish .* -id/publish MSIX -id/" "$tmp/sb/log")" = "$(printf "apps get 9ABC\npublish MSIX -id 9ABC --noCommit\nsubmission get 9ABC\napps get 9ABC\nsubmission update 9ABC -\nsubmission get 9ABC\ncurl\napps get 9ABC\nsubmission publish 9ABC\nsubmission get 9ABC\nsubmission get 9ABC")" ]'
+  '[ "$(sed -E "s/^curl .*/curl/; s/^publish .*forskscope-0\.19\.1\.msix -id/publish forskscope-0.19.1.msix -id/" "$tmp/sb/log")" = "$(printf "apps get 9ABC\npublish forskscope-0.19.1.msix -id 9ABC --noCommit\nsubmission get 9ABC\napps get 9ABC\nsubmission update 9ABC -\nsubmission get 9ABC\ncurl\napps get 9ABC\nsubmission publish 9ABC\nsubmission get 9ABC\nsubmission get 9ABC")" ]'
 sb_ok "the en-us notes read the template, filled in" '"$PY" -I -c "
 import json, sys
 d = json.load(open(sys.argv[1], encoding=\"ascii\"))
