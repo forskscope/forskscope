@@ -165,3 +165,8 @@ launched with the two folders as CLI arguments.
 name in the review, and read each run's binary line first.
 
 **Reply:** `.git-exclude/review-request/245b-f276-round-2.md`. The two runs go in `245c`.
+
+**Round 2 accepted (review 411).** The tests are on `main`, and so is `f276inuse` (`ede590ba`).
+**Dispatch it now,** normal and `--break`, on
+`build_ref=ede590ba57c3f3f7f8f7a33d45fc3ecef35ecd89`. Read each run's binary line first.
+**Reply:** `245c`.

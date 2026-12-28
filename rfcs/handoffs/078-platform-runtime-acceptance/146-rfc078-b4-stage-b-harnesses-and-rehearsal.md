@@ -2716,3 +2716,40 @@ then the eight runs in a second reply, `235bg`.
 
 **Reply 235bf accepted (review 409),** and `de8e4e2d` is on `main`. Dispatch the eight runs now,
 as item 2 says, on `tag=0.206.0`. **Reply:** `235bg`.
+
+## The `0.206.0` runs, round 2 (2026-12-29, after reply 235bg and review 412)
+
+**Windows `p12` is proven:** `52314676683` passes, and `52314688207` (`--break`) fails at its
+own label. The other three each stop at a later harness check. **Handoff 146 stays open** until
+B4 is done. It isn't closed.
+
+### 1. Three fixes, one `test:` commit
+
+1. **macOS `f46_gatekeeper`: the button.** From `0.206.0` on, click **Done**; below it, keep
+   **Cancel**. Choose it by the binary's version, the same way the message is chosen. These are
+   the guide's words (`installation.md:168` and `:177`).
+   - If **Done** isn't found either, print the dialog's button names in the failure (the
+     `CoreServicesUIAgent` window's `AXButton` titles). Don't try other names.
+2. **macOS `p12`: the restored Theme value.** After the restart, expect `ナイト` (normal) and
+   `ライト` (`--break`), the catalog's `theme-choice-night` and `theme-choice-light`. Sweep that
+   launch for every other value read back in English.
+3. **Windows `p07`: the pick step.** Review 412 shows Back passed. The failure is the pick
+   after it: the footer still says "Select a file or directory on each side to compare".
+   - **Find each row by its exact name inside its own pane** (`left_root, …` in the left pane,
+     `right_root, …` in the right), not by the first element containing `left_root`. Then
+     select it.
+   - **Check that the footer shows both chosen** before Compare.
+   - **Find Compare by its exact name.**
+   - **Check what the pick needs** (selection or invoke) against how `f257` already handles
+     Windows rows. Don't guess.
+
+**Don't change what a case asserts,** only how it finds and clicks.
+
+### 2. Dispatch after I push
+
+Six runs, on `tag=0.206.0`: macOS `f46_gatekeeper`, macOS `p12` and Windows `p07`, each
+normal and `--break`. If a macOS run isn't acquired by a
+runner, rerun it with `gh run rerun --failed`.
+
+**Reply:** `.git-exclude/review-request/235bh-0206-evidence-round-2.md` for the commit, and
+`235bi` for the runs.
