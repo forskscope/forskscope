@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Deep Compare says why a file couldn't be read, as the Explorer does (F276).
+
 ### Removed
 
 - **A settings or session file written by 0.165.0 or earlier is no longer

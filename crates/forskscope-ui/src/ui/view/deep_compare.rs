@@ -13,8 +13,11 @@ use dioxus::prelude::*;
 
 use forskscope_compare::IgnoreRules;
 use forskscope_compare::dir::{
-    DigestOutcome, RecEntry, RecStatus, file_digest_equal_with_cancel,
+    DigestOutcome, ErrorSide, RecEntry, RecStatus, file_digest_equal_with_cancel,
     list_recursive_for_display_with_rules,
+};
+use forskscope_ui_logic::explore::failed_row::{
+    classify_error_kind, classify_error_side, failed_row_catalog_id, side_catalog_id,
 };
 use forskscope_ui_logic::{DeepCompareSummary, DeepFilter, apply_filter};
 
@@ -145,6 +148,18 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
     // than only the `selected` signal.
     let row_handles: Signal<std::collections::HashMap<PathBuf, std::rc::Rc<MountedData>>> =
         use_signal(std::collections::HashMap::new);
+    // F276 (RFC-080's 2026-12-28 amendment): a phase-2 digest error's
+    // kind+side, keyed by `rel_path` - kept outside `entries` rather than
+    // on `RecEntry`/`RecStatus` themselves (the amendment's own point:
+    // `RecStatus` is `Copy`, and a comparison report prints its word, so
+    // neither can carry this without leaking it there too). Written only
+    // under `apply_epoch_result`'s own stamp/epoch guard, and cleared
+    // whenever phase 1 replaces the whole entry list (a new scan, or
+    // re-running Compare on the same roots) - a reason keyed by a
+    // `rel_path` from a previous run must never survive to describe a
+    // different run's row.
+    let failed_reasons: Signal<std::collections::HashMap<PathBuf, FailedRowReason>> =
+        use_signal(std::collections::HashMap::new);
     let mut store = use_context::<Store>();
     // F78: owns the generation guard, the cancellation token shared by
     // both phases, and the concurrency bound this view already had -
@@ -162,6 +177,7 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
         let mut scan = scanning;
         let mut tc = total_common;
         let mut comp = computed;
+        let mut reasons = failed_reasons;
 
         // Read the same way the Explorer reads them (`explorer.rs`), from the
         // current settings each time, not captured at mount.
@@ -238,6 +254,10 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
 
             tc.set(pairs.len());
             ent.set(initial);
+            // F276: the whole list was just replaced - any reason kept
+            // from a previous run (a prior scan of these same roots)
+            // must not outlive it.
+            reasons.write().clear();
             scan.set(false);
 
             // Phase 2: digest tasks, bounded by the epoch's semaphore
@@ -246,9 +266,15 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
             for (rel, lp, rp) in pairs {
                 let mut e2 = ent;
                 let mut cp2 = comp;
+                let mut reasons2 = reasons;
                 let file_token = token.clone();
                 let sem2 = sem.clone();
                 let epoch_signal = digest_epoch;
+                // F276: kept for `classify_error_side` after `lp`/`rp` are
+                // moved into the blocking closure below - "the exact two
+                // paths passed to that pair's digest" (handoff 159).
+                let lp_for_side = lp.clone();
+                let rp_for_side = rp.clone();
                 spawn(async move {
                     // Acquired here, inside the task, never held across an
                     // await beforehand.
@@ -257,10 +283,30 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
                         file_digest_equal_with_cancel(&lp, &rp, &file_token)
                     })
                     .await;
+                    // F276: classified from the raw error before
+                    // `digest_task_status` consumes `outcome` below -
+                    // `digest_task_status` itself only turns the result
+                    // into a verdict (or none), and never had the paths
+                    // needed to classify the side.
+                    let reason = match &outcome {
+                        Ok(Err(err)) => Some(FailedRowReason {
+                            kind: classify_error_kind(err),
+                            side: classify_error_side(err, &lp_for_side, &rp_for_side),
+                        }),
+                        _ => None,
+                    };
                     let Some(status) = digest_task_status(outcome) else {
                         return;
                     };
-                    apply_epoch_result(&mut e2.write(), &rel, status, stamp, &epoch_signal.read());
+                    apply_epoch_result(
+                        &mut e2.write(),
+                        &mut reasons2.write(),
+                        &rel,
+                        status,
+                        reason,
+                        stamp,
+                        &epoch_signal.read(),
+                    );
                     let next = *cp2.read() + 1;
                     cp2.set(next);
                 });
@@ -472,6 +518,9 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
                             // same row must read "Not compared", not
                             // "Comparing…".
                             in_progress: row_in_progress(state, in_flight),
+                            // F276: looked up here, not re-derived inside
+                            // `DeepRow` - the map lives on this component.
+                            reason: failed_reasons.read().get(&entry.rel_path).copied(),
                             selected, row_handles,
                             prev: (idx > 0).then(|| visible[idx - 1].rel_path.clone()),
                             next: visible.get(idx + 1).map(|e| e.rel_path.clone()),
@@ -494,6 +543,31 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
 // `left_root`/`right_root` as props here removes the substitution and the
 // gate it required - the roots are now always present, so there is nothing
 // left to gate on.
+/// F276 (RFC-080's 2026-12-28 amendment): a Deep Compare file row's
+/// unreadable reason, by kind and side - kept outside `RecStatus`
+/// (`Copy`, and a comparison report prints its word) and `RecEntry`
+/// (shared structural data), in the view's own `failed_reasons` map
+/// instead. `Copy` itself, since reading one per row on every render
+/// should cost nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FailedRowReason {
+    kind: forskscope_compare::IoErrorKind,
+    side: ErrorSide,
+}
+
+/// F276: the same catalog lookup `dir_pane.rs`'s own `failed_row_label`
+/// uses for the Explorer - duplicated rather than shared, matching this
+/// codebase's existing per-view pattern of a few lines over the one
+/// shared `ui-logic` table (`failed_row_catalog_id`/`side_catalog_id`),
+/// rather than a new cross-view helper for two call sites.
+fn failed_row_label(kind: forskscope_compare::IoErrorKind, side: ErrorSide, lang: Lang) -> String {
+    let id = failed_row_catalog_id(kind, side);
+    match side_catalog_id(side) {
+        Some(side_id) => tf(lang, id, &[("side", &t(lang, side_id))], None),
+        None => t(lang, id),
+    }
+}
+
 /// F80/RFC-009 §7: the accessible label for `status`, in `lang` - every
 /// variant must yield a non-empty string, since a bare glyph with no
 /// `title` gives a screen reader nothing to announce. Reuses the six keys
@@ -504,7 +578,28 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
 /// report's renderer also reads (`report::html`) - same i18n keys, so the
 /// two can never say different things about the same `RecStatus`. See
 /// `status_key`'s own doc for `in_progress`.
-fn status_label(status: RecStatus, in_progress: bool, lang: Lang) -> String {
+///
+/// F276: `reason`, when given with a known side, replaces that word with
+/// F259's own kind/side sentence - the same text the Explorer already
+/// shows for the same kind of failure (amendment point 1: "there is no
+/// new text"). A side that isn't known keeps this view's own bare
+/// `status_key` word (`Unreadable`), never the Explorer's "Comparison
+/// failed" - amendment point 2: each view's existing generic word stays
+/// its own. `digest_task_status`/`apply_epoch_result` never produce a
+/// reason for a row marked unreadable while the folders were listed
+/// (amendment point 4), so `reason` is `None` there regardless of
+/// `status`.
+fn status_label(
+    status: RecStatus,
+    in_progress: bool,
+    reason: Option<FailedRowReason>,
+    lang: Lang,
+) -> String {
+    if let Some(r) = reason
+        && r.side != ErrorSide::NotKnown
+    {
+        return failed_row_label(r.kind, r.side, lang);
+    }
     t(
         lang,
         forskscope_compare::dir::status_key(status, in_progress),
@@ -528,6 +623,10 @@ fn DeepRow(
     left_root: PathBuf,
     right_root: PathBuf,
     in_progress: bool,
+    /// F276: this row's own unreadable reason, if any - looked up by the
+    /// caller from `failed_reasons` (keyed by `rel_path`), since that map
+    /// lives in `DeepCompareView`, not here.
+    reason: Option<FailedRowReason>,
     /// RFC-097 stage 3 §3: the selected row's `rel_path`, shared by every
     /// row - this one's own selection is a comparison against `entry`, not
     /// a separate `bool` prop, so there is exactly one row selected by
@@ -562,7 +661,7 @@ fn DeepRow(
     // than the uniform absence F79 started from). `role: "img"` +
     // `aria_label` is the pattern F74 established in `dir_pane.rs`;
     // `title` kept for the mouse tooltip.
-    let label = status_label(entry.status, in_progress, lang);
+    let label = status_label(entry.status, in_progress, reason, lang);
     let is_selected = selected.read().as_deref() == Some(entry.rel_path.as_path());
     let row_class = if is_selected {
         "deep-row selected"
@@ -734,10 +833,20 @@ fn digest_task_status(
 /// Takes `entries` and `epoch` directly (not `Signal`s) so a test can drive
 /// it without a Dioxus runtime, mirroring `explorer.rs`'s
 /// `apply_epoch_result`.
+///
+/// F276: `reason` is written into `reasons` under the exact same
+/// `epoch.is_current(stamp)` guard as `status` is written into
+/// `entries` - one function, one check, so a stale run's reason can
+/// never land any more than its status can. `None` removes any reason
+/// already keyed by `rel` (the common case - most digest results carry
+/// none), rather than leaving a previous run's reason to outlive the
+/// verdict that replaced it.
 fn apply_epoch_result(
     entries: &mut [RecEntry],
+    reasons: &mut std::collections::HashMap<PathBuf, FailedRowReason>,
     rel: &Path,
     status: RecStatus,
+    reason: Option<FailedRowReason>,
     stamp: EpochStamp,
     epoch: &DigestEpoch,
 ) {
@@ -746,6 +855,14 @@ fn apply_epoch_result(
     }
     if let Some(entry) = entries.iter_mut().find(|e| e.rel_path == rel) {
         entry.status = status;
+    }
+    match reason {
+        Some(r) => {
+            reasons.insert(rel.to_path_buf(), r);
+        }
+        None => {
+            reasons.remove(rel);
+        }
     }
 }
 
@@ -1121,11 +1238,14 @@ mod tests {
         let (current_stamp, _, _) = epoch.begin_task();
 
         let mut entries = vec![entry_with_status("a.txt", RecStatus::Computing)];
+        let mut reasons = std::collections::HashMap::new();
 
         apply_epoch_result(
             &mut entries,
+            &mut reasons,
             Path::new("a.txt"),
             RecStatus::Equal,
+            None,
             stale_stamp,
             &epoch,
         );
@@ -1137,12 +1257,60 @@ mod tests {
 
         apply_epoch_result(
             &mut entries,
+            &mut reasons,
             Path::new("a.txt"),
             RecStatus::Equal,
+            None,
             current_stamp,
             &epoch,
         );
         assert_eq!(entries[0].status, RecStatus::Equal);
+    }
+
+    // F276 Part 3 item 2: the same stamp/epoch guard also covers
+    // `reasons` - a stale run's reason must never land, just as its
+    // status never lands. Falsified by moving the `reasons.insert(...)`
+    // call above the `if !epoch.is_current(stamp) { return; }` check in
+    // `apply_epoch_result` - the first assertion below then fails (the
+    // stale reason lands). Restored.
+    #[test]
+    fn a_stale_stamp_reason_does_not_land_in_the_reasons_map() {
+        let mut epoch = DigestEpoch::new(4);
+        let (stale_stamp, _, _) = epoch.begin_task();
+        epoch.restart();
+        let (current_stamp, _, _) = epoch.begin_task();
+
+        let mut entries = vec![entry_with_status("a.txt", RecStatus::Computing)];
+        let mut reasons = std::collections::HashMap::new();
+        let reason = Some(FailedRowReason {
+            kind: forskscope_compare::IoErrorKind::PermissionDenied,
+            side: ErrorSide::Left,
+        });
+
+        apply_epoch_result(
+            &mut entries,
+            &mut reasons,
+            Path::new("a.txt"),
+            RecStatus::Unreadable,
+            reason,
+            stale_stamp,
+            &epoch,
+        );
+        assert!(
+            reasons.is_empty(),
+            "a stale-stamp result must not record a reason either"
+        );
+
+        apply_epoch_result(
+            &mut entries,
+            &mut reasons,
+            Path::new("a.txt"),
+            RecStatus::Unreadable,
+            reason,
+            current_stamp,
+            &epoch,
+        );
+        assert_eq!(reasons.get(Path::new("a.txt")), reason.as_ref());
     }
 
     // F211: `digest_task_status` is the one place a digest task's own
@@ -1233,7 +1401,7 @@ mod tests {
         ];
         for status in statuses {
             for lang in [Lang::En, Lang::Ja] {
-                let label = status_label(status, true, lang);
+                let label = status_label(status, true, None, lang);
                 assert!(
                     !label.is_empty(),
                     "{status:?} has an empty accessible label for {lang:?}"
@@ -1261,7 +1429,7 @@ mod tests {
         ];
         let labels: std::collections::HashSet<String> = statuses
             .iter()
-            .map(|s| status_label(*s, true, Lang::En))
+            .map(|s| status_label(*s, true, None, Lang::En))
             .collect();
         assert_eq!(
             labels.len(),
@@ -1276,7 +1444,7 @@ mod tests {
     // the (unexamined) target.
     #[test]
     fn symlink_label_says_not_followed_not_a_verdict() {
-        let label = status_label(RecStatus::Symlink, true, Lang::En);
+        let label = status_label(RecStatus::Symlink, true, None, Lang::En);
         assert!(
             label.to_lowercase().contains("not followed"),
             "the symlink label must say the link was not followed: {label:?}"
@@ -1306,7 +1474,7 @@ mod tests {
         ];
         for status in statuses {
             for lang in [Lang::En, Lang::Ja] {
-                let view_label = status_label(status, false, lang);
+                let view_label = status_label(status, false, None, lang);
                 let report_label = t(lang, forskscope_compare::dir::status_key(status, false));
                 assert_eq!(
                     view_label, report_label,
@@ -1321,11 +1489,91 @@ mod tests {
     #[test]
     fn computing_reads_comparing_while_live_and_not_compared_once_it_is_not() {
         for lang in [Lang::En, Lang::Ja] {
-            let live = status_label(RecStatus::Computing, true, lang);
-            let done = status_label(RecStatus::Computing, false, lang);
+            let live = status_label(RecStatus::Computing, true, None, lang);
+            let done = status_label(RecStatus::Computing, false, None, lang);
             assert_ne!(
                 live, done,
                 "{lang:?}: 'still comparing' and 'stopped without a verdict' must read differently"
+            );
+        }
+    }
+
+    // ── F276 (RFC-080's 2026-12-28 amendment): status_label's reason ─────────
+
+    /// Part 3 item 3: "one kind for each side, compared with the
+    /// amendment's sentences (F259's table in RFC-080)." Reconstructs the
+    /// expected text from the same lower-level building blocks
+    /// `status_label` itself calls (`failed_row_catalog_id`,
+    /// `side_catalog_id`, `t`, `tf`) - the real catalog table is the
+    /// specification, never a copy pasted into this test.
+    #[test]
+    fn every_kind_each_side_matches_f259s_catalog_sentence_in_both_languages() {
+        use forskscope_compare::IoErrorKind;
+        let kinds = [
+            IoErrorKind::PermissionDenied,
+            IoErrorKind::NotFound,
+            IoErrorKind::InUse,
+            IoErrorKind::LocationUnavailable,
+            IoErrorKind::Other,
+        ];
+        for lang in [Lang::En, Lang::Ja] {
+            for kind in kinds {
+                for side in [ErrorSide::Left, ErrorSide::Right] {
+                    let reason = Some(FailedRowReason { kind, side });
+                    let label = status_label(RecStatus::Unreadable, false, reason, lang);
+                    let id = failed_row_catalog_id(kind, side);
+                    let side_id = side_catalog_id(side).expect("Left/Right always have one");
+                    let expected = tf(lang, id, &[("side", &t(lang, side_id))], None);
+                    assert_eq!(label, expected, "{kind:?}/{side:?}/{lang:?}");
+                }
+            }
+        }
+    }
+
+    /// Part 3 item 3's other bullet: "a side not known renders
+    /// Unreadable, and its Japanese word" - Deep Compare's own existing
+    /// bare word (amendment point 2), never the Explorer's "Comparison
+    /// failed", which is a different catalog message entirely.
+    #[test]
+    fn a_side_not_known_reason_keeps_deep_compares_own_bare_word_in_both_languages() {
+        for lang in [Lang::En, Lang::Ja] {
+            let reason = Some(FailedRowReason {
+                kind: forskscope_compare::IoErrorKind::Other,
+                side: ErrorSide::NotKnown,
+            });
+            let label = status_label(RecStatus::Unreadable, false, reason, lang);
+            let bare = t(
+                lang,
+                forskscope_compare::dir::status_key(RecStatus::Unreadable, false),
+            );
+            assert_eq!(
+                label, bare,
+                "{lang:?}: an unknown side must keep this view's own word, not the Explorer's"
+            );
+            assert_ne!(
+                label,
+                t(lang, "comparison-failed"),
+                "{lang:?}: must not fall back to the Explorer's generic word either"
+            );
+        }
+    }
+
+    /// A known-side reason really does change what's rendered, for the
+    /// row with no reason at all (`None`, e.g. a row made unreadable
+    /// while listing, amendment point 4) - not merely a different string
+    /// by coincidence.
+    #[test]
+    fn a_known_side_reason_overrides_the_bare_unreadable_word() {
+        for lang in [Lang::En, Lang::Ja] {
+            let reason = Some(FailedRowReason {
+                kind: forskscope_compare::IoErrorKind::PermissionDenied,
+                side: ErrorSide::Left,
+            });
+            let with_reason = status_label(RecStatus::Unreadable, false, reason, lang);
+            let without = status_label(RecStatus::Unreadable, false, None, lang);
+            assert_ne!(
+                with_reason, without,
+                "{lang:?}: a known-side reason must replace the bare word"
             );
         }
     }
@@ -1430,6 +1678,7 @@ mod tests {
                 entry: e, lang: Lang::En,
                 left_root: PathBuf::from("/l"), right_root: PathBuf::from("/r"),
                 in_progress: false,
+                reason: None,
                 selected, row_handles,
                 prev: None, next: None,
             }

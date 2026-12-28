@@ -95,6 +95,12 @@ An **empty directory present on only one side** is listed too, under the same `�
 | Size | File size (or `old → new` if sizes differ) |
 | Compare button | Opens a file comparison for differing files — shown on the selected row only (see [Selecting a row](#selecting-a-row)) |
 
+**A failed file row says why**, the same way the Explorer's does — hover
+the `⊘` icon, or check the row's name, for the reason. See [Explorer
+panes → Status icons](explorer.md#status-icons) for the list of reasons;
+this view shows the generic "Unreadable" whenever the failure's side
+cannot be told apart.
+
 **Filtering results:** use the **Different / All / Equal only** buttons (same as browse mode).
 
 **Batch copy:** when differing files exist, **Copy to right N** and **Copy to left N** buttons appear in the toolbar. Clicking shows a confirmation with the file count and a note that a restore manifest will be saved.
