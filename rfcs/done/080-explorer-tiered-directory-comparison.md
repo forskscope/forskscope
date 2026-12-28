@@ -565,3 +565,25 @@ will last, and whether the file or the system is the cause. They do.
   shape handoff 137 used.
 - **The guide:** `known-limitations.md`'s Explorer sentence, and `accessibility.md` if it lists
   what is announced.
+
+## Amendment, 2026-12-28: Deep Compare's unreadable files say why too (F276)
+
+**Status: accepted by the owner, 2026-12-28,** as F276's proposal, scheduled for `0.207.0`.
+Implemented by handoff 159.
+
+**The gap.** Since `0.206.0` an Explorer row says why its comparison failed (F259). Deep
+Compare shows the same failure as the bare word *Unreadable*. A Windows run showed it: a
+locked file read "locked.txt, Unreadable" in Deep Compare and said why in the Explorer. The
+two views disagree about the same file.
+
+**The rule.**
+1. **A Deep Compare file row whose contents couldn't be read says why,** with F259's label:
+   the same five kinds, the same side words, the same catalog messages. There is no new text.
+2. **The side must be known.** If the error's path is neither side's file, the row keeps
+   *Unreadable*, just as the Explorer keeps *Comparison failed*. The label never guesses.
+3. **Where:** the status icon's tooltip and accessible name, and the row's name. The icon `⊘`
+   and the row's filter and copy rules don't change. Such a row is still not a verdict.
+4. **Not covered:** a row marked unreadable while the folders are listed (a file's details,
+   or a folder, that couldn't be read). Those keep *Unreadable*. Their error isn't kept today.
+5. **No output changes:** comparison reports, the CLI, MCP and JSON output keep the word
+   *Unreadable*. The reason lives in Deep Compare's view only.

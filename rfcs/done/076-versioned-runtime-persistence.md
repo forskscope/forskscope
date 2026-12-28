@@ -504,9 +504,9 @@ Rejected as unnecessary complexity for two small local documents.
 
 ## Amendment, 2026-12-28: v0 support ends, and F246's relocation with it (F248)
 
-**Status: accepted by the owner 2026-12-28:** Q1 yes, Q2 (a), Q3 yes, all as recommended. Handoff 158. For `0.207.0`. That is
-the first release on or after 2027-01-01, the removal date the owner set for F248 (2026-12-01,
-restated 2026-12-26).
+**Status: accepted by the owner 2026-12-28:** Q1 yes, Q2 (a), Q3 yes, all as recommended. Handoff 158. For `0.207.0`. The owner had set
+F248's removal for the first release on or after 2027-01-01 (2026-12-01, restated 2026-12-26),
+and dropped that date gate on 2026-12-28: the release is cut when its content is ready.
 
 **Why.** The owner's rule, now in `CONTRIBUTING.md`: every migration ships with its removal
 condition and is removed in a named release, with a CHANGELOG line. The guide keeps a
