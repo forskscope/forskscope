@@ -209,14 +209,20 @@ def dump(obj):
     return json.dumps(obj, ensure_ascii=True, indent=2)
 
 def manifest(path):
+    # review 405: the manifest holds only language codes, never a path -
+    # on Windows, a path written into a file's own content (rather than
+    # given to Python as an argument) reaches native Python unconverted,
+    # and Windows has no /tmp. `path` is this script's own argument, so
+    # MSYS has already converted it; the rendered file beside it is
+    # named the one way bash itself names it, derived here the same way.
     m = {}
     if os.path.exists(path):
+        base = os.path.dirname(path)
         for line in open(path, encoding="utf-8"):
-            line = line.rstrip("\n")
-            if not line:
+            lang = line.rstrip("\n")
+            if not lang:
                 continue
-            lang, _, tplpath = line.partition("\t")
-            m[lang.lower()] = tplpath
+            m[lang.lower()] = os.path.join(base, "notes-%s.txt" % lang)
     return m
 
 mode = sys.argv[1]
@@ -406,7 +412,7 @@ for tpl in $glob; do
   lang=$(basename "$(dirname "$tpl")")
   rendered="$work/notes-$lang.txt"
   py_ render "$tpl" "$rendered" "$version" "$work/url-text" 2> "$work/why" || fail "rendering $tpl: $(why)"
-  printf '%s\t%s\n' "$lang" "$rendered" >> "$notes_manifest"
+  printf '%s\n' "$lang" >> "$notes_manifest"
 done
 [ -s "$notes_manifest" ] || fail "no release-notes.txt template matched $glob"
 

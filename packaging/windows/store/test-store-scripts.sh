@@ -355,19 +355,25 @@ printf 'ForskScope {version}. Release notes: {url}\n' > "$tmp/sb-templates/en-us
 printf 'ForskScope {version}。リリースノート: {url}\n' > "$tmp/sb-templates/ja-jp/release-notes.txt"
 
 sb "two languages, attempt 1, nothing pending: committed" pass "the submission is in" --
+# review 405: the msix path logged here is `publish`'s own argument to
+# the fake - on Windows, MSYS converts it to a native path when the fake
+# forks into native python.exe, the same as it would for the real CLI.
+# Comparing it byte for byte would bake in Linux's own path shape, so the
+# msix argument itself is normalized out on both sides before comparing.
 sb_ok "the CLI is asked, in this order: apps get, publish, get, apps get, update, get, (upload), apps get, commit, get, get" \
-  '[ "$(sed "s/^curl .*/curl/" "$tmp/sb/log")" = "$(printf "apps get 9ABC\npublish %s/forskscope-0.19.1.msix -id 9ABC --noCommit\nsubmission get 9ABC\napps get 9ABC\nsubmission update 9ABC -\nsubmission get 9ABC\ncurl\napps get 9ABC\nsubmission publish 9ABC\nsubmission get 9ABC\nsubmission get 9ABC" "$tmp/sb")" ]'
+  '[ "$(sed -E "s/^curl .*/curl/; s/^publish .* -id/publish MSIX -id/" "$tmp/sb/log")" = "$(printf "apps get 9ABC\npublish MSIX -id 9ABC --noCommit\nsubmission get 9ABC\napps get 9ABC\nsubmission update 9ABC -\nsubmission get 9ABC\ncurl\napps get 9ABC\nsubmission publish 9ABC\nsubmission get 9ABC\nsubmission get 9ABC")" ]'
 sb_ok "the en-us notes read the template, filled in" '"$PY" -I -c "
-import json
-d = json.load(open(\"$tmp/sb/update.json\", encoding=\"ascii\"))
+import json, sys
+d = json.load(open(sys.argv[1], encoding=\"ascii\"))
 assert d[\"Listings\"][\"en-us\"][\"BaseListing\"][\"ReleaseNotes\"] == \"ForskScope 0.19.1. Release notes: https://github.com/forskscope/forskscope/releases/tag/0.19.1\", d
-"'
+" "$tmp/sb/update.json"'
 sb_ok "the ja-jp notes read their own template, with non-ASCII escaped in the JSON on the wire" '"$PY" -I -c "
-raw = open(\"$tmp/sb/update.json\", \"rb\").read(); raw.decode(\"ascii\")
+import sys
+raw = open(sys.argv[1], \"rb\").read(); raw.decode(\"ascii\")
 import json
 d = json.loads(raw)
 assert d[\"Listings\"][\"ja-jp\"][\"BaseListing\"][\"ReleaseNotes\"] == \"ForskScope 0.19.1。リリースノート: https://github.com/forskscope/forskscope/releases/tag/0.19.1\", d
-"'
+" "$tmp/sb/update.json"'
 sb_ok "the upload is the CLI's own Upload.zip, byte for byte" 'cmp -s "$tmp/sb/uploaded.zip" "$tmp/sb/tmp/MSStore/TempUpload/abc/Upload.zip"'
 
 # RFC-105 Goal 3: a submission already pending, at the start

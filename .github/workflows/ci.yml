@@ -510,3 +510,32 @@ jobs:
           name: layout-check-failure-captures
           path: target/layout-check/failure-captures/
           if-no-files-found: ignore
+
+  store-scripts-windows:
+    # Review 405: the Store scripts' own test suite only ever ran on
+    # Linux here, where a path written into a file and a path given as
+    # a command-line argument are the same string. On Windows, Git
+    # Bash's `/tmp`-shaped paths are converted only in an argument or
+    # an environment variable - never inside a file's own content or
+    # Python source text - and the suite's Linux-only run never
+    # exercised that difference. It took a real Windows rehearsal,
+    # after the release, to find it. This job runs the same suite on
+    # `windows-latest`, on every push, so the next such defect fails
+    # here instead. No secret, no environment: this is the test suite
+    # that runs entirely against fakes, the same one `store-package.yml`
+    # already rehearses on a release tag or by dispatch - this job adds
+    # "on every push" underneath that, nothing else.
+    name: Store script tests (Windows)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run the script tests
+        shell: bash
+        run: bash packaging/windows/store/test-store-scripts.sh
+
+      - name: Run the script tests (every fake's answer CRLF-terminated)
+        shell: bash
+        run: bash packaging/windows/store/test-store-scripts.sh --crlf
