@@ -1353,6 +1353,15 @@ def p08_fs(binary, break_mode=False):
     `--break`: asserts settings.json's bytes differ from the seeded v0
     fixture - false under real (write-disabled) behaviour, so this must
     fail.
+
+    Review 407 round 2: each dialog is now also required to show a
+    fragment of its own Unversioned body ("0.165.0 or earlier"), not
+    only the shared title a generic `CorruptPreserved` dialog carries
+    too (item 2); and the bytes are read after a clean quit via
+    `close_window` (the same real "quit and flush session" path P12
+    uses), not a `terminate()` kill - a kill leaves both files untouched
+    regardless of whether write-disabled is actually honoured on the way
+    out (item 3).
     """
     v0_settings = (
         REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/settings-v0.json"
@@ -1375,9 +1384,20 @@ def p08_fs(binary, break_mode=False):
                 print(f"FAIL: {exc}", file=sys.stderr)
                 return 1
 
+            UNVERSIONED_BODY_FRAGMENT = "0.165.0 or earlier"
+
             r = find_wait("Settings file could not be read", timeout=LAUNCH_TIMEOUT_S)
             if not r.startswith("FOUND"):
                 print(f"FAIL: the Unversioned settings recovery dialog never appeared: {r}", file=sys.stderr)
+                return 1
+            r = find_wait(UNVERSIONED_BODY_FRAGMENT, timeout=10)
+            if not r.startswith("FOUND"):
+                print(
+                    f"FAIL: the settings dialog's title appeared but not its Unversioned "
+                    f"body ('{UNVERSIONED_BODY_FRAGMENT}') - cannot tell it apart from a "
+                    f"generic corrupt-file dialog: {r}",
+                    file=sys.stderr,
+                )
                 return 1
             r = ui("click_button_exact", "Continue with defaults", timeout=20)
             if not r.startswith("CLICKED"):
@@ -1387,6 +1407,15 @@ def p08_fs(binary, break_mode=False):
             r = find_wait("Session file could not be read", timeout=LAUNCH_TIMEOUT_S)
             if not r.startswith("FOUND"):
                 print(f"FAIL: the Unversioned session recovery dialog never appeared: {r}", file=sys.stderr)
+                return 1
+            r = find_wait(UNVERSIONED_BODY_FRAGMENT, timeout=10)
+            if not r.startswith("FOUND"):
+                print(
+                    f"FAIL: the session dialog's title appeared but not its Unversioned "
+                    f"body ('{UNVERSIONED_BODY_FRAGMENT}') - cannot tell it apart from a "
+                    f"generic corrupt-file dialog: {r}",
+                    file=sys.stderr,
+                )
                 return 1
             r = ui("click_button_exact", "Continue with defaults", timeout=20)
             if not r.startswith("CLICKED"):
@@ -1405,6 +1434,21 @@ def p08_fs(binary, break_mode=False):
                 wait_for_window(time.monotonic() + 10)
             except (PermissionWall, TimeoutError) as exc:
                 print(f"FAIL: no window after continuing: {exc}", file=sys.stderr)
+                return 1
+
+            # Review 407 round 2 item 3: a kill would leave both files
+            # untouched regardless of whether write-disabled is actually
+            # honoured on exit - only a clean quit exercises the real
+            # save-on-exit path (P12's own `close_window`, reused as-is).
+            r = ui("close_window", timeout=20)
+            if not r.startswith("CLOSED"):
+                print(f"FAIL: could not close the window: {r}", file=sys.stderr)
+                return 1
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and proc.poll() is None:
+                time.sleep(0.3)
+            if proc.poll() is None:
+                print("FAIL: process still running 20s after closing the window", file=sys.stderr)
                 return 1
 
             time.sleep(1.0)  # give any (wrongly) pending write a chance to land
@@ -1444,12 +1488,14 @@ def p08_fs(binary, break_mode=False):
                 )
                 return 1
         finally:
-            terminate(proc)
+            if proc.poll() is None:
+                terminate(proc)
 
     print(
-        "OK: unversioned (v0) settings/session each showed their own dialog, both dismissed "
-        "with 'Continue with defaults'; the app kept running and both files were confirmed "
-        "byte-for-byte unchanged with no .pre-v2.bak."
+        "OK: unversioned (v0) settings/session each showed their own dialog (title and body "
+        "both confirmed), both dismissed with 'Continue with defaults'; the app kept running, "
+        "then was quit cleanly via its own Close, and both files were confirmed byte-for-byte "
+        "unchanged with no .pre-v2.bak."
     )
     return 0
 

@@ -1776,14 +1776,39 @@ def process_died(proc, timeout_s=2):
     return False
 
 
-def wait_for_dialog(app, title, timeout_s=LAUNCH_TIMEOUT_S):
+def _dialog_body_text(dialog):
+    """Reads the dialog's own `<p>` body text (`recovery.rs`'s `p {
+    TranslatedText { ... } }`), or "" if it can't be read - never raises,
+    since this is used for a fragment check, not a required element."""
+    paragraph = find_by_role(dialog, "paragraph")
+    if paragraph is None:
+        return ""
+    try:
+        if "Text" not in (Atspi.Accessible.get_interfaces(paragraph) or []):
+            return ""
+        return Atspi.Text.get_text(paragraph, 0, -1) or ""
+    except GLib.GError:
+        return ""
+
+
+def wait_for_dialog(app, title, timeout_s=LAUNCH_TIMEOUT_S, body_fragment=None):
     """Polls for the recovery dialog's own accessible - its `aria_label`
     is the dialog title (`recovery.rs`: `role: "dialog", aria_label:
-    "{title}"`), so it's found the same way as any other named element."""
+    "{title}"`), so it's found the same way as any other named element.
+
+    Review 407 round 2 item 2: the shared title alone (e.g. "Settings
+    file could not be read") can't tell `Unversioned` apart from any
+    other `CorruptPreserved` reason - they render the same title. When
+    `body_fragment` is given, a dialog is only considered found once its
+    own `<p>` body also contains that substring, so a generic corrupt
+    dialog that merely shares the title never satisfies an Unversioned
+    wait."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         dialog = find_by_exact_name(app, title)
-        if dialog is not None:
+        if dialog is not None and (
+            body_fragment is None or body_fragment in _dialog_body_text(dialog)
+        ):
             return dialog
         time.sleep(0.3)
     return None
@@ -1826,7 +1851,17 @@ def p08(binary, break_mode=False):
        be read"), settings' first then session's, both dismissed with
        **Continue with defaults** - verified filesystem-only: both files
        stay byte-for-byte unchanged and neither gets a `.pre-v2.bak`
-       sibling (that backup belonged to the removed migration).
+       sibling (that backup belonged to the removed migration). Valid only
+       against 0.207.0 or later - a build before this release never shows
+       this dialog at all, it imports the v0 file instead.
+
+       Review 407 round 2: the dialog is now waited for by its title *and*
+       a fragment of its own body ("0.165.0 or earlier"), so a generic
+       `CorruptPreserved` dialog sharing the same title can never satisfy
+       this wait (item 2); and the bytes are read after a *clean* quit via
+       `_p14_quit_via_close_button` (the same helper P14 uses), not a kill
+       - a kill would leave both files untouched regardless of whether
+       write-disabled is actually respected on the way out (item 3).
     2. Future-schema session fixture -> Incompatible dialog -> **Exit**.
        The one that matters (handoff §4): asserts the OS process actually
        exits - not just that the dialog disappeared, since "an Exit that
@@ -1858,18 +1893,28 @@ def p08(binary, break_mode=False):
         settings_path.write_bytes(settings_v0_bytes)
         session_path.write_bytes(session_v0_bytes)
 
+        # Review 407 round 2 item 2: the shared title alone can't tell
+        # Unversioned apart from any other CorruptPreserved reason -
+        # `wait_for_dialog`'s `body_fragment` also requires the body text
+        # every Unversioned dialog (and no other Corrupt reason) carries.
+        UNVERSIONED_BODY_FRAGMENT = "0.165.0 or earlier"
+
+        before_windows = _p14_x11_root_children()
         env = dict(os.environ)
         env["XDG_CONFIG_HOME"] = str(config_home)
         proc = subprocess.Popen([binary], cwd=str(scratch_path), env=env)
+        quit_ok = False
         try:
             app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
             if app is None:
                 print("FAIL: forskscope never registered on the accessibility bus (unversioned launch)", file=sys.stderr)
                 return 1
 
-            settings_dialog = wait_for_dialog(app, "Settings file could not be read")
+            settings_dialog = wait_for_dialog(
+                app, "Settings file could not be read", body_fragment=UNVERSIONED_BODY_FRAGMENT
+            )
             if settings_dialog is None:
-                print("FAIL: the Unversioned settings recovery dialog never appeared", file=sys.stderr)
+                print("FAIL: the Unversioned settings recovery dialog never appeared (title+body)", file=sys.stderr)
                 return 1
             settings_continue_btn = find_by_exact_name(app, "Continue with defaults")
             if settings_continue_btn is None:
@@ -1882,9 +1927,11 @@ def p08(binary, break_mode=False):
                 print(f"FAIL: the settings dialog did not dismiss cleanly ({dialog_result})", file=sys.stderr)
                 return 1
 
-            session_dialog = wait_for_dialog(app, "Session file could not be read")
+            session_dialog = wait_for_dialog(
+                app, "Session file could not be read", body_fragment=UNVERSIONED_BODY_FRAGMENT
+            )
             if session_dialog is None:
-                print("FAIL: the Unversioned session recovery dialog never appeared", file=sys.stderr)
+                print("FAIL: the Unversioned session recovery dialog never appeared (title+body)", file=sys.stderr)
                 return 1
             session_continue_btn = find_by_exact_name(app, "Continue with defaults")
             if session_continue_btn is None:
@@ -1900,8 +1947,19 @@ def p08(binary, break_mode=False):
             if proc.poll() is not None:
                 print("FAIL: the process exited after dismissing both Unversioned dialogs - it must keep running", file=sys.stderr)
                 return 1
+
+            # Review 407 round 2 item 3: a kill (`terminate(proc)`) would
+            # trivially leave both files untouched regardless of whether
+            # write-disabled is respected - only a clean quit exercises
+            # the app's real exit-time save path (same reasoning as
+            # P14's `_p14_quit_via_close_button`, reused here as-is).
+            quit_ok = _p14_quit_via_close_button(app, proc, before_windows)
+            if not quit_ok:
+                print("FAIL: clicking Close did not make the process exit within 10s - not falling back to a kill silently", file=sys.stderr)
+                return 1
         finally:
-            terminate(proc)
+            if not quit_ok:
+                terminate(proc)
 
         settings_backup = config_dir / "settings.json.pre-v2.bak"
         session_backup = config_dir / "session.json.pre-v2.bak"

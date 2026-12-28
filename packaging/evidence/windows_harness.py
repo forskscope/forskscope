@@ -2846,6 +2846,29 @@ FUTURE_SESSION_JSON = json.dumps(
 CORRUPT_SESSION_JSON = "{not valid json"
 
 
+def _p08_wait_for_unversioned_dialog(win, title, timeout_s=READY_TIMEOUT_S):
+    """Review 407 round 2 item 2: the shared title (e.g. "Settings file
+    could not be read") also appears on any other `CorruptPreserved`
+    dialog, so finding it alone can't tell Unversioned apart. Waits for
+    the title, then separately waits for a fragment of the Unversioned
+    body ("0.165.0 or earlier") to appear as well; returns an error
+    string, or `None` on success."""
+    if wait_for_exact(win, title, timeout_s=timeout_s) is None:
+        return f'the "{title}" dialog never appeared'
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if find_by_text_containing(win, UNVERSIONED_BODY_FRAGMENT) is not None:
+            return None
+        time.sleep(POLL_INTERVAL_S)
+    return (
+        f'the "{title}" dialog appeared but not its Unversioned body '
+        f"('{UNVERSIONED_BODY_FRAGMENT}') - cannot tell it apart from a generic corrupt-file dialog"
+    )
+
+
+UNVERSIONED_BODY_FRAGMENT = "0.165.0 or earlier"
+
+
 def _p08_unversioned_subcase(binary, config_dir):
     """Unversioned (F248, RFC-076's 2026-12-28 amendment): legacy v0
     settings.json/session.json (the exact fixtures the project's own
@@ -2856,6 +2879,13 @@ def _p08_unversioned_subcase(binary, config_dir):
     with defaults". Asserts both files stay byte-for-byte unchanged and
     neither gets a `.pre-v2.bak` sibling (that backup belonged to the
     removed migration).
+
+    Review 407 round 2: each dialog's own Unversioned body is now
+    confirmed too, not just its shared title (item 2,
+    `_p08_wait_for_unversioned_dialog`); and the bytes are read after a
+    clean quit via `_p14_quit_app` (the same real close P14 uses), not a
+    `terminate()` kill - a kill leaves both files untouched regardless of
+    whether write-disabled is actually honoured on the way out (item 3).
     """
     settings_v0 = (
         REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/settings-v0.json"
@@ -2869,9 +2899,15 @@ def _p08_unversioned_subcase(binary, config_dir):
 
     with tempfile.TemporaryDirectory() as cwd:
         proc = launch(binary, [], cwd)
+        quit_ok = False
         try:
             app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
 
+            err = _p08_wait_for_unversioned_dialog(win, "Settings file could not be read")
+            if err is not None:
+                print(f"FAIL(P08-unversioned): {err}", file=sys.stderr)
+                debug_dump(collect_texts(win))
+                return 1
             settings_button = wait_for_exact(win, "Continue with defaults", control_type="Button", timeout_s=READY_TIMEOUT_S)
             if settings_button is None:
                 print('FAIL(P08-unversioned): could not find the settings dialog\'s "Continue with defaults" button', file=sys.stderr)
@@ -2882,6 +2918,11 @@ def _p08_unversioned_subcase(binary, config_dir):
                 print("FAIL(P08-unversioned): the settings recovery dialog never dismissed", file=sys.stderr)
                 return 1
 
+            err = _p08_wait_for_unversioned_dialog(win, "Session file could not be read")
+            if err is not None:
+                print(f"FAIL(P08-unversioned): {err}", file=sys.stderr)
+                debug_dump(collect_texts(win))
+                return 1
             session_button = wait_for_exact(win, "Continue with defaults", control_type="Button", timeout_s=READY_TIMEOUT_S)
             if session_button is None:
                 print('FAIL(P08-unversioned): could not find the session dialog\'s "Continue with defaults" button', file=sys.stderr)
@@ -2897,11 +2938,17 @@ def _p08_unversioned_subcase(binary, config_dir):
                 return 1
 
             time.sleep(1.0)  # give any (incorrect) write a moment to land
+
+            quit_ok = _p14_quit_app(win, proc, timeout_s=LAUNCH_TIMEOUT_S)
+            if not quit_ok:
+                print("FAIL(P08-unversioned): closing the window did not make the process exit - not falling back to a kill silently", file=sys.stderr)
+                return 1
         except RuntimeError as exc:
             print(f"FAIL(P08-unversioned): {exc}", file=sys.stderr)
             return 1
         finally:
-            terminate(proc)
+            if not quit_ok:
+                terminate(proc)
 
     settings_after = (config_dir / "settings.json").read_text()
     if settings_after != settings_v0:
@@ -2931,9 +2978,9 @@ def _p08_unversioned_subcase(binary, config_dir):
         return 1
 
     print(
-        "OK: unversioned (v0) settings/session each showed their own dialog, both dismissed "
-        "with Continue with defaults; both files were confirmed byte-for-byte unchanged with "
-        "no .pre-v2.bak."
+        "OK: unversioned (v0) settings/session each showed their own dialog (title and body "
+        "both confirmed), both dismissed with Continue with defaults; the app was then quit "
+        "cleanly, and both files were confirmed byte-for-byte unchanged with no .pre-v2.bak."
     )
     return 0
 
