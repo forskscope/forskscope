@@ -2661,3 +2661,55 @@ When B4's Flatpak run happens (after the owner's manifest and `cargo-sources.jso
 also record the window's Wayland `app_id` (`niri msg -j windows`). It should be
 `io.github.forskscope.forskscope`, set by `apply_flatpak_startup_changes`. Handoff 155 read that
 from the code, but no Flatpak build has shown it yet.
+
+## B2's three moved cases, against `0.206.0` (2026-12-28, the architect's dispatch)
+
+**I dispatched them on `tag=0.206.0`:** `f46_gatekeeper` and `p12` on macOS, and `p12` and
+`p07` on Windows, each normal and `--break`. **All four normal runs failed, each at a stale
+harness check, not at the product.** The binary line in each names the released `0.206.0`.
+
+| Case | Normal run | What it saw | Why it's the harness |
+|---|---|---|---|
+| macOS `f46_gatekeeper` | `52296545683` | `“ForskScope” Not Opened` and the body, **on two lines** | The constant joins title and body with `. `. The message is the one the guide documents |
+| macOS `p12` | `52296572245` | Language popup `NOT_FOUND` right after `日本語` was selected | The dialog turns Japanese at once, so the popup is named `言語` now |
+| Windows `p12` | `52296602193` | restored Theme reads `ライト` | After the restart the option's text is Japanese too. It expects `Light` |
+| Windows `p07` | `52296629123` | "Back (←) not enabled" | Back's accessible name is `Back` (`dir_pane.rs`, `t(lang, "back")`). The lookup by `←` finds no button |
+
+**The `--break` runs prove nothing yet:**
+- both macOS runs, `52296559269` and `52296585320`, were cancelled before they started;
+- Windows `p12 --break`, `52296615223`, failed at its own label, but its normal run never got
+  that far;
+- Windows `p07 --break`, `52296642676`, stopped at the same Back lookup.
+
+### 1. Four fixes, one `test:` commit
+
+1. **`f46_gatekeeper`:** for `0.206.0` and later, compare **the title and the body
+   separately**, each exactly, after the existing quote normalization:
+   - title `"ForskScope" Not Opened`;
+   - body `Apple could not verify "ForskScope" is free of malware that may harm your Mac or
+     compromise your privacy.`
+
+   Below `0.206.0`, keep today's one-line check: it matched in `48177558328`. **No substring
+   match, and no change to the guide.** It quotes the two lines as one sentence, which is
+   fine for a reader.
+2. **macOS `p12`:** after `日本語` is selected, find the Language popup by `言語`, and anything
+   later in that launch by its Japanese name.
+   - **Take the names from the AX tree** (dump it once when the lookup fails), not from the
+     catalog alone.
+3. **Windows `p12`:** after the restart, Theme must show `ライト`, the persisted language's
+   text for Light. Check the rest of that block the same way.
+4. **Windows `p07`:** find Back by its name, `Back`, as Up is already found by
+   `Go up one directory`. Do the same for Forward if the case uses it.
+
+**Then sweep these three cases only** (`f46_gatekeeper`, `p12`, `p07`) for any other lookup
+by a glyph, or by English text after a language switch. Name each one you find and fix it the
+same way. **Don't change what a case asserts,** only how it finds the element.
+
+### 2. Dispatch after I push, all on `tag=0.206.0`
+
+Each case normal and `--break`. **Read each run's binary line first.** A macOS run cancelled
+because no runner was available: re-run it with `gh run rerun --failed`, don't change
+anything.
+
+**Reply:** `.git-exclude/review-request/235bf-0206-evidence.md`. First the commit, for my push;
+then the eight runs in a second reply, `235bg`.
