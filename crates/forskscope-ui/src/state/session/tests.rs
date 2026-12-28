@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use dioxus::prelude::*;
 use forskscope_desktop::persist::schema::PersistenceLoad;
 use forskscope_desktop::persist::schema::session::runtime::{
-    MigrationCommitOutcome, SessionRuntimeOutcome, SessionRuntimeResolution,
+    SessionRuntimeOutcome, SessionRuntimeResolution,
 };
 use forskscope_desktop::persist::schema::session::{
     PersistedComparePair, PersistedSession, SessionRepository,
@@ -450,12 +450,7 @@ fn reset_session_rejects_stale_bytes_after_external_change() {
 
 #[test]
 fn recovery_modal_is_none_for_outcomes_without_a_dialog() {
-    for outcome in [
-        SessionRuntimeOutcome::Fresh,
-        SessionRuntimeOutcome::Current,
-        SessionRuntimeOutcome::Migrated(MigrationCommitOutcome::Committed { backup_path: None }),
-        SessionRuntimeOutcome::Migrated(MigrationCommitOutcome::DeferredByConflict),
-    ] {
+    for outcome in [SessionRuntimeOutcome::Fresh, SessionRuntimeOutcome::Current] {
         assert!(recovery_modal(&resolution(outcome)).is_none());
     }
 }

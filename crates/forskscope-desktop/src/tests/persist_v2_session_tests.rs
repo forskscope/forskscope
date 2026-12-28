@@ -4,8 +4,8 @@
 //! path was removed by RFC-076's 2026-08-03 amendment (patch 5) — see
 //! `schema_version_1_is_corrupt_not_migrated`.
 
-use crate::persist::schema::PersistenceLoad;
 use crate::persist::schema::session::{PersistedComparePair, PersistedSession, load_session};
+use crate::persist::schema::{PersistenceError, PersistenceLoad};
 
 const SESSION_V0_FIXTURE: &str = include_str!("fixtures/persistence/session-v0.json");
 const SESSION_V2_FIXTURE: &str = include_str!("fixtures/persistence/session-v2.json");
@@ -108,42 +108,31 @@ fn a_stale_explorer_roots_field_from_an_older_build_is_ignored_not_an_error() {
     }
 }
 
-// ── Legacy v0 ────────────────────────────────────────────────────────────
+// ── Unversioned (no schema_name) — F248, RFC-076's 2026-12-28 amendment ───
+//
+// v0 support ends in 0.207.0: a file with no `schema_name` is no longer
+// imported. It loads as `Corrupt { detail: PersistenceError::Unversioned }`,
+// never `MigratedLegacy` and never the old generic `UnrecognizedLegacyShape`
+// catch-all — a v0 fixture is unversioned too, not a special case.
 
 #[test]
-fn legacy_v0_fixture_migrates_every_field_exactly() {
+fn a_v0_fixture_is_unversioned_not_migrated() {
     match load_session(SESSION_V0_FIXTURE) {
-        PersistenceLoad::MigratedLegacy {
-            value,
-            source_backup_required,
-        } => {
-            assert!(source_backup_required);
-            assert_eq!(value.tabs.len(), 2);
-            assert_eq!(
-                value.tabs[0].left,
-                std::path::PathBuf::from("/tmp/fixtures/left-a.txt")
-            );
-            assert_eq!(
-                value.tabs[0].right,
-                std::path::PathBuf::from("/tmp/fixtures/right-a.txt")
-            );
-            assert_eq!(
-                value.tabs[1].left,
-                std::path::PathBuf::from("/tmp/fixtures/left-b.txt")
-            );
-            // v0 has no active-tab-index concept.
-            assert_eq!(value.active_tab, None);
-        }
-        other => panic!("expected MigratedLegacy, got {other:?}"),
+        PersistenceLoad::Corrupt {
+            detail: PersistenceError::Unversioned,
+        } => {}
+        other => panic!("expected Corrupt{{Unversioned}} for a v0 fixture, got {other:?}"),
     }
 }
 
 #[test]
-fn unrecognized_legacy_shape_is_corrupt_not_defaults() {
+fn an_unrelated_shape_with_no_schema_name_is_also_unversioned() {
     let raw = r#"{"totally":"unrelated","shape":true}"#;
     match load_session(raw) {
-        PersistenceLoad::Corrupt { .. } => {}
-        other => panic!("expected Corrupt for an unrecognized no-schema_name shape, got {other:?}"),
+        PersistenceLoad::Corrupt {
+            detail: PersistenceError::Unversioned,
+        } => {}
+        other => panic!("expected Corrupt{{Unversioned}}, got {other:?}"),
     }
 }
 

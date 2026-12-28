@@ -276,11 +276,9 @@ search-within-diff-ctrl-f = 差分内検索 (Ctrl+F)
 select-a-file-or-directory-on-each-side-to-compare = 両側でファイルまたはディレクトリを選択してください
 select-file-as-comparison-candidate = ファイルを比較候補として選択
 serif = セリフ
-session-could-not-be-upgraded = セッションをアップグレードできませんでした
 session-file-could-not-be-read = セッションファイルを読み込めませんでした
 session-file-is-from-a-newer-version = セッションファイルは新しいバージョン向けです
 settings = 設定
-settings-could-not-be-upgraded = 設定をアップグレードできませんでした
 settings-file-could-not-be-read = 設定ファイルを読み込めませんでした
 settings-file-is-from-a-newer-version = 設定ファイルは新しいバージョン向けです
 several-sheets-could-have-been-renamed-so-none-was-matched = 名前が変更された可能性のあるシートが複数あり、どれも対応付けられませんでした。追加と削除として表示されています。
@@ -365,10 +363,10 @@ test-fixture-plural.other = テスト項目 { $count } 件
 
 settings-incompatible-schema = この設定ファイルはスキーマ「{ $schema }」（バージョン { $version }）を使用していますが、このバージョンのForskScopeでは認識できません。ファイルは変更されていません。このセッション中の変更は保存されません。
 settings-corrupt-preserved = 設定ファイルは保持されていますが、解析できませんでした（{ $detail }）。リセットしない限り、このセッション中の変更は保存されません。
-settings-migration-failed = 設定は読み込まれ今回のセッションで使用されていますが、新しい形式で保存できませんでした（{ $detail }）。この問題が解決するまで変更は保存されません。
+settings-unversioned = この設定ファイルは ForskScope 0.165.0 以前で書かれたもので、このバージョンでは読み込めません。ファイルはそのまま保持されています。リセットしない限り、このセッション中の変更は保存されません。
 session-incompatible-schema = このセッションファイルはスキーマ「{ $schema }」（バージョン { $version }）を使用していますが、このバージョンのForskScopeでは認識できません。ファイルは変更されていません。このセッション中の変更は保存されません。
 session-corrupt-preserved = セッションファイルは保持されていますが、解析できませんでした（{ $detail }）。リセットしない限り、このセッション中の変更は保存されません。
-session-migration-failed = セッションは読み込まれ今回の実行で使用されていますが、新しい形式で保存できませんでした（{ $detail }）。この問題が解決するまで変更は保存されません。
+session-unversioned = このセッションファイルは ForskScope 0.165.0 以前で書かれたもので、このバージョンでは読み込めません。ファイルはそのまま保持されています。リセットしない限り、このセッション中の変更は保存されません。
 toolbar-inline-diff-state = 文字単位差分：{ $state }
 toolbar-wrap-state = 折り返し：{ $state }
 toolbar-ignore-whitespace-state = 空白無視：{ $state }
@@ -549,7 +547,6 @@ recovery-action-start-fresh = 新規に始める
 recovery-action-report-bug = バグを報告
 recovery-dialog-action-exit = 終了
 recovery-dialog-action-continue-with-defaults = デフォルトで続行
-recovery-dialog-action-continue-without-saving = 保存せずに続行
 recovery-dialog-action-reset-and-back-up = リセットしてバックアップ
 
 could-not-save-the-patch-detail = パッチを保存できませんでした「{ $path }」— { $error }。
@@ -558,9 +555,6 @@ could-not-save-the-report-detail = レポートを保存できませんでした
 could-not-save-the-report-task-failed = レポートを保存できませんでした：{ $error }。
 could-not-build-the-patch-detail = パッチを作成できませんでした：{ $error }
 a-file-changed-since-it-was-compared-compare-again-then-detail = 比較した後にファイルが変更されました。再度比較してからエクスポートしてください。（{ $path }）
-
-session-upgraded = セッションは現在の形式にアップグレードされました。
-settings-upgraded = 設定は現在の形式にアップグレードされました。
 
 failed-row-no-permission = 比較失敗: { $side }のファイルを読む権限がありません
 failed-row-gone = 比較失敗: 比較中に{ $side }のファイルが移動または削除されました

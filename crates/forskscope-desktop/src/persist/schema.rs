@@ -4,22 +4,23 @@
 //! directly — a corrupt or future-schema file was then indistinguishable
 //! from a missing one, and both silently collapsed to defaults. This module
 //! makes `forskscope-desktop` the canonical owner of the settings and session
-//! disk schema: it defines the canonical payload shapes, migrates the
-//! shipping UI's plain-JSON v0 files, and reports what happened via
-//! [`PersistenceLoad`] instead of collapsing every failure mode into the
-//! same silent default.
+//! disk schema: it defines the canonical payload shapes and reports what
+//! happened via [`PersistenceLoad`] instead of collapsing every failure mode
+//! into the same silent default.
 //!
 //! Core schema v1 (RFC-031's `UserSettings`/`WorkspaceSession`, wrapped in
 //! the now-removed `VersionedEnvelope`) was never shipped to users and its
-//! migration path was removed by RFC-076's 2026-08-03 amendment (patch 5). A
-//! v1 envelope is preserved and reported as `Corrupt`, like any other
-//! unrecognized version — see [`settings`] and [`session`]'s module docs.
+//! migration path was removed by RFC-076's 2026-08-03 amendment (patch 5).
+//! The shipping UI's own plain-JSON v0 shape was never wrapped in an
+//! envelope either, and stopped being imported in 0.207.0 (F248, RFC-076's
+//! 2026-12-28 amendment) — both a v1 envelope and a v0-shaped file are
+//! preserved and reported as `Corrupt`, never migrated — see [`settings`]
+//! and [`session`]'s module docs.
 //!
 //! This module reads raw JSON with `serde_json` rather than a hand-written
-//! field extractor, since v0 detection needs to distinguish "no envelope at
-//! all" (legacy UI JSON) from "envelope present but malformed", and
-//! unfamiliar fields, escaped strings, and nested payloads must be handled
-//! correctly.
+//! field extractor, since telling "no envelope at all" (unversioned) from
+//! "envelope present but malformed" apart needs it, and unfamiliar fields,
+//! escaped strings, and nested payloads must be handled correctly.
 //!
 //! ## What this module does not do (patch 1 boundary)
 //!
@@ -46,8 +47,8 @@ mod repository;
 pub mod session;
 pub mod settings;
 
-/// Re-exported because it appears in [`settings::SettingsRepository::commit_migration`]
-/// and [`session::SessionRepository::commit_migration`]'s public signatures.
+/// Re-exported because it appears in [`settings::SettingsRepository::reset_with_backup`]
+/// and [`session::SessionRepository::reset_with_backup`]'s public signatures.
 pub use repository::PersistenceCommitError;
 
 /// Re-exported because it appears in [`settings::SettingsRepository::save`]
@@ -65,20 +66,14 @@ pub enum PersistenceLoad<T> {
     Missing { defaults: T },
     /// A current (v2) envelope, loaded and validated.
     Current { value: T },
-    /// The shipping UI's plain-JSON v0 file was migrated. `source_backup_required`
-    /// is `true` because migration has not yet written a durable backup — that
-    /// happens at the repository layer (patch 2), not here.
-    MigratedLegacy {
-        value: T,
-        source_backup_required: bool,
-    },
     /// The schema name matched but the version is newer than this build
     /// understands. The original bytes must be preserved, never overwritten.
     FutureVersion { schema: String, version: u32 },
     /// The input could not be recognized as any known shape: malformed JSON,
-    /// a schema-name mismatch, or a top-level object that has no `schema_name`
-    /// but does not match the exact legacy DTO either. The original bytes
-    /// must be preserved; this is never treated as `Missing`.
+    /// a schema-name mismatch, or a top-level object with no `schema_name`
+    /// at all (`Unversioned` — includes the shipping UI's old v0 shape,
+    /// 0.207.0 onward). The original bytes must be preserved; this is never
+    /// treated as `Missing`.
     Corrupt { detail: PersistenceError },
 }
 
@@ -90,11 +85,11 @@ pub enum PersistenceError {
     /// A `schema_name` field is present but does not match the schema this
     /// loader is for (e.g. a session file passed to the settings loader).
     SchemaNameMismatch { found: String },
-    /// No `schema_name` field is present, so this is a v0 candidate, but it
-    /// does not deserialize as the exact legacy DTO. Per RFC-076: a failure to
-    /// deserialize a recognized legacy candidate is `Corrupt`, not defaults —
-    /// never infer a legacy format from partially matching arbitrary JSON.
-    UnrecognizedLegacyShape,
+    /// No `schema_name` field is present. 0.207.0 onward (F248, RFC-076's
+    /// 2026-12-28 amendment), this is never imported, including the
+    /// shipping UI's old v0 shape — a file this old is kept exactly as it
+    /// is, never migrated.
+    Unversioned,
     /// An envelope's `schema_version` field is missing or not a valid version
     /// number, or `schema_version` is `0` (there is no v0 envelope — v0 is
     /// defined as the absence of an envelope).
@@ -114,12 +109,7 @@ impl std::fmt::Display for PersistenceError {
         match self {
             Self::MalformedJson => write!(f, "not valid JSON"),
             Self::SchemaNameMismatch { found } => write!(f, "unexpected schema name: {found}"),
-            Self::UnrecognizedLegacyShape => {
-                write!(
-                    f,
-                    "no schema_name, and does not match the legacy JSON shape"
-                )
-            }
+            Self::Unversioned => write!(f, "no schema_name - not imported"),
             Self::MalformedVersion => write!(f, "missing or invalid schema_version"),
             Self::MalformedPayload => write!(f, "payload does not match its declared schema"),
             Self::Io(message) => write!(f, "could not read file: {message}"),

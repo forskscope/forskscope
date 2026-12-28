@@ -8,8 +8,8 @@
 //! RFC-076's 2026-08-03 amendment (patch 5) — see
 //! `schema_version_1_is_corrupt_not_migrated`.
 
-use crate::persist::schema::PersistenceLoad;
 use crate::persist::schema::settings::{PersistedDiffProfile, PersistedSettings, load_settings};
+use crate::persist::schema::{PersistenceError, PersistenceLoad};
 use crate::settings::display::{
     ColourVision, Contrast, Density, DiffFontFamilySetting, FontFamilySetting, LocaleId, ThemeId,
 };
@@ -289,53 +289,31 @@ fn a_pre_text_size_v2_file_loads_at_100_percent() {
     }
 }
 
-// ── Legacy v0 ────────────────────────────────────────────────────────────
+// ── Unversioned (no schema_name) — F248, RFC-076's 2026-12-28 amendment ───
+//
+// v0 support ends in 0.207.0: a file with no `schema_name` is no longer
+// imported. It loads as `Corrupt { detail: PersistenceError::Unversioned }`,
+// never `MigratedLegacy` and never the old generic `UnrecognizedLegacyShape`
+// catch-all — a v0 fixture is unversioned too, not a special case.
 
 #[test]
-fn legacy_v0_fixture_migrates_every_field_exactly() {
+fn a_v0_fixture_is_unversioned_not_migrated() {
     match load_settings(SETTINGS_V0_FIXTURE) {
-        PersistenceLoad::MigratedLegacy {
-            value,
-            source_backup_required,
-        } => {
-            assert!(source_backup_required);
-            assert_eq!(value.theme, ThemeId::Light);
-            assert_eq!(value.language, LocaleId::japanese());
-            assert_eq!(value.diff_font_size, 16);
-            assert_eq!(value.diff_font_family, DiffFontFamilySetting::Consolas);
-            assert_eq!(value.context_lines, 5);
-            assert_eq!(value.last_left_dir, Some("/tmp/fixtures/left".into()));
-            assert_eq!(value.last_right_dir, Some("/tmp/fixtures/right".into()));
-            assert_eq!(value.profiles.len(), 5);
-            assert_eq!(value.profiles[4].name, "My Custom Profile");
-            assert_eq!(value.profiles[4].whitespace, WhitespaceMode::IgnoreAll);
-            assert_eq!(value.profiles[4].case, CaseSensitivity::Insensitive);
-            assert_eq!(value.profiles[4].algorithm, DiffAlgorithm::Patience);
-            assert!(!value.profiles[4].built_in);
-            assert_eq!(value.active_profile, 4);
-            assert_eq!(value.ignore_extensions, "o, class, tmp");
-            assert_eq!(value.ignore_dirs, "target, node_modules");
-            assert!(value.explorer_compact);
-            assert!(value.enable_binary_comparison);
-            assert!(!value.remember_explorer_dirs);
-            // v0 has no hide_dotfiles concept (F149); falls back to the
-            // product-wide default (hidden entries shown), not v0 data.
-            assert!(!value.hide_dotfiles);
-            // Core-only fields not present in v0 fall back to core defaults.
-            assert_eq!(value.density, Density::default());
-            assert_eq!(value.colour_vision, ColourVision::default());
-            assert_eq!(value.contrast, Contrast::default());
-        }
-        other => panic!("expected MigratedLegacy, got {other:?}"),
+        PersistenceLoad::Corrupt {
+            detail: PersistenceError::Unversioned,
+        } => {}
+        other => panic!("expected Corrupt{{Unversioned}} for a v0 fixture, got {other:?}"),
     }
 }
 
 #[test]
-fn unrecognized_legacy_shape_is_corrupt_not_defaults() {
+fn an_unrelated_shape_with_no_schema_name_is_also_unversioned() {
     let raw = r#"{"totally":"unrelated","shape":true}"#;
     match load_settings(raw) {
-        PersistenceLoad::Corrupt { .. } => {}
-        other => panic!("expected Corrupt for an unrecognized no-schema_name shape, got {other:?}"),
+        PersistenceLoad::Corrupt {
+            detail: PersistenceError::Unversioned,
+        } => {}
+        other => panic!("expected Corrupt{{Unversioned}}, got {other:?}"),
     }
 }
 

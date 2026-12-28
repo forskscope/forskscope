@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use forskscope_desktop::persist::schema::PersistenceLoad;
 use forskscope_desktop::persist::schema::settings::runtime::{
-    MigrationCommitOutcome, SettingsRuntimeOutcome, SettingsRuntimeResolution,
+    SettingsRuntimeOutcome, SettingsRuntimeResolution,
 };
 use forskscope_desktop::persist::schema::settings::{PersistedSettings, SettingsRepository};
 
@@ -418,8 +418,6 @@ fn recovery_modal_is_none_for_outcomes_without_a_dialog() {
     for outcome in [
         SettingsRuntimeOutcome::Fresh,
         SettingsRuntimeOutcome::Current,
-        SettingsRuntimeOutcome::Migrated(MigrationCommitOutcome::Committed { backup_path: None }),
-        SettingsRuntimeOutcome::Migrated(MigrationCommitOutcome::DeferredByConflict),
     ] {
         assert!(recovery_modal(&resolution(outcome)).is_none());
     }

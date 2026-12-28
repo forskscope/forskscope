@@ -1,14 +1,15 @@
 //! RFC-076 patch 2/3: explicit-path repository safe-write tests.
 //!
 //! Covers the handoff's "Repository and safe-write tests" acceptance:
-//! `Missing` on an absent file, save/load round-trip, migration-commit
-//! backup semantics (created once, never overwritten by a retry), that an
-//! ordinary save leaves no stray temp file behind, and (patch 3, review 037
-//! N1) that `commit_migration` refuses to proceed when the file changed
-//! since the caller's `load_with_raw`, plus a real failure-window case
-//! proving the backup survives a write that fails after it succeeds. Every
-//! path here is a temporary explicit path — never the developer's real
-//! config directory.
+//! `Missing` on an absent file, save/load round-trip, reset-backup semantics
+//! (created once, never overwritten by a retry, refuses to proceed when the
+//! file changed since the caller's `load_with_raw` — review 037 N1), and
+//! that an ordinary save leaves no stray temp file behind. Every path here
+//! is a temporary explicit path — never the developer's real config
+//! directory. The migration-commit backup semantics this file used to
+//! cover (`commit_migration`, `.pre-v2.bak`) were removed by F248 (RFC-076's
+//! 2026-12-28 amendment): v0 is no longer migrated, so there is nothing left
+//! to commit.
 
 use std::fs;
 use std::path::PathBuf;
@@ -35,27 +36,6 @@ fn reset_backup_path_for(path: &std::path::Path) -> PathBuf {
         "{}.reset.bak",
         path.file_name().unwrap().to_string_lossy()
     ))
-}
-
-/// Strips write permission from `dir` so a *new* file cannot be created in
-/// it — `atomic_replace`'s `tempfile_in(dir)` step, specifically — while a
-/// read of an existing file inside it still succeeds (read+execute is kept).
-/// Returns `false` (skip, don't assert) if the change had no effect, e.g.
-/// running as root — the same verify-before-assert pattern
-/// `dir_unreadable_tests.rs` established for handoff 006's permission tests.
-#[cfg(unix)]
-fn make_dir_readonly(dir: &std::path::Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    let probe = dir.join(".fsk-writability-probe");
-    let _ = fs::remove_file(&probe);
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
-    fs::write(&probe, b"x").is_err()
-}
-
-#[cfg(unix)]
-fn restore_dir_writable(dir: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
 }
 
 // ── Settings ─────────────────────────────────────────────────────────────
@@ -163,121 +143,6 @@ fn settings_resave_preserves_created_unix() {
     repo.save(&changed).unwrap();
     let second_raw = fs::read_to_string(&path).unwrap();
     assert_eq!(created_unix_of(&second_raw), first_created);
-}
-
-#[test]
-fn settings_commit_migration_creates_backup_and_v2_file() {
-    let path = temp_path("settings-migrate", "settings.json");
-    let original_bytes = br#"{"theme":"dark","language":"en"}"#;
-    fs::write(&path, original_bytes).unwrap();
-
-    let repo = SettingsRepository::new(path.clone());
-    let outcome = repo
-        .commit_migration(&PersistedSettings::default(), original_bytes)
-        .expect("commit_migration must succeed");
-
-    let backup_path = outcome.backup_path.expect("backup path must be reported");
-    assert_eq!(fs::read(&backup_path).unwrap(), original_bytes);
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(value, PersistedSettings::default()),
-        other => panic!("expected Current after migration commit, got {other:?}"),
-    }
-}
-
-#[test]
-fn settings_commit_migration_does_not_overwrite_existing_backup() {
-    // A backup already on disk (e.g. left by a prior attempt that crashed
-    // after the backup but before the replace — see
-    // `settings_commit_migration_survives_failure_between_backup_and_replace`
-    // below) must survive a subsequent successful commit untouched.
-    let path = temp_path("settings-migrate-retry", "settings.json");
-    let original = b"current original bytes";
-    fs::write(&path, original).unwrap();
-    let backup_path = backup_path_for(&path);
-    let stale_backup = b"a backup already on disk from a prior attempt";
-    fs::write(&backup_path, stale_backup).unwrap();
-
-    let repo = SettingsRepository::new(path.clone());
-    let outcome = repo
-        .commit_migration(&PersistedSettings::default(), original)
-        .expect("commit_migration must succeed");
-
-    assert_eq!(outcome.backup_path.as_deref(), Some(backup_path.as_path()));
-    assert_eq!(fs::read(&backup_path).unwrap(), stale_backup);
-}
-
-#[test]
-fn settings_commit_migration_rejects_stale_bytes_after_external_change() {
-    let path = temp_path("settings-migrate-conflict", "settings.json");
-    let original = br#"{"theme":"dark"}"#;
-    fs::write(&path, original).unwrap();
-    let repo = SettingsRepository::new(path.clone());
-
-    // Something touches the file after the caller's `load_with_raw` produced
-    // `original` but before `commit_migration` runs.
-    let changed = b"changed after load, before commit";
-    fs::write(&path, changed).unwrap();
-
-    let err = repo
-        .commit_migration(&PersistedSettings::default(), original)
-        .expect_err("must reject stale original_bytes");
-    assert_eq!(err, PersistenceCommitError::Conflict);
-    assert_eq!(
-        fs::read(&path).unwrap(),
-        changed,
-        "target must be untouched"
-    );
-    assert!(
-        !backup_path_for(&path).exists(),
-        "no backup should be created for a rejected commit"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn settings_commit_migration_survives_failure_between_backup_and_replace() {
-    // Review 037 §4.4: exercise the actual failure window (backup succeeds,
-    // then the write fails), without needing OS-level fault injection.
-    //
-    // F89/RFC-082 §D5: this used to obstruct the sibling temp path
-    // `atomic_replace` wrote to (`temp_write_path_for`) with a directory —
-    // that stopped working once `atomic_replace` moved to a random O_EXCL
-    // name (a different name is simply tried next). Forced at the
-    // *directory* level instead: the backup is pre-created so
-    // `ensure_pre_v2_backup` finds it already there and never needs to
-    // write (no directory permission required for that branch), then the
-    // directory is made read-only so `atomic_replace`'s `tempfile_in`
-    // cannot create its new temp file at all, regardless of its name.
-    let path = temp_path("settings-migrate-failwindow", "settings.json");
-    let original = br#"{"theme":"dark"}"#;
-    fs::write(&path, original).unwrap();
-    fs::write(backup_path_for(&path), original).unwrap();
-    let dir = path.parent().unwrap();
-
-    if !make_dir_readonly(dir) {
-        restore_dir_writable(dir);
-        super::support::permission_guard_failed();
-        return;
-    }
-
-    let repo = SettingsRepository::new(path.clone());
-    let result = repo.commit_migration(&PersistedSettings::default(), original);
-    restore_dir_writable(dir);
-
-    assert!(
-        result.is_err(),
-        "the write must fail because the directory cannot accept a new file"
-    );
-    assert_eq!(
-        fs::read(backup_path_for(&path)).unwrap(),
-        original,
-        "backup must survive the failed write"
-    );
-    assert_eq!(
-        fs::read(&path).unwrap(),
-        original,
-        "target must be untouched by the failed write"
-    );
 }
 
 #[test]
@@ -401,106 +266,6 @@ fn session_save_then_load_round_trips() {
         PersistenceLoad::Current { value: loaded } => assert_eq!(loaded, value),
         other => panic!("expected Current, got {other:?}"),
     }
-}
-
-#[test]
-fn session_commit_migration_creates_backup_and_v2_file() {
-    let path = temp_path("session-migrate", "session.json");
-    let original_bytes = br#"{"tabs":[["a","b"]]}"#;
-    fs::write(&path, original_bytes).unwrap();
-
-    let repo = SessionRepository::new(path.clone());
-    let outcome = repo
-        .commit_migration(&PersistedSession::default(), original_bytes)
-        .expect("commit_migration must succeed");
-
-    let backup_path = outcome.backup_path.expect("backup path must be reported");
-    assert_eq!(fs::read(&backup_path).unwrap(), original_bytes);
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(value, PersistedSession::default()),
-        other => panic!("expected Current after migration commit, got {other:?}"),
-    }
-}
-
-#[test]
-fn session_commit_migration_does_not_overwrite_existing_backup() {
-    let path = temp_path("session-migrate-retry", "session.json");
-    let original = br#"{"tabs":[]}"#;
-    fs::write(&path, original).unwrap();
-    let backup_path = backup_path_for(&path);
-    let stale_backup = b"a backup already on disk from a prior attempt";
-    fs::write(&backup_path, stale_backup).unwrap();
-
-    let repo = SessionRepository::new(path.clone());
-    let outcome = repo
-        .commit_migration(&PersistedSession::default(), original)
-        .expect("commit_migration must succeed");
-
-    assert_eq!(outcome.backup_path.as_deref(), Some(backup_path.as_path()));
-    assert_eq!(fs::read(&backup_path).unwrap(), stale_backup);
-}
-
-#[test]
-fn session_commit_migration_rejects_stale_bytes_after_external_change() {
-    let path = temp_path("session-migrate-conflict", "session.json");
-    let original = br#"{"tabs":[]}"#;
-    fs::write(&path, original).unwrap();
-    let repo = SessionRepository::new(path.clone());
-
-    let changed = b"changed after load, before commit";
-    fs::write(&path, changed).unwrap();
-
-    let err = repo
-        .commit_migration(&PersistedSession::default(), original)
-        .expect_err("must reject stale original_bytes");
-    assert_eq!(err, PersistenceCommitError::Conflict);
-    assert_eq!(
-        fs::read(&path).unwrap(),
-        changed,
-        "target must be untouched"
-    );
-    assert!(
-        !backup_path_for(&path).exists(),
-        "no backup should be created for a rejected commit"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn session_commit_migration_survives_failure_between_backup_and_replace() {
-    // Session mirror of the settings test above — see its comment for why
-    // this is a directory-level obstruction rather than the pre-F89
-    // predictable-temp-path one.
-    let path = temp_path("session-migrate-failwindow", "session.json");
-    let original = br#"{"tabs":[]}"#;
-    fs::write(&path, original).unwrap();
-    fs::write(backup_path_for(&path), original).unwrap();
-    let dir = path.parent().unwrap();
-
-    if !make_dir_readonly(dir) {
-        restore_dir_writable(dir);
-        super::support::permission_guard_failed();
-        return;
-    }
-
-    let repo = SessionRepository::new(path.clone());
-    let result = repo.commit_migration(&PersistedSession::default(), original);
-    restore_dir_writable(dir);
-
-    assert!(
-        result.is_err(),
-        "the write must fail because the directory cannot accept a new file"
-    );
-    assert_eq!(
-        fs::read(backup_path_for(&path)).unwrap(),
-        original,
-        "backup must survive the failed write"
-    );
-    assert_eq!(
-        fs::read(&path).unwrap(),
-        original,
-        "target must be untouched by the failed write"
-    );
 }
 
 #[test]

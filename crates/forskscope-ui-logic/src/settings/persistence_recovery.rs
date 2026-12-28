@@ -1,35 +1,21 @@
 //! Settings-persistence recovery view-model (RFC-076 §"User-facing
-//! behavior", implementation sequence step 4: "Add runtime adapter tests
-//! before changing `App`").
+//! behavior").
 //!
 //! [`SettingsRecoveryView::from_resolution`] maps a core
 //! [`SettingsRuntimeResolution`] — the decision about what value this run
-//! uses and whether a migration was durably committed — into what a
-//! settings-recovery dialog needs to render: a one-time migration notice, or
-//! a blocking incompatibility/corruption/failed-migration dialog with
-//! ordered recovery actions. Same "core decides, ui-logic renders" split as
+//! uses — into what a settings-recovery dialog needs to render: a blocking
+//! incompatibility/corruption dialog with ordered recovery actions. Same
+//! "core decides, ui-logic renders" split as
 //! [`crate::compare::save_error::SaveErrorView`].
 //!
-//! As of patch 4, `forskscope_ui::ui::view::settings::recovery_notice` calls
-//! `from_resolution` to build a startup toast from `migration_notice`/`dialog`'s
-//! text — the full dialog UI with Exit/Continue/Reset buttons is still
-//! patch 5's job.
+//! F248 (RFC-076's 2026-12-28 amendment) removed the one-time migration
+//! notice this view used to also carry: a v0 file is `CorruptPreserved`
+//! now, like any other unversioned file, never silently migrated.
 
+use forskscope_desktop::persist::schema::PersistenceError;
 use forskscope_desktop::persist::schema::settings::runtime::{
-    MigrationCommitOutcome, SettingsRuntimeOutcome, SettingsRuntimeResolution,
+    SettingsRuntimeOutcome, SettingsRuntimeResolution,
 };
-
-/// A one-time notice that a migration was durably written. Only produced
-/// once the write actually landed — a commit deferred by conflict (review
-/// 037 N1's race) says nothing, since it will simply be retried next run.
-///
-/// F238/review 239 §2.2: `message` used to be plain English text, built
-/// here with no i18n (RFC-093 crate boundaries) and never translated at
-/// all. Now a catalog id ("settings-upgraded"), looked up in the UI.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MigrationNotice {
-    pub message_id: &'static str,
-}
 
 /// Ordered actions for a blocking recovery dialog. `ChooseAnotherLocation`
 /// is not offered: RFC-076 lists it only "if that capability is later
@@ -41,11 +27,6 @@ pub enum RecoveryDialogAction {
     /// `Incompatible`/`CorruptPreserved` (review 038: the file is preserved
     /// unread/unparsed).
     ContinueWithTemporaryDefaults,
-    /// Proceed using `resolution.value`, which for `Migrated(Failed)` is the
-    /// correctly migrated settings — not defaults (review 039 N1: reusing
-    /// `ContinueWithTemporaryDefaults` here would tell the user they lost
-    /// settings they still have).
-    ContinueWithoutSaving,
     ResetAndBackupOriginal,
 }
 
@@ -54,16 +35,13 @@ pub enum RecoveryDialogAction {
 /// call site wrapped it in `t()` as if it already were an id — a silent
 /// fallback-to-English bug, not a working translation). Shares its ids
 /// with [`crate::session::persistence_recovery::action_label`] — same
-/// four actions, same English text, so one catalog entry each rather
-/// than two identical ones.
+/// actions, same English text, so one catalog entry each rather than two
+/// identical ones.
 pub fn action_label(action: RecoveryDialogAction) -> &'static str {
     match action {
         RecoveryDialogAction::Exit => "recovery-dialog-action-exit",
         RecoveryDialogAction::ContinueWithTemporaryDefaults => {
             "recovery-dialog-action-continue-with-defaults"
-        }
-        RecoveryDialogAction::ContinueWithoutSaving => {
-            "recovery-dialog-action-continue-without-saving"
         }
         RecoveryDialogAction::ResetAndBackupOriginal => "recovery-dialog-action-reset-and-back-up",
     }
@@ -79,46 +57,19 @@ pub struct RecoveryDialogView {
 }
 
 /// Everything the settings-recovery UI needs, derived from one
-/// [`SettingsRuntimeResolution`]. At most one of `migration_notice`/`dialog`
-/// is ever set.
+/// [`SettingsRuntimeResolution`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsRecoveryView {
-    pub migration_notice: Option<MigrationNotice>,
     pub dialog: Option<RecoveryDialogView>,
 }
 
 impl SettingsRecoveryView {
     pub fn from_resolution(resolution: &SettingsRuntimeResolution) -> Self {
         match &resolution.outcome {
-            SettingsRuntimeOutcome::Fresh | SettingsRuntimeOutcome::Current => Self {
-                migration_notice: None,
-                dialog: None,
-            },
-            SettingsRuntimeOutcome::Migrated(MigrationCommitOutcome::Committed { .. }) => Self {
-                migration_notice: Some(MigrationNotice {
-                    message_id: "settings-upgraded",
-                }),
-                dialog: None,
-            },
-            SettingsRuntimeOutcome::Migrated(MigrationCommitOutcome::DeferredByConflict) => Self {
-                migration_notice: None,
-                dialog: None,
-            },
-            SettingsRuntimeOutcome::Migrated(MigrationCommitOutcome::Failed { detail }) => Self {
-                migration_notice: None,
-                dialog: Some(RecoveryDialogView {
-                    title: "Settings could not be upgraded".into(),
-                    body: format!(
-                        "Your settings were read and are in use for this session, but they could not be saved in the new format ({detail}). Changes will not be saved until this is resolved."
-                    ),
-                    actions: vec![
-                        RecoveryDialogAction::Exit,
-                        RecoveryDialogAction::ContinueWithoutSaving,
-                    ],
-                }),
-            },
+            SettingsRuntimeOutcome::Fresh | SettingsRuntimeOutcome::Current => {
+                Self { dialog: None }
+            }
             SettingsRuntimeOutcome::Incompatible { schema, version } => Self {
-                migration_notice: None,
                 dialog: Some(RecoveryDialogView {
                     title: "Settings file is from a newer version".into(),
                     body: format!(
@@ -130,8 +81,22 @@ impl SettingsRecoveryView {
                     ],
                 }),
             },
+            SettingsRuntimeOutcome::CorruptPreserved {
+                detail: PersistenceError::Unversioned,
+            } => Self {
+                dialog: Some(RecoveryDialogView {
+                    title: "Settings file could not be read".into(),
+                    body: "This settings file was written by ForskScope 0.165.0 or earlier, \
+                           which this version no longer reads. It is kept unchanged. Changes \
+                           you make this session will not be saved unless you reset it."
+                        .into(),
+                    actions: vec![
+                        RecoveryDialogAction::ContinueWithTemporaryDefaults,
+                        RecoveryDialogAction::ResetAndBackupOriginal,
+                    ],
+                }),
+            },
             SettingsRuntimeOutcome::CorruptPreserved { detail } => Self {
-                migration_notice: None,
                 dialog: Some(RecoveryDialogView {
                     title: "Settings file could not be read".into(),
                     body: format!(
@@ -150,7 +115,6 @@ impl SettingsRecoveryView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forskscope_desktop::persist::schema::PersistenceError;
     use forskscope_desktop::persist::schema::settings::PersistedSettings;
 
     #[test]
@@ -158,7 +122,6 @@ mod tests {
         for action in [
             RecoveryDialogAction::Exit,
             RecoveryDialogAction::ContinueWithTemporaryDefaults,
-            RecoveryDialogAction::ContinueWithoutSaving,
             RecoveryDialogAction::ResetAndBackupOriginal,
         ] {
             assert!(!action_label(action).is_empty());
@@ -178,79 +141,49 @@ mod tests {
     }
 
     #[test]
-    fn fresh_has_no_notice_and_no_dialog() {
+    fn fresh_has_no_dialog() {
         let view = SettingsRecoveryView::from_resolution(&resolution(
             SettingsRuntimeOutcome::Fresh,
             false,
         ));
-        assert!(view.migration_notice.is_none());
         assert!(view.dialog.is_none());
     }
 
     #[test]
-    fn current_has_no_notice_and_no_dialog() {
+    fn current_has_no_dialog() {
         let view = SettingsRecoveryView::from_resolution(&resolution(
             SettingsRuntimeOutcome::Current,
             false,
         ));
-        assert!(view.migration_notice.is_none());
         assert!(view.dialog.is_none());
     }
 
+    /// F248 (RFC-076's 2026-12-28 amendment): an unversioned file (a v0
+    /// fixture included) gets its own wording, distinct from every other
+    /// `CorruptPreserved` reason, but the same title and action set as the
+    /// generic case below.
     #[test]
-    fn committed_migration_shows_a_notice_and_no_dialog() {
+    fn unversioned_shows_its_own_wording_with_the_generic_corrupt_actions() {
         let view = SettingsRecoveryView::from_resolution(&resolution(
-            SettingsRuntimeOutcome::Migrated(MigrationCommitOutcome::Committed {
-                backup_path: Some("/tmp/settings.json.pre-v2.bak".into()),
-            }),
-            false,
-        ));
-        assert!(view.migration_notice.is_some());
-        assert!(view.dialog.is_none());
-    }
-
-    #[test]
-    fn deferred_by_conflict_shows_no_notice_and_no_dialog() {
-        let view = SettingsRecoveryView::from_resolution(&resolution(
-            SettingsRuntimeOutcome::Migrated(MigrationCommitOutcome::DeferredByConflict),
+            SettingsRuntimeOutcome::CorruptPreserved {
+                detail: PersistenceError::Unversioned,
+            },
             true,
         ));
-        assert!(
-            view.migration_notice.is_none(),
-            "a conflict-deferred migration will simply retry next run; nothing to tell the user yet"
-        );
-        assert!(view.dialog.is_none());
-    }
-
-    #[test]
-    fn failed_migration_commit_shows_a_dialog_not_silence() {
-        let view = SettingsRecoveryView::from_resolution(&resolution(
-            SettingsRuntimeOutcome::Migrated(MigrationCommitOutcome::Failed {
-                detail: "permission denied".into(),
-            }),
-            true,
-        ));
-        assert!(
-            view.migration_notice.is_none(),
-            "a failed commit is not a success and must not produce a success-shaped notice"
-        );
-        let dialog = view.dialog.expect(
-            "a persistent commit failure recurs every launch and must be surfaced, not silent",
-        );
-        assert!(dialog.body.contains("permission denied"));
-        assert!(dialog.actions.contains(&RecoveryDialogAction::Exit));
+        let dialog = view.dialog.expect("must produce a dialog");
+        assert_eq!(dialog.title, "Settings file could not be read");
+        assert!(dialog.body.contains("0.165.0"));
         assert!(
             dialog
                 .actions
-                .contains(&RecoveryDialogAction::ContinueWithoutSaving),
-            "the migrated settings are correct and in use, not defaults — the action must say so"
+                .contains(&RecoveryDialogAction::ContinueWithTemporaryDefaults)
         );
         assert!(
-            !dialog
+            dialog
                 .actions
-                .contains(&RecoveryDialogAction::ContinueWithTemporaryDefaults),
-            "review 039 N1: this label would falsely imply the user's settings were lost"
+                .contains(&RecoveryDialogAction::ResetAndBackupOriginal)
         );
+        assert!(!dialog.actions.contains(&RecoveryDialogAction::Exit));
     }
 
     #[test]

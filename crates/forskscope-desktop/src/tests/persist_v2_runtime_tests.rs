@@ -3,24 +3,21 @@
 //!
 //! Exercises [`crate::persist::schema::settings::runtime::resolve_and_commit`]
 //! and its session mirror end to end against real temp-path repositories:
-//! fresh/current pass through unchanged, legacy files are migrated and
-//! durably committed, future/corrupt files resolve to temporary defaults
-//! with writes disabled and the original bytes untouched, and a commit that
-//! fails for a persistent reason (review 038 C1/C2) is reported with its
-//! cause and disables writes rather than silently retrying forever.
+//! fresh/current pass through unchanged, and unversioned/future/corrupt
+//! files resolve to temporary defaults with writes disabled and the
+//! original bytes untouched (F248, RFC-076's 2026-12-28 amendment: a v0
+//! file is one more unversioned case, no longer migrated).
 
 use std::fs;
 use std::path::PathBuf;
 
-use crate::persist::schema::PersistenceLoad;
+use crate::persist::schema::PersistenceError;
 use crate::persist::schema::session::runtime::{
-    MigrationCommitOutcome as SessionMigrationCommitOutcome, SessionRuntimeOutcome,
-    resolve_and_commit as resolve_session,
+    SessionRuntimeOutcome, resolve_and_commit as resolve_session,
 };
 use crate::persist::schema::session::{PersistedSession, SessionRepository};
 use crate::persist::schema::settings::runtime::{
-    MigrationCommitOutcome as SettingsMigrationCommitOutcome, SettingsRuntimeOutcome,
-    resolve_and_commit as resolve_settings,
+    SettingsRuntimeOutcome, resolve_and_commit as resolve_settings,
 };
 use crate::persist::schema::settings::{PersistedSettings, SettingsRepository};
 
@@ -33,33 +30,11 @@ fn temp_path(tag: &str, file_name: &str) -> PathBuf {
     dir.join(file_name)
 }
 
-#[cfg(unix)]
-fn backup_path_for(path: &std::path::Path) -> PathBuf {
+fn pre_v2_backup_path_for(path: &std::path::Path) -> PathBuf {
     path.with_file_name(format!(
         "{}.pre-v2.bak",
         path.file_name().unwrap().to_string_lossy()
     ))
-}
-
-/// Strips write permission from `dir` so a *new* file cannot be created in
-/// it — `atomic_replace`'s `tempfile_in(dir)` step, specifically — while a
-/// read of an existing file inside it still succeeds (read+execute is kept).
-/// Returns `false` (skip, don't assert) if the change had no effect, e.g.
-/// running as root — the same verify-before-assert pattern
-/// `dir_unreadable_tests.rs` established for handoff 006's permission tests.
-#[cfg(unix)]
-fn make_dir_readonly(dir: &std::path::Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    let probe = dir.join(".fsk-writability-probe");
-    let _ = fs::remove_file(&probe);
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
-    fs::write(&probe, b"x").is_err()
-}
-
-#[cfg(unix)]
-fn restore_dir_writable(dir: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
 }
 
 fn fixture(name: &str) -> String {
@@ -100,30 +75,31 @@ fn settings_resolve_current_passes_through_unchanged() {
     assert_eq!(resolved.outcome, SettingsRuntimeOutcome::Current);
 }
 
+/// F248 (RFC-076's 2026-12-28 amendment): the same v0 fixture the old
+/// migration test used to feed `resolve_and_commit` now reaches
+/// `CorruptPreserved { detail: Unversioned }` instead — write-disabled,
+/// bytes untouched, and no `.pre-v2.bak` sibling (that backup belonged to
+/// the removed migration, not to this outcome).
 #[test]
-fn settings_resolve_migrates_legacy_v0_and_commits_durably() {
-    let path = temp_path("settings-migrate-v0", "settings.json");
+fn settings_resolve_unversioned_v0_file_disables_writes_and_preserves_bytes() {
+    let path = temp_path("settings-unversioned-v0", "settings.json");
     let legacy_raw = fixture("settings-v0.json");
     fs::write(&path, &legacy_raw).unwrap();
     let repo = SettingsRepository::new(path.clone());
 
     let resolved = resolve_settings(&repo);
-    match &resolved.outcome {
-        SettingsRuntimeOutcome::Migrated(SettingsMigrationCommitOutcome::Committed {
-            backup_path,
-        }) => {
-            let backup_path = backup_path.as_ref().expect("backup path must be reported");
-            assert_eq!(fs::read_to_string(backup_path).unwrap(), legacy_raw);
+    assert!(matches!(
+        resolved.outcome,
+        SettingsRuntimeOutcome::CorruptPreserved {
+            detail: PersistenceError::Unversioned
         }
-        other => panic!("expected Migrated(Committed), got {other:?}"),
-    }
-    assert!(!resolved.write_disabled);
-
-    // The migration must be durably written: a fresh load sees v2 Current.
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(value, resolved.value),
-        other => panic!("expected Current after durable commit, got {other:?}"),
-    }
+    ));
+    assert!(resolved.write_disabled);
+    assert_eq!(fs::read_to_string(&path).unwrap(), legacy_raw);
+    assert!(
+        !pre_v2_backup_path_for(&path).exists(),
+        "an unversioned file must not get a .pre-v2.bak - that belonged to the removed migration"
+    );
 }
 
 #[test]
@@ -180,51 +156,6 @@ fn settings_resolve_corrupt_disables_writes_and_preserves_bytes() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn settings_resolve_surfaces_a_failed_commit_and_disables_writes() {
-    // F89/RFC-082 §D5: used to obstruct the sibling temp path
-    // `atomic_replace` wrote to — no longer possible once that path became
-    // a random `tempfile`-generated name (see the repository failure-window
-    // test's comment for the full account). Obstructed at the directory
-    // level instead: the backup this flow would create is pre-created here
-    // so `ensure_pre_v2_backup` finds it already present and never needs to
-    // write, then the directory is made read-only so `atomic_replace`'s
-    // `tempfile_in` cannot create its temp file — a persistent failure
-    // (review 038 C1), not the benign N1 conflict race.
-    let path = temp_path("settings-migrate-failed", "settings.json");
-    let legacy_raw = fixture("settings-v0.json");
-    fs::write(&path, &legacy_raw).unwrap();
-    fs::write(backup_path_for(&path), &legacy_raw).unwrap();
-    let dir = path.parent().unwrap();
-
-    if !make_dir_readonly(dir) {
-        restore_dir_writable(dir);
-        super::support::permission_guard_failed();
-        return;
-    }
-
-    let repo = SettingsRepository::new(path.clone());
-    let resolved = resolve_settings(&repo);
-    restore_dir_writable(dir);
-
-    match resolved.outcome {
-        SettingsRuntimeOutcome::Migrated(SettingsMigrationCommitOutcome::Failed { detail }) => {
-            assert!(!detail.is_empty());
-        }
-        other => panic!("expected Migrated(Failed), got {other:?}"),
-    }
-    assert!(
-        resolved.write_disabled,
-        "a refused/failed migration commit must not leave the file writable (review 038 C2)"
-    );
-    assert_eq!(
-        fs::read_to_string(&path).unwrap(),
-        legacy_raw,
-        "the un-migrated file must be untouched by the failed commit"
-    );
-}
-
 // ── Session ──────────────────────────────────────────────────────────────
 
 #[test]
@@ -239,65 +170,30 @@ fn session_resolve_missing_is_fresh_and_writable() {
     assert_eq!(resolved.outcome, SessionRuntimeOutcome::Fresh);
 }
 
+/// F248 (RFC-076's 2026-12-28 amendment): the same v0 fixture the old
+/// migration test used to feed `resolve_and_commit` now reaches
+/// `CorruptPreserved { detail: Unversioned }` instead — write-disabled,
+/// bytes untouched, and no `.pre-v2.bak` sibling (that backup belonged to
+/// the removed migration, not to this outcome).
 #[test]
-fn session_resolve_migrates_legacy_v0_and_commits_durably() {
-    let path = temp_path("session-migrate-v0", "session.json");
+fn session_resolve_unversioned_v0_file_disables_writes_and_preserves_bytes() {
+    let path = temp_path("session-unversioned-v0", "session.json");
     let legacy_raw = fixture("session-v0.json");
     fs::write(&path, &legacy_raw).unwrap();
     let repo = SessionRepository::new(path.clone());
 
     let resolved = resolve_session(&repo);
-    match &resolved.outcome {
-        SessionRuntimeOutcome::Migrated(SessionMigrationCommitOutcome::Committed {
-            backup_path,
-        }) => {
-            let backup_path = backup_path.as_ref().expect("backup path must be reported");
-            assert_eq!(fs::read_to_string(backup_path).unwrap(), legacy_raw);
+    assert!(matches!(
+        resolved.outcome,
+        SessionRuntimeOutcome::CorruptPreserved {
+            detail: PersistenceError::Unversioned
         }
-        other => panic!("expected Migrated(Committed), got {other:?}"),
-    }
-    match repo.load() {
-        PersistenceLoad::Current { value } => assert_eq!(value, resolved.value),
-        other => panic!("expected Current after durable commit, got {other:?}"),
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn session_resolve_surfaces_a_failed_commit_and_disables_writes() {
-    // Session mirror of the settings test above — see its comment for why
-    // this is a directory-level obstruction rather than the pre-F89
-    // predictable-temp-path one.
-    let path = temp_path("session-migrate-failed", "session.json");
-    let legacy_raw = fixture("session-v0.json");
-    fs::write(&path, &legacy_raw).unwrap();
-    fs::write(backup_path_for(&path), &legacy_raw).unwrap();
-    let dir = path.parent().unwrap();
-
-    if !make_dir_readonly(dir) {
-        restore_dir_writable(dir);
-        super::support::permission_guard_failed();
-        return;
-    }
-
-    let repo = SessionRepository::new(path.clone());
-    let resolved = resolve_session(&repo);
-    restore_dir_writable(dir);
-
-    match resolved.outcome {
-        SessionRuntimeOutcome::Migrated(SessionMigrationCommitOutcome::Failed { detail }) => {
-            assert!(!detail.is_empty());
-        }
-        other => panic!("expected Migrated(Failed), got {other:?}"),
-    }
+    ));
+    assert!(resolved.write_disabled);
+    assert_eq!(fs::read_to_string(&path).unwrap(), legacy_raw);
     assert!(
-        resolved.write_disabled,
-        "a refused/failed migration commit must not leave the file writable (review 038 C2)"
-    );
-    assert_eq!(
-        fs::read_to_string(&path).unwrap(),
-        legacy_raw,
-        "the un-migrated file must be untouched by the failed commit"
+        !pre_v2_backup_path_for(&path).exists(),
+        "an unversioned file must not get a .pre-v2.bak - that belonged to the removed migration"
     );
 }
 

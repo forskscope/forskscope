@@ -46,7 +46,7 @@
 //!     ignore-list fields as badges, sharing
 //!     `forskscope_compare::ignore`'s own per-token normalization rather
 //!     than copying it.
-//!   - `persistence_recovery`: `SettingsRecoveryView` — RFC-076 migration/
+//!   - `persistence_recovery`: `SettingsRecoveryView` — RFC-076
 //!     incompatibility/corruption dialog content.
 //! - [`session`] — session persistence logic:
 //!   - `persistence_recovery`: `SessionRecoveryView`, the session mirror of

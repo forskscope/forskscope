@@ -74,9 +74,6 @@ pub fn App() -> Element {
             resolution.write_disabled,
         );
         store.seed_system_color_scheme(initial_system_color_scheme);
-        if let Some(notice) = crate::ui::view::settings::recovery_notice(&resolution) {
-            store.toast.set(Some(notice));
-        }
         if let Some(modal) = crate::ui::view::settings::recovery_modal(&resolution) {
             store.pending_recovery.write().push(modal);
         }
@@ -89,12 +86,7 @@ pub fn App() -> Element {
         // pair — review 041 C1: a CLI launch never restores tabs from the
         // session file, but still opens a tab and triggers a save, which
         // must not silently overwrite a future/corrupt session.json.
-        let (session_resolution, session_notice) = resolve_session(&mut store);
-        if store.toast.read().is_none()
-            && let Some(notice) = session_notice
-        {
-            store.toast.set(Some(notice));
-        }
+        let session_resolution = resolve_session(&mut store);
         if let Some(modal) = crate::state::session::recovery_modal(&session_resolution) {
             store.pending_recovery.write().push(modal);
         }

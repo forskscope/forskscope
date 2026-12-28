@@ -10,8 +10,10 @@
 //!
 //! Schema v1 (RFC-031's `WorkspaceSession`) was never shipped to users — no
 //! released version ever wrote one — and its migration path was removed by
-//! RFC-076's 2026-08-03 amendment (patch 5). A v1 envelope is preserved and
-//! reported as `Corrupt`, the same as any other unrecognized version.
+//! RFC-076's 2026-08-03 amendment (patch 5). The shipping UI's own v0
+//! plain-JSON shape stopped being imported in 0.207.0 (F248, RFC-076's
+//! 2026-12-28 amendment). Both are preserved and reported as `Corrupt`,
+//! never migrated.
 
 mod repository;
 pub mod runtime;
@@ -56,16 +58,6 @@ pub struct PersistedComparePair {
     pub right: PathBuf,
 }
 
-// ── Legacy v0 DTO (exact mirror of the shipping UI's plain-JSON shape) ─────
-
-/// Mirrors `forskscope_ui::state::session::SessionState` field-for-field.
-/// `forskscope-desktop` cannot depend on `forskscope-ui`, so this is a
-/// private, intentionally frozen copy.
-#[derive(Debug, Deserialize)]
-struct LegacySessionStateV0 {
-    tabs: Vec<(String, String)>,
-}
-
 // ── Routing ──────────────────────────────────────────────────────────────
 
 /// Load and route a raw session file. Pure: no file I/O, no side effects.
@@ -85,14 +77,8 @@ pub fn load_session(raw: &str) -> PersistenceLoad<PersistedSession> {
     };
 
     let Some(name_value) = obj.get("schema_name") else {
-        return match serde_json::from_value::<LegacySessionStateV0>(value.clone()) {
-            Ok(v0) => PersistenceLoad::MigratedLegacy {
-                value: migrate_from_v0(v0),
-                source_backup_required: true,
-            },
-            Err(_) => PersistenceLoad::Corrupt {
-                detail: PersistenceError::UnrecognizedLegacyShape,
-            },
+        return PersistenceLoad::Corrupt {
+            detail: PersistenceError::Unversioned,
         };
     };
     let Some(name) = name_value.as_str() else {
@@ -143,25 +129,6 @@ pub fn load_session(raw: &str) -> PersistenceLoad<PersistedSession> {
             detail: PersistenceError::MalformedVersion,
         },
     }
-}
-
-// ── Migration ────────────────────────────────────────────────────────────
-
-fn migrate_from_v0(v0: LegacySessionStateV0) -> PersistedSession {
-    let tabs = v0
-        .tabs
-        .into_iter()
-        .map(|(left, right)| PersistedComparePair {
-            left: PathBuf::from(left),
-            right: PathBuf::from(right),
-        })
-        .collect();
-    // v0 tracks an ordered list only, no active-tab index; the UI re-derives
-    // an active tab after restore.
-    normalize(PersistedSession {
-        tabs,
-        active_tab: None,
-    })
 }
 
 /// Clamps `active_tab` to a valid index without dropping the tab list.

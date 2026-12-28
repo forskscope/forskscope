@@ -9,10 +9,11 @@
 //!
 //! Schema v1 (RFC-031's `UserSettings`) was never shipped to users — no
 //! released version ever wrote one — and its migration path was removed by
-//! RFC-076's 2026-08-03 amendment (patch 5). A v1 envelope is preserved and
-//! reported as `Corrupt`, the same as any other unrecognized version.
+//! RFC-076's 2026-08-03 amendment (patch 5). The shipping UI's own v0
+//! plain-JSON shape stopped being imported in 0.207.0 (F248, RFC-076's
+//! 2026-12-28 amendment). Both are preserved and reported as `Corrupt`,
+//! never migrated.
 
-mod legacy;
 mod repository;
 pub mod runtime;
 
@@ -31,9 +32,6 @@ use forskscope_compare::diff::{
     CaseSensitivity, DiffAlgorithm, InlineMode, NewlineCompareMode, WhitespaceMode,
 };
 use forskscope_compare::encoding::NewlinePolicy;
-use legacy::{
-    LegacyAppSettingsV0, LegacyDiffAlgorithmV0, LegacyDiffFontFamilyV0, LegacyLangV0, LegacyThemeV0,
-};
 
 pub const SETTINGS_SCHEMA_NAME: &str = "settings";
 pub const SETTINGS_SCHEMA_VERSION_V2: u32 = 2;
@@ -148,9 +146,8 @@ pub struct PersistedSettings {
 }
 
 /// One named compare preset in v2 shape. Modeled on the core's richer
-/// [`forskscope_compare::diff::CompareProfile`] rather than the UI's two-boolean v0 shape,
-/// since v2 is the converged canonical form; v0 profiles migrate up into it
-/// (see [`migrate_from_v0`]), never the reverse.
+/// [`forskscope_compare::diff::CompareProfile`] rather than the UI's old
+/// two-boolean v0 shape, since v2 is the converged canonical form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PersistedDiffProfile {
     pub name: String,
@@ -186,7 +183,7 @@ impl Default for PersistedSettings {
             appearance_font_size: default_appearance_font_size(),
             appearance_font_family: FontFamilySetting::default(),
             density: Density::default(),
-            context_lines: legacy::legacy_default_context_lines(),
+            context_lines: default_context_lines(),
             last_left_dir: None,
             last_right_dir: None,
             profiles: ui_builtin_profiles(),
@@ -230,6 +227,9 @@ fn default_diff_font_size() -> u32 {
 fn default_text_size() -> u32 {
     TEXT_SIZE_DEFAULT
 }
+fn default_context_lines() -> usize {
+    3
+}
 
 // ── Routing ──────────────────────────────────────────────────────────────
 
@@ -250,14 +250,8 @@ pub fn load_settings(raw: &str) -> PersistenceLoad<PersistedSettings> {
     };
 
     let Some(name_value) = obj.get("schema_name") else {
-        return match serde_json::from_value::<LegacyAppSettingsV0>(value.clone()) {
-            Ok(v0) => PersistenceLoad::MigratedLegacy {
-                value: migrate_from_v0(v0),
-                source_backup_required: true,
-            },
-            Err(_) => PersistenceLoad::Corrupt {
-                detail: PersistenceError::UnrecognizedLegacyShape,
-            },
+        return PersistenceLoad::Corrupt {
+            detail: PersistenceError::Unversioned,
         };
     };
     let Some(name) = name_value.as_str() else {
@@ -309,84 +303,6 @@ pub fn load_settings(raw: &str) -> PersistenceLoad<PersistedSettings> {
             detail: PersistenceError::MalformedVersion,
         },
     }
-}
-
-// ── Migration ────────────────────────────────────────────────────────────
-
-fn migrate_from_v0(v0: LegacyAppSettingsV0) -> PersistedSettings {
-    let profiles = v0
-        .profiles
-        .iter()
-        .map(|p| PersistedDiffProfile {
-            name: p.name.clone(),
-            whitespace: if p.ignore_whitespace {
-                WhitespaceMode::IgnoreAll
-            } else {
-                WhitespaceMode::Significant
-            },
-            newlines: NewlineCompareMode::Significant,
-            case: if p.ignore_case {
-                CaseSensitivity::Insensitive
-            } else {
-                CaseSensitivity::Sensitive
-            },
-            inline_mode: InlineMode::Lazy,
-            algorithm: match p.algorithm {
-                LegacyDiffAlgorithmV0::Myers => DiffAlgorithm::Myers,
-                LegacyDiffAlgorithmV0::Patience => DiffAlgorithm::Patience,
-                LegacyDiffAlgorithmV0::Histogram => DiffAlgorithm::Histogram,
-            },
-            built_in: p.built_in,
-        })
-        .collect();
-
-    normalize(PersistedSettings {
-        // v0 has no text-size concept; the product-wide default applies.
-        text_size: default_text_size(),
-        theme: match v0.theme {
-            LegacyThemeV0::Dark => ThemeId::Dark,
-            LegacyThemeV0::Light => ThemeId::Light,
-            LegacyThemeV0::Night => ThemeId::Night,
-        },
-        // v0 has no colour-vision concept; the product-wide default applies.
-        colour_vision: ColourVision::default(),
-        // v0 has no contrast concept; the product-wide default applies.
-        contrast: Contrast::default(),
-        language: match v0.language {
-            LegacyLangV0::En => LocaleId::english(),
-            LegacyLangV0::Ja => LocaleId::japanese(),
-        },
-        diff_font_size: v0.diff_font_size,
-        diff_font_family: match v0.diff_font_family {
-            LegacyDiffFontFamilyV0::Monospace => DiffFontFamilySetting::SystemMono,
-            LegacyDiffFontFamilyV0::SansSerif => DiffFontFamilySetting::SystemSans,
-            LegacyDiffFontFamilyV0::Serif => DiffFontFamilySetting::SystemSerif,
-            LegacyDiffFontFamilyV0::CourierNew => DiffFontFamilySetting::CourierNew,
-            LegacyDiffFontFamilyV0::Consolas => DiffFontFamilySetting::Consolas,
-        },
-        // v0 has no appearance-font or density concept; core defaults apply.
-        appearance_font_size: default_appearance_font_size(),
-        appearance_font_family: FontFamilySetting::default(),
-        density: Density::default(),
-        context_lines: v0.context_lines,
-        last_left_dir: v0.last_left_dir,
-        last_right_dir: v0.last_right_dir,
-        profiles,
-        active_profile: v0.active_profile,
-        ignore_extensions: v0.ignore_extensions,
-        ignore_dirs: v0.ignore_dirs,
-        // v0 has no hide_dotfiles concept; the product-wide default applies.
-        hide_dotfiles: false,
-        explorer_compact: v0.explorer_compact,
-        enable_binary_comparison: v0.enable_binary_comparison,
-        remember_explorer_dirs: v0.remember_explorer_dirs,
-        // v0 has no display/file-policy concept for these; core defaults apply.
-        show_line_numbers: true,
-        wrap_long_lines: false,
-        newline_policy: NewlinePolicy::default(),
-        restore_session: true,
-        recent_limit: default_recent_limit(),
-    })
 }
 
 /// The UI's four shipping built-in profiles, expressed in v2 shape. Canonical

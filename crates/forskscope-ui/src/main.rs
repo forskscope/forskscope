@@ -80,12 +80,12 @@ use app::{App, STARTUP_REQUEST};
 use startup_mode::DATA_LOCATION;
 
 /// Windows-only: the saved language, read without side effects (no
-/// migration write, no recovery flow, no file created) via
+/// recovery flow, no file created) via
 /// [`forskscope_desktop::persist::schema::settings::SettingsRepository::load`].
 /// Falls back to English — matching the owner's 2026-09-17 decision that a
 /// first launch is English — whenever no settings file exists yet or it
-/// cannot be read as a current/migrated value. RFC-091 §3: private mode
-/// reads nothing, so this does not even construct a repository when
+/// cannot be read as a current value. RFC-091 §3: private mode reads
+/// nothing, so this does not even construct a repository when
 /// [`startup_mode::is_private`] — English, the same fallback a missing file
 /// already produces.
 #[cfg(windows)]
@@ -100,9 +100,7 @@ fn saved_lang_no_side_effects() -> state::Lang {
 
     let repo = SettingsRepository::new(state::config_file_path("settings.json"));
     let language = match repo.load() {
-        PersistenceLoad::Current { value } | PersistenceLoad::MigratedLegacy { value, .. } => {
-            Some(value.language)
-        }
+        PersistenceLoad::Current { value } => Some(value.language),
         PersistenceLoad::Missing { .. }
         | PersistenceLoad::FutureVersion { .. }
         | PersistenceLoad::Corrupt { .. } => None,

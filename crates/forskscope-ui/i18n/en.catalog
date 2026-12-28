@@ -276,11 +276,9 @@ search-within-diff-ctrl-f = Search within diff (Ctrl+F)
 select-a-file-or-directory-on-each-side-to-compare = Select a file or directory on each side to compare
 select-file-as-comparison-candidate = Select file as comparison candidate
 serif = Serif
-session-could-not-be-upgraded = Session could not be upgraded
 session-file-could-not-be-read = Session file could not be read
 session-file-is-from-a-newer-version = Session file is from a newer version
 settings = Settings
-settings-could-not-be-upgraded = Settings could not be upgraded
 settings-file-could-not-be-read = Settings file could not be read
 settings-file-is-from-a-newer-version = Settings file is from a newer version
 several-sheets-could-have-been-renamed-so-none-was-matched = Several sheets could have been renamed, so none was matched; they appear as added and removed.
@@ -381,10 +379,10 @@ test-fixture-plural.other = { $count } test items
 # the architect-approved rewrite (review 232 S3.2).
 settings-incompatible-schema = This settings file uses "{ $schema }" schema version { $version }, which this version of ForskScope does not understand. The file has not been modified. Changes you make this session will not be saved.
 settings-corrupt-preserved = The settings file is preserved but could not be parsed ({ $detail }). Changes you make this session will not be saved unless you reset it.
-settings-migration-failed = Your settings were read and are in use for this session, but they could not be saved in the new format ({ $detail }). Changes will not be saved until this is resolved.
+settings-unversioned = This settings file was written by ForskScope 0.165.0 or earlier, which this version no longer reads. It is kept unchanged. Changes you make this session will not be saved unless you reset it.
 session-incompatible-schema = This session file uses "{ $schema }" schema version { $version }, which this version of ForskScope does not understand. The file has not been modified. Changes you make this session will not be saved.
 session-corrupt-preserved = The session file is preserved but could not be parsed ({ $detail }). Changes you make this session will not be saved unless you reset it.
-session-migration-failed = Your session was read and is in use for this run, but it could not be saved in the new format ({ $detail }). Changes will not be saved until this is resolved.
+session-unversioned = This session file was written by ForskScope 0.165.0 or earlier, which this version no longer reads. It is kept unchanged. Changes you make this session will not be saved unless you reset it.
 toolbar-inline-diff-state = Inline diff: { $state }
 toolbar-wrap-state = Wrap: { $state }
 toolbar-ignore-whitespace-state = Ignore whitespace: { $state }
@@ -633,7 +631,6 @@ recovery-action-start-fresh = Start fresh
 recovery-action-report-bug = Report bug
 recovery-dialog-action-exit = Exit
 recovery-dialog-action-continue-with-defaults = Continue with defaults
-recovery-dialog-action-continue-without-saving = Continue without saving
 recovery-dialog-action-reset-and-back-up = Reset and back up
 
 # RFC-102 stage B (handoff 116, review 239 §2.1): Notice now carries a
@@ -646,9 +643,6 @@ could-not-save-the-report-detail = Could not save the report "{ $path }" — { $
 could-not-save-the-report-task-failed = Could not save the report: { $error }.
 could-not-build-the-patch-detail = Could not build the patch: { $error }
 a-file-changed-since-it-was-compared-compare-again-then-detail = A file changed since it was compared. Compare again, then export. ({ $path })
-
-session-upgraded = Your session was upgraded to the current format.
-settings-upgraded = Your settings were upgraded to the current format.
 
 # RFC-080's amendment, 2026-12-07 (handoff 145, F256/F259): "every Explorer
 # row is heard". Part 3 (wiring these into the Explorer's automatic digest

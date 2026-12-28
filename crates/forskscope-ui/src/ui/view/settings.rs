@@ -15,7 +15,7 @@ use forskscope_desktop::persist::schema::{PersistenceCommitError, PersistenceIoE
 use forskscope_ui_logic::SettingsRecoveryView;
 
 use crate::state::{
-    AppSettings, Lang, Modal, Notice, Store, Theme, config_file_path, misplaced_config_file_path,
+    AppSettings, Lang, Modal, Store, Theme, config_file_path, misplaced_config_file_path,
 };
 use crate::ui::overlay::keybindings::KeyboardRefModal;
 use crate::ui::overlay::modals::{
@@ -199,22 +199,10 @@ pub fn load_settings(
     (settings, resolution, initial_system_color_scheme)
 }
 
-/// Maps a settings load's resolution to a one-time startup toast: an
-/// informational notice for a durably-committed migration. An outcome that
-/// needs a blocking dialog (`Incompatible`/`CorruptPreserved`/
-/// `Migrated(Failed)`) is no longer surfaced as a toast — see
-/// [`recovery_modal`], patch 6's replacement for the interim toast this
-/// function used to also produce.
-pub fn recovery_notice(resolution: &SettingsRuntimeResolution) -> Option<Notice> {
-    let view = SettingsRecoveryView::from_resolution(resolution);
-    view.migration_notice
-        .map(|n| Notice::success(crate::i18n::TranslatableMessage::new(n.message_id)))
-}
-
-/// The blocking-dialog counterpart of [`recovery_notice`] (RFC-076 patch 6):
-/// `Some` exactly when [`SettingsRecoveryView::dialog`] is set, wrapping
-/// `resolution` for [`crate::ui::overlay::modals::SettingsRecoveryModal`] to
-/// render and act on.
+/// `Some` exactly when [`SettingsRecoveryView::dialog`] is set (RFC-076
+/// patch 6), wrapping `resolution` for
+/// [`crate::ui::overlay::modals::SettingsRecoveryModal`] to render and act
+/// on.
 pub fn recovery_modal(resolution: &SettingsRuntimeResolution) -> Option<Modal> {
     let view = SettingsRecoveryView::from_resolution(resolution);
     view.dialog

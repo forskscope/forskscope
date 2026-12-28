@@ -14,7 +14,7 @@ use forskscope_ui_logic::SessionRecoveryView;
 
 use crate::i18n::TranslatableMessage;
 use crate::state::compare::open_compare;
-use crate::state::{Modal, Notice, Store, config_file_path, misplaced_config_file_path};
+use crate::state::{Modal, Store, config_file_path, misplaced_config_file_path};
 
 fn repository() -> SessionRepository {
     SessionRepository::new(config_file_path("session.json"))
@@ -137,11 +137,9 @@ pub fn persist_session(
     repo.save(payload)
 }
 
-/// Loads the last-saved session via the RFC-076 repository, durably
-/// committing any legacy migration, and sets `store.session_write_disabled`
-/// from the resolution. Returns the resolution (for [`restore_tabs`])
-/// alongside a one-time startup notice, if any — see
-/// `crate::ui::view::settings::recovery_notice`.
+/// Loads the last-saved session via the RFC-076 repository and sets
+/// `store.session_write_disabled` from the resolution. Returns the
+/// resolution, for [`restore_tabs`].
 ///
 /// Review 041 C1: this must run unconditionally at startup, independent of
 /// whether tabs actually get restored from it — a CLI-mode launch
@@ -159,7 +157,7 @@ pub fn persist_session(
 /// session restores as usual — but [`crate::startup_mode::is_portable_read_only`]
 /// forces `write_disabled` afterward regardless of what the load decided,
 /// so nothing this run does writes it back out.
-pub fn resolve_session(store: &mut Store) -> (SessionRuntimeResolution, Option<Notice>) {
+pub fn resolve_session(store: &mut Store) -> SessionRuntimeResolution {
     if crate::startup_mode::is_private() {
         let resolution = SessionRuntimeResolution {
             value: PersistedSession::default(),
@@ -168,7 +166,7 @@ pub fn resolve_session(store: &mut Store) -> (SessionRuntimeResolution, Option<N
             raw_bytes: None,
         };
         store.session_write_disabled.set(true);
-        return (resolution, None);
+        return resolution;
     }
     let mut resolution = load_session(&repository_for_load(
         !crate::startup_mode::is_portable_read_only(),
@@ -177,8 +175,7 @@ pub fn resolve_session(store: &mut Store) -> (SessionRuntimeResolution, Option<N
         resolution.write_disabled = true;
     }
     store.session_write_disabled.set(resolution.write_disabled);
-    let notice = recovery_notice(&resolution);
-    (resolution, notice)
+    resolution
 }
 
 /// Opens each tab in `resolution.value.tabs` whose paths still exist
@@ -219,13 +216,6 @@ pub fn restore_tabs(store: &mut Store, resolution: &SessionRuntimeResolution) {
 /// testing.
 pub fn load_session(repo: &SessionRepository) -> SessionRuntimeResolution {
     resolve_and_commit(repo)
-}
-
-/// Session mirror of `crate::ui::view::settings::recovery_notice`.
-pub fn recovery_notice(resolution: &SessionRuntimeResolution) -> Option<Notice> {
-    let view = SessionRecoveryView::from_resolution(resolution);
-    view.migration_notice
-        .map(|n| Notice::success(TranslatableMessage::new(n.message_id)))
 }
 
 /// Session mirror of `crate::ui::view::settings::recovery_modal`.

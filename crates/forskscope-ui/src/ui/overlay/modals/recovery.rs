@@ -1,7 +1,7 @@
 //! RFC-076 patch 6: blocking settings/session recovery dialogs.
 //!
 //! Renders the `dialog` half of [`SettingsRecoveryView`]/[`SessionRecoveryView`]
-//! — the `Incompatible`/`CorruptPreserved`/`Migrated(Failed)` cases; see their
+//! — the `Incompatible`/`CorruptPreserved` cases; see their
 //! module docs in `forskscope-ui-logic`. Title and body text are rebuilt here
 //! from `t()`-translated fragments spliced around the raw interpolated value
 //! (schema name, version, error detail), matching this codebase's existing
@@ -17,15 +17,13 @@
 use dioxus::prelude::*;
 
 use forskscope_compare::error::AppErrorKind;
-use forskscope_desktop::persist::schema::PersistenceCommitError;
 use forskscope_desktop::persist::schema::session::runtime::{
-    MigrationCommitOutcome as SessionMigrationCommitOutcome, SessionRuntimeOutcome,
-    SessionRuntimeResolution,
+    SessionRuntimeOutcome, SessionRuntimeResolution,
 };
 use forskscope_desktop::persist::schema::settings::runtime::{
-    MigrationCommitOutcome as SettingsMigrationCommitOutcome, SettingsRuntimeOutcome,
-    SettingsRuntimeResolution,
+    SettingsRuntimeOutcome, SettingsRuntimeResolution,
 };
+use forskscope_desktop::persist::schema::{PersistenceCommitError, PersistenceError};
 use forskscope_ui_logic::{
     SessionRecoveryDialogAction, SessionRecoveryView, SettingsRecoveryDialogAction,
     SettingsRecoveryView, session_recovery_action_label, settings_recovery_action_label,
@@ -130,20 +128,22 @@ fn settings_dialog_text(lang: Lang, outcome: &SettingsRuntimeOutcome) -> DialogB
             vec![("schema", schema.clone()), ("version", version.to_string())],
             vec!["schema"],
         ),
+        SettingsRuntimeOutcome::CorruptPreserved {
+            detail: PersistenceError::Unversioned,
+        } => (
+            t(lang, "settings-file-could-not-be-read"),
+            "settings-unversioned",
+            Vec::new(),
+            Vec::new(),
+        ),
         SettingsRuntimeOutcome::CorruptPreserved { detail } => (
             t(lang, "settings-file-could-not-be-read"),
             "settings-corrupt-preserved",
             vec![("detail", detail.to_string())],
             vec!["detail"],
         ),
-        SettingsRuntimeOutcome::Migrated(SettingsMigrationCommitOutcome::Failed { detail }) => (
-            t(lang, "settings-could-not-be-upgraded"),
-            "settings-migration-failed",
-            vec![("detail", detail.clone())],
-            vec!["detail"],
-        ),
-        // Fresh/Current/Migrated(Committed|DeferredByConflict) never produce a
-        // dialog — `view.dialog` is `None` and the caller returns early.
+        // Fresh/Current never produce a dialog — `view.dialog` is `None`
+        // and the caller returns early.
         _ => (String::new(), "", Vec::new(), Vec::new()),
     }
 }
@@ -157,8 +157,7 @@ fn settings_recovery_action(
         SettingsRecoveryDialogAction::Exit => {
             dioxus_desktop::window().close();
         }
-        SettingsRecoveryDialogAction::ContinueWithTemporaryDefaults
-        | SettingsRecoveryDialogAction::ContinueWithoutSaving => {
+        SettingsRecoveryDialogAction::ContinueWithTemporaryDefaults => {
             advance_recovery_queue(store);
         }
         SettingsRecoveryDialogAction::ResetAndBackupOriginal => {
@@ -225,16 +224,18 @@ fn session_dialog_text(lang: Lang, outcome: &SessionRuntimeOutcome) -> DialogBod
             vec![("schema", schema.clone()), ("version", version.to_string())],
             vec!["schema"],
         ),
+        SessionRuntimeOutcome::CorruptPreserved {
+            detail: PersistenceError::Unversioned,
+        } => (
+            t(lang, "session-file-could-not-be-read"),
+            "session-unversioned",
+            Vec::new(),
+            Vec::new(),
+        ),
         SessionRuntimeOutcome::CorruptPreserved { detail } => (
             t(lang, "session-file-could-not-be-read"),
             "session-corrupt-preserved",
             vec![("detail", detail.to_string())],
-            vec!["detail"],
-        ),
-        SessionRuntimeOutcome::Migrated(SessionMigrationCommitOutcome::Failed { detail }) => (
-            t(lang, "session-could-not-be-upgraded"),
-            "session-migration-failed",
-            vec![("detail", detail.clone())],
             vec!["detail"],
         ),
         _ => (String::new(), "", Vec::new(), Vec::new()),
@@ -250,8 +251,7 @@ fn session_recovery_action(
         SessionRecoveryDialogAction::Exit => {
             dioxus_desktop::window().close();
         }
-        SessionRecoveryDialogAction::ContinueWithTemporaryDefaults
-        | SessionRecoveryDialogAction::ContinueWithoutSaving => {
+        SessionRecoveryDialogAction::ContinueWithTemporaryDefaults => {
             advance_recovery_queue(store);
         }
         SessionRecoveryDialogAction::ResetAndBackupOriginal => {

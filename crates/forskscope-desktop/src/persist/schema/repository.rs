@@ -14,9 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-/// Outcome of a durable write. `backup_path` is set only by
-/// [`ensure_pre_v2_backup`]-based commits — an ordinary [`save`] has nothing
-/// to report.
+/// Outcome of a durable write. An ordinary [`save`] has nothing to report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersistenceSaveOutcome {
     pub backup_path: Option<PathBuf>,
@@ -139,35 +137,6 @@ pub(super) fn atomic_write_envelope(path: &Path, json: &str) -> Result<(), Persi
     }
     forskscope_edit::save::atomic_replace(path, json.as_bytes())
         .map_err(|e| PersistenceIoError(e.to_string()))
-}
-
-/// Copies `original_bytes` to `<name>.pre-v2.bak` next to `path`, unless that
-/// backup already exists. RFC-076: "without overwriting an existing
-/// backup" — a retried migration commit (e.g. after a crash between the
-/// backup and the atomic replace) must not clobber the first attempt's
-/// preserved original with a second, possibly-already-migrated, copy.
-/// Returns the backup path whether it was just created or already existed.
-pub(super) fn ensure_pre_v2_backup(
-    path: &Path,
-    original_bytes: &[u8],
-) -> Result<PathBuf, PersistenceIoError> {
-    let backup = pre_v2_backup_path(path);
-    if !backup.exists() {
-        fs::write(&backup, original_bytes).map_err(|e| PersistenceIoError(e.to_string()))?;
-    }
-    Ok(backup)
-}
-
-fn pre_v2_backup_path(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "forskscope".into());
-    let backup_name = format!("{name}.pre-v2.bak");
-    match path.parent() {
-        Some(parent) => parent.join(backup_name),
-        None => PathBuf::from(backup_name),
-    }
 }
 
 /// Copies `original_bytes` to `<name>.reset.bak` next to `path`, unless that
