@@ -25,10 +25,11 @@ finding's number still finds it there.
 - **v1:** still No-Go. B1, B2, B3 and B5 are closed; B4 (platform runtime
   evidence, RFC-078) and Gate E remain. See *v1 release stabilization program*.
 - **Open, not scheduled:** F275 and F276. The owner decides their release.
-- **Distribution:** the AUR package is at `0.204.0` until the owner dispatches
-  `aur-publish.yml` for `0.205.0`; the scheduled audit's version-gap check
-  reports the gap until then. The Flathub submission waits for the owner's
-  manifest and `cargo-sources.json`.
+- **Distribution:** the AUR package is at `0.206.0` (published 2026-12-27;
+  `0.205.0` never reached it). The Microsoft Store takes `0.206.0` by hand;
+  from the first tag after the owner sets `STORE_PUBLISH`, `release.yml`
+  submits it (RFC-105). The Flathub submission waits for the owner's
+  manifest (tag `0.206.0`, its commit) and `cargo-sources.json`.
 
 ---
 
@@ -264,7 +265,7 @@ were in `proposed/`. Nothing checks this — see **F83**.
 | 078 | Milestone M5 | Platform runtime acceptance and retained release evidence |
 | 079 | **Amended 2026-12-07** (owner): no Store API token, so the submission half is retired. **Handoff 140 shipped** (`96b10ee7`, review 296): CI builds and validates the MSIX on every tag, as artifact `store-msix-<tag>`, and the owner uploads it by hand. Proven by dispatch for `0.205.0` (run `47722374508`). Moves to `done/` when the next tag proves the `release.yml` call. **Owner:** delete the `store-publish` Environment and its secrets, and revoke the Entra ID client secret. **Done 2026-12-26** (owner). **Amended again by RFC-105** (accepted 2026-12-26) | Microsoft Store packaging — **accepted, amended**: build on every release, submit by hand. F106 (a) and (b) are moot: nothing submits through the API |
 | 081 | **Implemented `8e54e44`** (review 102); stays **accepted** until the owner moves it to `done/`. Real pushes have run since 0.176.0, each verified against the tag tarball | AUR publication automation — **accepted**; publishing is a `workflow_dispatch` of `aur-publish.yml` per release (`release.md` step 5) |
-| 105 | **Accepted 2026-12-26** (owner), for the first release after `0.206.0`. **Handoff 157 on `main` 2026-12-27** (reviews 402, 404). **The Windows rehearsal failed** (run `52104304186`, review 405): `store-submit.sh` hands Python paths inside a file, which Git Bash doesn't convert. Handoff 157 round 3 fixes it and adds the script tests to `ci.yml` on Windows. Until that is accepted, `STORE_PUBLISH` stays unset; after it, the first tag proves RFC-105 (§7). The `microsoft-store` environment's tag-only rule is set and proved (2026-12-26, run `51954786298`: a branch refused before any step; §1) | Microsoft Store submission from the release tag: amends RFC-079's 2026-12-07 amendment. The owner's new Entra tenant and the `microsoft-store` environment (2026-12-26) remove the reason the submission was retired; shape from the omriss team's letter of 2026-12-26 |
+| 105 | **Accepted 2026-12-26** (owner), for the first release after `0.206.0`. **Handoff 157 on `main` 2026-12-27** (reviews 402, 404). The first Windows rehearsal failed (run `52104304186`, review 405: paths inside a file, which Git Bash doesn't convert). **Round 3 accepted 2026-12-28** (review 406): fixed, rehearsed green on Windows (run `52194520373`), and `ci.yml` runs the script tests on Windows on every push. **The owner may set `STORE_PUBLISH`;** the first tag after that proves RFC-105 (§7). The `microsoft-store` environment's tag-only rule is set and proved (2026-12-26, run `51954786298`: a branch refused before any step; §1) | Microsoft Store submission from the release tag: amends RFC-079's 2026-12-07 amendment. The owner's new Entra tenant and the `microsoft-store` environment (2026-12-26) remove the reason the submission was retired; shape from the omriss team's letter of 2026-12-26 |
 
 *(The four RFCs once marked* disposition needed *moved to `done/` on 2026-09-02; no row carries that mark now.)*
 

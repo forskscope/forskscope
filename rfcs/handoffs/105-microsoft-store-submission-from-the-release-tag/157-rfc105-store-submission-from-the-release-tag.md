@@ -274,3 +274,8 @@ On Linux the two forms are the same string, so the suite passed. **The owner doe
 - for each item, the commit hunk and the test or run that shows it;
 - the Windows run's job and step list, all green;
 - the scratch branch's deletion.
+
+**Round 3 accepted 2026-12-28 (review 406).** The architect's own commit makes the call-order
+check name the published package again (it had been normalized to `MSIX`). What remains of
+RFC-105 is the owner's `STORE_PUBLISH` and the first tag after it (§7), then the architect's
+document follow-ups.
