@@ -77,7 +77,7 @@ Clicking a button opens a confirmation dialog showing the full source and destin
 
 ## Deep compare mode
 
-Open a Directory Report tab by selecting two directories in the Explorer and clicking **Compare**. It cannot be opened from the command line: two arguments always mean two files.
+Open a Directory Report tab by selecting two directories in the Explorer and clicking **Compare**, or from the command line with two folders: `forskscope <dirA> <dirB>`.
 
 ForskScope walks both directory trees in the background and builds a flat report. The scan runs in two phases:
 

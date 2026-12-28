@@ -13,10 +13,10 @@ and **Right / New** (target).
 or paste a path, and press **Enter**. Or open the **⋯** menu and choose
 **Open folder…** to open a directory picker dialog instead.
 
-**From the command line:** you cannot. Two arguments always mean two *files*:
-`forskscope <dirA> <dirB>` does not open the Explorer, and opens a tab that
-fails with "Could not open … not a regular file". Start ForskScope with no
-arguments and choose the folders here.
+**From the command line:** `forskscope <dirA> <dirB>` opens the two folders in
+[Deep compare mode](directory-compare.md#deep-compare-mode), not in the
+Explorer. To browse them here, start ForskScope with no arguments and choose
+the folders.
 
 **The ⋯ menu** is fully keyboard-operable: Enter, Space or ↓ opens it from the
 **⋯** button, ↑/↓ move between its items, Enter activates one, and Escape
