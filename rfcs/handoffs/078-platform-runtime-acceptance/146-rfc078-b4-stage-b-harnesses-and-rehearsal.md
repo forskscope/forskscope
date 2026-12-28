@@ -2713,3 +2713,6 @@ anything.
 
 **Reply:** `.git-exclude/review-request/235bf-0206-evidence.md`. First the commit, for my push;
 then the eight runs in a second reply, `235bg`.
+
+**Reply 235bf accepted (review 409),** and `de8e4e2d` is on `main`. Dispatch the eight runs now,
+as item 2 says, on `tag=0.206.0`. **Reply:** `235bg`.
