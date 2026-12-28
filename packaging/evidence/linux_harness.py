@@ -1747,7 +1747,7 @@ def p06(binary, break_mode=False):
     return 0
 
 
-# ── P08 — Persistence migration ──────────────────────────────────────────
+# ── P08 — Persistence recovery ────────────────────────────────────────────
 
 FUTURE_SCHEMA_SESSION = (
     '{"schema_name": "session", "schema_version": 99, "app_version": "0.165.1", '
@@ -1815,16 +1815,18 @@ def wait_for_dialog_gone(app, title, proc, timeout_s=LAUNCH_TIMEOUT_S):
 def p08(binary, break_mode=False):
     """F37's three recovery-dialog choices, each with the process-state
     assertion the handoff requires (§4) - not just that the dialog
-    disappeared - plus the filesystem-observable legacy-migration path.
+    disappeared - plus the filesystem-observable unversioned (F248) path.
     Four independent launches, each with its own scratch
     `XDG_CONFIG_HOME`:
 
-    1. Legacy v0 migration: the repository's own tested `settings-v0.json`/
-       `session-v0.json` fixtures placed at the config path. Produces no
-       dialog (`Migrated(Committed)` is a silent notice, not a blocking
-       dialog) - verified filesystem-only: both files become the current
-       v2 envelope and each original is preserved byte-for-byte in a
-       `.pre-v2.bak` sibling.
+    1. Unversioned (F248, RFC-076's 2026-12-28 amendment): the repository's
+       own tested `settings-v0.json`/`session-v0.json` fixtures placed at
+       the config path. 0.207.0 onward this is never imported - each file
+       produces its own blocking dialog ("Settings/Session file could not
+       be read"), settings' first then session's, both dismissed with
+       **Continue with defaults** - verified filesystem-only: both files
+       stay byte-for-byte unchanged and neither gets a `.pre-v2.bak`
+       sibling (that backup belonged to the removed migration).
     2. Future-schema session fixture -> Incompatible dialog -> **Exit**.
        The one that matters (handoff §4): asserts the OS process actually
        exits - not just that the dialog disappeared, since "an Exit that
@@ -1845,7 +1847,7 @@ def p08(binary, break_mode=False):
     with tempfile.TemporaryDirectory() as scratch:
         scratch_path = Path(scratch)
 
-        # ── 1: legacy v0 migration, both settings and session ───────────
+        # ── 1: unversioned (F248) settings and session, each dismissed ──
         config_home = scratch_path / "config1"
         config_dir = config_home / "forskscope"
         config_dir.mkdir(parents=True)
@@ -1862,36 +1864,55 @@ def p08(binary, break_mode=False):
         try:
             app = find_app("forskscope", timeout_s=LAUNCH_TIMEOUT_S)
             if app is None:
-                print("FAIL: forskscope never registered on the accessibility bus (legacy migration launch)", file=sys.stderr)
+                print("FAIL: forskscope never registered on the accessibility bus (unversioned launch)", file=sys.stderr)
                 return 1
 
-            settings_backup = config_dir / "settings.json.pre-v2.bak"
-            session_backup = config_dir / "session.json.pre-v2.bak"
-            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
-            while time.monotonic() < deadline:
-                if settings_backup.exists() and session_backup.exists():
-                    break
-                time.sleep(0.3)
+            settings_dialog = wait_for_dialog(app, "Settings file could not be read")
+            if settings_dialog is None:
+                print("FAIL: the Unversioned settings recovery dialog never appeared", file=sys.stderr)
+                return 1
+            settings_continue_btn = find_by_exact_name(app, "Continue with defaults")
+            if settings_continue_btn is None:
+                print("FAIL: could not find the settings dialog's Continue with defaults button", file=sys.stderr)
+                return 1
+            click(settings_continue_btn)
+
+            dialog_result = wait_for_dialog_gone(app, "Settings file could not be read", proc)
+            if dialog_result != "gone":
+                print(f"FAIL: the settings dialog did not dismiss cleanly ({dialog_result})", file=sys.stderr)
+                return 1
+
+            session_dialog = wait_for_dialog(app, "Session file could not be read")
+            if session_dialog is None:
+                print("FAIL: the Unversioned session recovery dialog never appeared", file=sys.stderr)
+                return 1
+            session_continue_btn = find_by_exact_name(app, "Continue with defaults")
+            if session_continue_btn is None:
+                print("FAIL: could not find the session dialog's Continue with defaults button", file=sys.stderr)
+                return 1
+            click(session_continue_btn)
+
+            dialog_result = wait_for_dialog_gone(app, "Session file could not be read", proc)
+            if dialog_result != "gone":
+                print(f"FAIL: the session dialog did not dismiss cleanly ({dialog_result})", file=sys.stderr)
+                return 1
+            time.sleep(1)
+            if proc.poll() is not None:
+                print("FAIL: the process exited after dismissing both Unversioned dialogs - it must keep running", file=sys.stderr)
+                return 1
         finally:
             terminate(proc)
 
-        if not settings_backup.exists() or settings_backup.read_bytes() != settings_v0_bytes:
-            print("FAIL: settings.json.pre-v2.bak missing or does not match the original v0 bytes", file=sys.stderr)
+        settings_backup = config_dir / "settings.json.pre-v2.bak"
+        session_backup = config_dir / "session.json.pre-v2.bak"
+        if settings_backup.exists() or session_backup.exists():
+            print("FAIL: an unversioned file must never get a .pre-v2.bak - that belonged to the removed migration", file=sys.stderr)
             return 1
-        if not session_backup.exists() or session_backup.read_bytes() != session_v0_bytes:
-            print("FAIL: session.json.pre-v2.bak missing or does not match the original v0 bytes", file=sys.stderr)
+        if settings_path.read_bytes() != settings_v0_bytes:
+            print("FAIL: Continue with defaults must not write to the untouched settings file, but its bytes changed", file=sys.stderr)
             return 1
-        try:
-            settings_after = json.loads(settings_path.read_text())
-            session_after = json.loads(session_path.read_text())
-        except json.JSONDecodeError as e:
-            print(f"FAIL: migrated settings/session.json is not valid JSON: {e}", file=sys.stderr)
-            return 1
-        if settings_after.get("schema_version", 0) < 2 or settings_after.get("payload", {}).get("theme") != "light":
-            print(f"FAIL: settings.json was not migrated to a v2 envelope preserving theme=light: {settings_after}", file=sys.stderr)
-            return 1
-        if session_after.get("schema_version", 0) < 2:
-            print(f"FAIL: session.json was not migrated to a v2 envelope: {session_after}", file=sys.stderr)
+        if session_path.read_bytes() != session_v0_bytes:
+            print("FAIL: Continue with defaults must not write to the untouched session file, but its bytes changed", file=sys.stderr)
             return 1
 
         # ── 2: future-schema -> Exit ──────────────────────────────────────
@@ -2043,9 +2064,10 @@ def p08(binary, break_mode=False):
             return 1
 
     print(
-        "OK: legacy v0 settings/session migrate without loss (backed up byte-for-byte); "
-        "Exit terminates the process with the file untouched; Continue leaves the process "
-        "running with the file untouched; Reset backs up the corrupt original and resets the file."
+        "OK: unversioned (including v0) settings/session each show their own dialog and stay "
+        "byte-for-byte untouched with no .pre-v2.bak; Exit terminates the process with the file "
+        "untouched; Continue leaves the process running with the file untouched; Reset backs up "
+        "the corrupt original and resets the file."
     )
     return 0
 

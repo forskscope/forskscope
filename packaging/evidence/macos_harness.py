@@ -1024,13 +1024,14 @@ def p05(binary, break_mode=False):
     return 0
 
 
-# ── P08 — Persistence migration / recovery dialogs ──────────────────────────
+# ── P08 — Persistence recovery dialogs ───────────────────────────────────────
 #
 # Split into four independently-dispatchable cases (matching the handoff's
-# "three separate launches" plus the filesystem-only checks) rather than one
-# p08 that internally launches four times - a failure in one sub-case's
-# dialog interaction shouldn't obscure whether the other three passed, and
-# each needs its own fresh, isolated config directory anyway.
+# "three separate launches" plus the Unversioned case, kept named `p08_fs`
+# for dispatch compatibility even though it now clicks through dialogs too)
+# rather than one p08 that internally launches four times - a failure in one
+# sub-case's dialog interaction shouldn't obscure whether the other three
+# passed, and each needs its own fresh, isolated config directory anyway.
 #
 # `dirs_next::config_dir()` on macOS is `$HOME/Library/Application Support`
 # (confirmed in `dirs-next-2.0.0/src/lib.rs`); `state.rs`'s `config_file_path`
@@ -1339,17 +1340,19 @@ def p08_reset(binary, break_mode=False):
 
 
 def p08_fs(binary, break_mode=False):
-    """Filesystem-only checks needing no dialog interaction: a legacy v0
+    """Unversioned (F248, RFC-076's 2026-12-28 amendment): a legacy v0
     settings/session pair (F34/M5-A's own fixture format, reused verbatim
     from `crates/forskscope-desktop/src/tests/fixtures/persistence/
-    settings-v0.json`/`session-v0.json` - already sanitized, `/tmp/
-    fixtures/...` paths, per RFC-078's schema) migrates without loss to a
-    versioned envelope, with a `.pre-v2.bak` backup of the original bytes
-    (`ensure_pre_v2_backup`).
+    settings-v0.json`/`session-v0.json`) is no longer imported from
+    0.207.0 onward - each produces its own blocking dialog ("Settings/
+    Session file could not be read"), settings' first then session's,
+    both dismissed here with "Continue with defaults". Asserts both files
+    stay byte-for-byte unchanged and neither gets a `.pre-v2.bak` sibling
+    (that backup belonged to the removed migration).
 
-    `--break`: asserts the migrated settings' language is a value the v0
-    fixture never had - false under real (loss-free) migration, so this
-    must fail.
+    `--break`: asserts settings.json's bytes differ from the seeded v0
+    fixture - false under real (write-disabled) behaviour, so this must
+    fail.
     """
     v0_settings = (
         REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/settings-v0.json"
@@ -1357,28 +1360,6 @@ def p08_fs(binary, break_mode=False):
     v0_session = (
         REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/session-v0.json"
     ).read_text()
-
-    # The v0 session fixture's tab paths are literal `/tmp/fixtures/...`
-    # (RFC-078's sanitized-fixture convention) - app.rs's startup sequence
-    # migrates the session file *before* restore_tabs runs, but
-    # restore_tabs itself only reopens a pair if at least one side
-    # `.exists()`, and the tabs-changed `use_effect` immediately re-saves
-    # session.json to match whatever actually got restored. Left as
-    # nonexistent paths, restore keeps 0 of the 2 pairs and that same-
-    # launch re-save clobbers the migration's own output before this
-    # harness ever reads it - not a migration defect, a test setup gap.
-    # Create empty placeholder files at those exact paths so restore keeps
-    # both pairs and the round-trip save preserves them.
-    fixture_paths = [
-        Path("/tmp/fixtures/left-a.txt"),
-        Path("/tmp/fixtures/right-a.txt"),
-        Path("/tmp/fixtures/left-b.txt"),
-        Path("/tmp/fixtures/right-b.txt"),
-    ]
-    Path("/tmp/fixtures").mkdir(parents=True, exist_ok=True)
-    for p in fixture_paths:
-        if not p.exists():
-            p.write_text("placeholder\n")
 
     with tempfile.TemporaryDirectory() as scratch:
         home = Path(scratch) / "home"
@@ -1394,103 +1375,81 @@ def p08_fs(binary, break_mode=False):
                 print(f"FAIL: {exc}", file=sys.stderr)
                 return 1
 
-            # A committed migration produces a toast, not a blocking dialog
-            # (SessionRecoveryView::from_resolution's Migrated(Committed)
-            # arm) - just give the async resolve-and-commit time to land.
-            time.sleep(2.0)
+            r = find_wait("Settings file could not be read", timeout=LAUNCH_TIMEOUT_S)
+            if not r.startswith("FOUND"):
+                print(f"FAIL: the Unversioned settings recovery dialog never appeared: {r}", file=sys.stderr)
+                return 1
+            r = ui("click_button_exact", "Continue with defaults", timeout=20)
+            if not r.startswith("CLICKED"):
+                print(f"FAIL: could not click the settings dialog's 'Continue with defaults': {r}", file=sys.stderr)
+                return 1
 
+            r = find_wait("Session file could not be read", timeout=LAUNCH_TIMEOUT_S)
+            if not r.startswith("FOUND"):
+                print(f"FAIL: the Unversioned session recovery dialog never appeared: {r}", file=sys.stderr)
+                return 1
+            r = ui("click_button_exact", "Continue with defaults", timeout=20)
+            if not r.startswith("CLICKED"):
+                print(f"FAIL: could not click the session dialog's 'Continue with defaults': {r}", file=sys.stderr)
+                return 1
+
+            time.sleep(1.0)
+            if proc.poll() is not None:
+                print(
+                    f"FAIL: process exited (rc={proc.returncode}) after dismissing both "
+                    "Unversioned dialogs - expected it to keep running",
+                    file=sys.stderr,
+                )
+                return 1
+            try:
+                wait_for_window(time.monotonic() + 10)
+            except (PermissionWall, TimeoutError) as exc:
+                print(f"FAIL: no window after continuing: {exc}", file=sys.stderr)
+                return 1
+
+            time.sleep(1.0)  # give any (wrongly) pending write a chance to land
             settings_bak = cfg / "settings.json.pre-v2.bak"
             session_bak = cfg / "session.json.pre-v2.bak"
-            for label, bak, original in (
-                ("settings", settings_bak, v0_settings),
-                ("session", session_bak, v0_session),
-            ):
-                deadline = time.monotonic() + LAUNCH_TIMEOUT_S
-                bak_text = None
-                while time.monotonic() < deadline:
-                    if bak.exists():
-                        bak_text = bak.read_text()
-                        break
-                    time.sleep(0.5)
-                if bak_text is None:
-                    print(f"FAIL: no {label} pre-v2 backup found at {bak}", file=sys.stderr)
-                    return 1
-                if bak_text != original:
+            if settings_bak.exists() or session_bak.exists():
+                print(
+                    "FAIL: an unversioned file must never get a .pre-v2.bak - "
+                    "that belonged to the removed migration",
+                    file=sys.stderr,
+                )
+                return 1
+
+            settings_after = settings_path.read_text()
+            if break_mode:
+                if settings_after == v0_settings:
                     print(
-                        f"FAIL: {label} pre-v2 backup does not match the original v0 fixture",
+                        "FAIL (expected, --break): settings.json is unchanged, "
+                        "matching write-disabled behaviour - --break's impossible "
+                        "expectation ('bytes changed') was correctly not satisfied",
                         file=sys.stderr,
                     )
                     return 1
-
-            settings_after = json.loads(settings_path.read_text())
-            session_after = json.loads(session_path.read_text())
-
-            if "schema_version" not in settings_after or "payload" not in settings_after:
+            elif settings_after != v0_settings:
                 print(
-                    f"FAIL: migrated settings.json is not a versioned envelope: "
-                    f"{settings_after!r}",
+                    "FAIL: settings.json was modified despite the Unversioned "
+                    f"write-disabled state.\nbefore: {v0_settings!r}\nafter:  {settings_after!r}",
                     file=sys.stderr,
                 )
                 return 1
-            if "schema_version" not in session_after or "payload" not in session_after:
+            session_after = session_path.read_text()
+            if session_after != v0_session:
                 print(
-                    f"FAIL: migrated session.json is not a versioned envelope: "
-                    f"{session_after!r}",
-                    file=sys.stderr,
-                )
-                return 1
-
-            payload = settings_after["payload"]
-            expected_language = "impossible-language" if break_mode else "ja"
-            if payload.get("language") != expected_language:
-                print(
-                    f"FAIL: migrated settings payload language "
-                    f"{payload.get('language')!r} != expected {expected_language!r}",
-                    file=sys.stderr,
-                )
-                return 1
-            if payload.get("theme") != "light":
-                print(
-                    f"FAIL: migrated settings payload theme {payload.get('theme')!r} "
-                    "!= expected 'light' (lost during migration?)",
-                    file=sys.stderr,
-                )
-                return 1
-            if payload.get("diff_font_size") != 16:
-                print(
-                    f"FAIL: migrated settings payload diff_font_size "
-                    f"{payload.get('diff_font_size')!r} != expected 16",
-                    file=sys.stderr,
-                )
-                return 1
-
-            session_payload = session_after["payload"]
-            tabs = session_payload.get("tabs")
-            # PersistedComparePair serializes as {"left": ..., "right": ...}
-            # objects, not 2-element arrays like the v0 DTO's (String, String)
-            # tuples - confirmed by the first real dispatch's FAIL output.
-            if tabs != [
-                {"left": "/tmp/fixtures/left-a.txt", "right": "/tmp/fixtures/right-a.txt"},
-                {"left": "/tmp/fixtures/left-b.txt", "right": "/tmp/fixtures/right-b.txt"},
-            ]:
-                print(
-                    f"FAIL: migrated session payload tabs {tabs!r} do not match "
-                    "the v0 fixture's tab pairs",
+                    "FAIL: session.json was modified despite the Unversioned "
+                    f"write-disabled state.\nbefore: {v0_session!r}\nafter:  {session_after!r}",
                     file=sys.stderr,
                 )
                 return 1
         finally:
             terminate(proc)
-            for p in fixture_paths:
-                try:
-                    p.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
     print(
-        "OK: legacy v0 settings/session migrated without loss (theme/language/"
-        "font size/tabs all preserved in the payload); both got a versioned "
-        "envelope and a .pre-v2.bak matching the original v0 bytes exactly."
+        "OK: unversioned (v0) settings/session each showed their own dialog, both dismissed "
+        "with 'Continue with defaults'; the app kept running and both files were confirmed "
+        "byte-for-byte unchanged with no .pre-v2.bak."
     )
     return 0
 

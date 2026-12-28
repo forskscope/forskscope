@@ -2831,7 +2831,7 @@ def p06(binary, break_mode=False):
     return 0
 
 
-# ── P08 — Persistence migration and recovery (M5-B) ─────────────────────────
+# ── P08 — Persistence recovery (M5-B) ────────────────────────────────────────
 
 FUTURE_SESSION_JSON = json.dumps(
     {
@@ -2846,16 +2846,16 @@ FUTURE_SESSION_JSON = json.dumps(
 CORRUPT_SESSION_JSON = "{not valid json"
 
 
-def _p08_legacy_migration_subcase(binary, config_dir):
-    """Filesystem-only, no dialog interaction needed: legacy v0
+def _p08_unversioned_subcase(binary, config_dir):
+    """Unversioned (F248, RFC-076's 2026-12-28 amendment): legacy v0
     settings.json/session.json (the exact fixtures the project's own
     Rust tests use - `crates/forskscope-desktop/src/tests/fixtures/persistence/`)
-    migrate to a versioned v2 envelope without losing their values, and a
-    `.pre-v2.bak` sibling preserves the original bytes. A legacy migration
-    commits synchronously during `resolve_and_commit` at startup
-    (confirmed by reading `persist_v2_runtime_tests.rs`), independent of
-    how or when the process later exits, so this only needs a launch and
-    a short poll of the files on disk - no dialog to click through.
+    are no longer imported from 0.207.0 onward - each produces its own
+    blocking dialog ("Settings/Session file could not be read"),
+    settings' first then session's, both dismissed here with "Continue
+    with defaults". Asserts both files stay byte-for-byte unchanged and
+    neither gets a `.pre-v2.bak` sibling (that backup belonged to the
+    removed migration).
     """
     settings_v0 = (
         REPO_ROOT / "crates/forskscope-desktop/src/tests/fixtures/persistence/settings-v0.json"
@@ -2869,106 +2869,71 @@ def _p08_legacy_migration_subcase(binary, config_dir):
 
     with tempfile.TemporaryDirectory() as cwd:
         proc = launch(binary, [], cwd)
-        settings_migrated = session_migrated = False
         try:
-            connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
-            deadline = time.monotonic() + LAUNCH_TIMEOUT_S
-            while time.monotonic() < deadline and not (settings_migrated and session_migrated):
-                try:
-                    s = json.loads((config_dir / "settings.json").read_text())
-                    settings_migrated = s.get("schema_version") == 2
-                except Exception:  # noqa: BLE001
-                    pass
-                try:
-                    j = json.loads((config_dir / "session.json").read_text())
-                    session_migrated = j.get("schema_version") == 2
-                except Exception:  # noqa: BLE001
-                    pass
-                if not (settings_migrated and session_migrated):
-                    time.sleep(POLL_INTERVAL_S)
+            app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+
+            settings_button = wait_for_exact(win, "Continue with defaults", control_type="Button", timeout_s=READY_TIMEOUT_S)
+            if settings_button is None:
+                print('FAIL(P08-unversioned): could not find the settings dialog\'s "Continue with defaults" button', file=sys.stderr)
+                debug_dump(collect_texts(win))
+                return 1
+            invoke(settings_button)
+            if not wait_gone(win, "Settings file could not be read", timeout_s=LAUNCH_TIMEOUT_S):
+                print("FAIL(P08-unversioned): the settings recovery dialog never dismissed", file=sys.stderr)
+                return 1
+
+            session_button = wait_for_exact(win, "Continue with defaults", control_type="Button", timeout_s=READY_TIMEOUT_S)
+            if session_button is None:
+                print('FAIL(P08-unversioned): could not find the session dialog\'s "Continue with defaults" button', file=sys.stderr)
+                debug_dump(collect_texts(win))
+                return 1
+            invoke(session_button)
+            if not wait_gone(win, "Session file could not be read", timeout_s=LAUNCH_TIMEOUT_S):
+                print("FAIL(P08-unversioned): the session recovery dialog never dismissed", file=sys.stderr)
+                return 1
+
+            if proc.poll() is not None:
+                print(f'FAIL(P08-unversioned): the process exited ({proc.returncode}) after dismissing both dialogs - it should keep running', file=sys.stderr)
+                return 1
+
+            time.sleep(1.0)  # give any (incorrect) write a moment to land
         except RuntimeError as exc:
-            print(f"FAIL(P08-legacy): {exc}", file=sys.stderr)
+            print(f"FAIL(P08-unversioned): {exc}", file=sys.stderr)
             return 1
         finally:
             terminate(proc)
 
-    if not settings_migrated:
-        print("FAIL(P08-legacy): settings.json was never migrated to a v2 envelope", file=sys.stderr)
+    settings_after = (config_dir / "settings.json").read_text()
+    if settings_after != settings_v0:
+        print(
+            f"FAIL(P08-unversioned): settings.json bytes changed after Continue with defaults - "
+            f"write-disabled did not hold. Expected {settings_v0!r}, got {settings_after!r}",
+            file=sys.stderr,
+        )
         return 1
-    if not session_migrated:
-        print("FAIL(P08-legacy): session.json was never migrated to a v2 envelope", file=sys.stderr)
+    session_after = (config_dir / "session.json").read_text()
+    if session_after != session_v0:
+        print(
+            f"FAIL(P08-unversioned): session.json bytes changed after Continue with defaults - "
+            f"write-disabled did not hold. Expected {session_v0!r}, got {session_after!r}",
+            file=sys.stderr,
+        )
         return 1
 
     settings_bak = config_dir / "settings.json.pre-v2.bak"
     session_bak = config_dir / "session.json.pre-v2.bak"
-    if not settings_bak.exists() or settings_bak.read_text() != settings_v0:
-        print(f"FAIL(P08-legacy): {settings_bak} missing or does not match the original v0 bytes", file=sys.stderr)
-        return 1
-    if not session_bak.exists() or session_bak.read_text() != session_v0:
-        print(f"FAIL(P08-legacy): {session_bak} missing or does not match the original v0 bytes", file=sys.stderr)
-        return 1
-
-    # Semantic preservation - concrete field values, not just "some v2
-    # envelope exists" (checked against the fixture's actual values, per
-    # settings-v0.json/session-v0.json/legacy.rs's field names).
-    settings_payload = json.loads((config_dir / "settings.json").read_text()).get("payload", {})
-    expected_settings = {
-        "theme": "light",
-        "language": "ja",
-        "diff_font_size": 16,
-        "diff_font_family": "consolas",
-        "context_lines": 5,
-        "active_profile": 4,
-        "ignore_extensions": "o, class, tmp",
-        "ignore_dirs": "target, node_modules",
-        "explorer_compact": True,
-        "enable_binary_comparison": True,
-        "remember_explorer_dirs": False,
-    }
-    for key, expected in expected_settings.items():
-        actual = settings_payload.get(key)
-        if actual != expected:
-            print(
-                f"FAIL(P08-legacy): migrated settings field {key!r} = {actual!r}, "
-                f"expected {expected!r} (v0 fixture value lost/changed)",
-                file=sys.stderr,
-            )
-            return 1
-    if len(settings_payload.get("profiles", [])) != 5:
-        print(f"FAIL(P08-legacy): migrated settings lost profiles: {settings_payload.get('profiles')!r}", file=sys.stderr)
-        return 1
-
-    # Session tabs: NOT checked against the fixture's tabs surviving in
-    # the *final* on-disk session.json - a real, discovered app behavior
-    # makes that impossible to observe here, not a testing shortcut.
-    # `session-v0.json`'s two tabs reference `/tmp/fixtures/left-a.txt`
-    # etc., paths that do not exist on this runner. This launch uses no
-    # CLI args, so `app.rs` calls `restore_tabs`, which (correctly, per
-    # its own doc comment) opens only pairs where "`pair.left.exists() ||
-    # pair.right.exists()`" - neither does, so both tabs are dropped, and
-    # `app.rs`'s `use_effect` (which fires after the very first render,
-    # independent of whether tabs actually changed) immediately persists
-    # that now-empty tab list, overwriting the migration commit's
-    # correctly-populated tabs before this harness ever gets to read
-    # them - the migration itself is not lossy, a subsequent real launch
-    # cycle's auto-save is. The `.pre-v2.bak` byte-exact comparison above
-    # is the actual "migrated without loss" proof for tabs (the original
-    # 2-tab content is preserved there, unaffected by any later prune);
-    # what's checked here is that the *live* tabs are pruned to empty for
-    # exactly this reason, not corrupted into something else.
-    session_payload = json.loads((config_dir / "session.json").read_text()).get("payload", {})
-    actual_tabs = session_payload.get("tabs")
-    if actual_tabs != []:
+    if settings_bak.exists() or session_bak.exists():
         print(
-            f"FAIL(P08-legacy): expected session tabs to be pruned to [] after a no-args "
-            f"launch (neither v0 fixture path exists on this runner), got {actual_tabs!r}",
+            "FAIL(P08-unversioned): an unversioned file must never get a .pre-v2.bak - "
+            "that belonged to the removed migration",
             file=sys.stderr,
         )
         return 1
 
     print(
-        f"OK: legacy v0 settings/session migrated to versioned v2 envelopes without loss; "
-        f"backups at {settings_bak} and {session_bak} match the originals."
+        "OK: unversioned (v0) settings/session each showed their own dialog, both dismissed "
+        "with Continue with defaults; both files were confirmed byte-for-byte unchanged with "
+        "no .pre-v2.bak."
     )
     return 0
 
@@ -3161,11 +3126,13 @@ def p08(binary, break_mode=False):
     variant), Reset - exercised, with the process's actual state
     asserted, not just the dialog's disappearance. Runs four sub-checks
     in sequence against the runner's real (but disposable) config
-    directory (see the module docstring): legacy v0 migration without
-    loss, Exit (process confirmed gone via `psutil`), Continue with
-    defaults (write stays disabled), and Reset and back up (file reset,
-    original backed up). Each launch clears and reseeds the config
-    directory first, so the four sub-checks never see each other's state.
+    directory (see the module docstring): Unversioned settings/session
+    (F248, RFC-076's 2026-12-28 amendment - each dismissed with Continue
+    with defaults, bytes unchanged, no .pre-v2.bak), Exit (process
+    confirmed gone via `psutil`), Continue with defaults (write stays
+    disabled), and Reset and back up (file reset, original backed up).
+    Each launch clears and reseeds the config directory first, so the
+    four sub-checks never see each other's state.
 
     `--break`: runs only the Exit sub-case (the specifically-flagged
     vacuous-pass risk per handoff §6: "a check that passes whenever the
@@ -3178,7 +3145,7 @@ def p08(binary, break_mode=False):
         if break_mode:
             return _p08_exit_subcase(binary, config_dir, break_mode=True)
 
-        rc = _p08_legacy_migration_subcase(binary, config_dir)
+        rc = _p08_unversioned_subcase(binary, config_dir)
         if rc != 0:
             return rc
         rc = _p08_exit_subcase(binary, config_dir, break_mode=False)
@@ -3197,9 +3164,9 @@ def p08(binary, break_mode=False):
             pass
 
     print(
-        "OK: P08 all sub-cases passed - legacy migration without loss, Exit (process "
-        "confirmed gone), Continue with defaults (write-disabled held), Reset and back "
-        "up (file reset, original backed up)."
+        "OK: P08 all sub-cases passed - Unversioned settings/session (bytes unchanged, no "
+        ".pre-v2.bak), Exit (process confirmed gone), Continue with defaults (write-disabled "
+        "held), Reset and back up (file reset, original backed up)."
     )
     return 0
 
