@@ -1110,9 +1110,15 @@ fn write_tab_context_roomy_plan(plan_path: &Path, results_path: &Path, fixtures:
 /// `forskscope-desktop/src/persist/schema/settings.rs`) - this plan
 /// harness controls theme/contrast/colour-vision/text-size through the
 /// plan JSON itself, not through this file, and must not fight that.
+///
+/// F248 (review 407): the file goes in `data_dir` itself, never in a
+/// `forskscope` subfolder of it. A portable data folder holds
+/// `settings.json` directly (RFC-091 §2). Until `0.207.0`, writing it one
+/// folder deeper still worked only because F246's relocation moved it
+/// back at startup; with the relocation removed, that seed was never read.
 fn write_explorer_dir_settings(data_dir: &Path, explorer_dir: &Path) {
-    let dir = data_dir.join("forskscope");
-    fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("cannot create {}: {e}", dir.display()));
+    let dir = data_dir;
+    fs::create_dir_all(dir).unwrap_or_else(|e| panic!("cannot create {}: {e}", dir.display()));
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
