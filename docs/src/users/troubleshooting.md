@@ -187,6 +187,9 @@ hand instead:
    the older ones back.
 4. The now-empty `forskscope` subfolder can be deleted.
 
+A portable copy is the same, inside its data folder: the files may be in a
+`forskscope` subfolder there.
+
 ---
 
 ## A settings or session file from 0.165.0 or earlier is not read
@@ -198,6 +201,11 @@ this run is not saved unless you reset it from the dialog it shows (F248).
 To bring such a file forward: install any version from 0.166.0 through
 0.206.x once, let it start (which converts the file to the current
 format), quit, then upgrade to the current version.
+
+If you already chose **Reset** in that dialog, the old file was kept beside
+the new one as `settings.json.reset.bak` (or `session.json.reset.bak`).
+Quit, rename it back to `settings.json` (or `session.json`), replacing the
+new file, then follow the steps above.
 
 ---
 
