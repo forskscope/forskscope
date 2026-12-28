@@ -4768,6 +4768,128 @@ def f259inuse(binary, break_mode=False):
     return 0
 
 
+def f276inuse(binary, break_mode=False):
+    """Handoff 159 (F276), round 2 item 2 / Part 4 item 2: the Windows
+    counterpart to reply 245's Linux real-error observation (left/
+    secret.txt chmod 000, via session.sh), for Deep Compare specifically
+    - built from `f259inuse`'s own lock helper
+    (`_F259INUSE_LOCK_HELPER_SRC`, `_f259inuse_fixture`,
+    `_f259inuse_start_lock_helper`); `f259inuse` itself is untouched and
+    stays on the Explorer.
+
+    Launched WITH the two fixture folders as CLI arguments - the
+    opposite of `f259inuse`'s own round-6 fix (which deliberately
+    launches with none, to land on the Explorer). Two real directory
+    arguments take `classify_startup_request`'s `CompareFolders` branch
+    (`state/compare.rs`) straight into Deep Compare.
+
+    Checks first that the window actually shows Deep Compare's own grid
+    (`t(lang, "folder-comparison-results")`, "Folder comparison
+    results") before looking for any row - fails fast with a clear
+    message rather than polling the wrong view for the whole timeout if
+    a future change ever stops two CLI directory arguments from opening
+    Deep Compare.
+
+    Asserts the row's own accessible name (UIA Name, `find_by_text_
+    containing` - the same proven read `f259inuse`/`p07` already use) is
+    exactly `"locked.txt, Comparison failed: another program has the
+    left file locked"` - F259's own In-use/Left sentence, reused as-is
+    by Deep Compare's `status_label` (handoff 159 Part 2) rather than
+    new text.
+
+    `--break`: the lock helper is never started - `locked.txt` resolves
+    to a real verdict (`Different`, the two sides' content differs, same
+    as `f259inuse`'s own fixture) instead of the failed-comparison label,
+    so the one assertion this case ever makes never becomes true and the
+    case fails for that reason (review 388's own rule: no branch may
+    pass only under `--break`).
+    """
+    expected_name = "locked.txt, Comparison failed: another program has the left file locked"
+
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch_path = long_path(Path(scratch))
+        left_dir, right_dir = _f259inuse_fixture(scratch_path)
+        target = left_dir / "locked.txt"
+
+        helper_proc = None
+        try:
+            if not break_mode:
+                helper_proc = _f259inuse_start_lock_helper(target, hold_s=60.0)
+
+            with tempfile.TemporaryDirectory() as cwd:
+                proc = launch(binary, [left_dir, right_dir], cwd)
+                try:
+                    app, win = connect(proc.pid, timeout_s=LAUNCH_TIMEOUT_S)
+
+                    ok, texts, missing = wait_for_tokens(
+                        win, ["Folder comparison results"], timeout_s=READY_TIMEOUT_S
+                    )
+                    if not ok:
+                        print(
+                            f"FAIL: the window never showed Deep Compare's own grid "
+                            f"(missing {missing}) - wrong view, or it never opened",
+                            file=sys.stderr,
+                        )
+                        debug_dump(texts)
+                        return 1
+
+                    deadline = time.monotonic() + READY_TIMEOUT_S
+                    row = None
+                    row_name = None
+                    while time.monotonic() < deadline:
+                        row = find_by_text_containing(win, "locked.txt")
+                        if row is not None:
+                            try:
+                                row_name = row.window_text()
+                            except Exception:  # noqa: BLE001
+                                row_name = None
+                            if row_name and ", Comparison failed:" in row_name:
+                                break
+                        time.sleep(POLL_INTERVAL_S)
+
+                    if row is None or not row_name:
+                        print(
+                            "FAIL: locked.txt's own row never appeared with a readable name",
+                            file=sys.stderr,
+                        )
+                        debug_dump(collect_texts(win))
+                        return 1
+
+                    print(f"  row name: {row_name!r}", file=sys.stderr)
+
+                    # The same assertion either way (review 388): under
+                    # --break the lock was never taken, so this is
+                    # expected to FAIL (the poll above ran out its own
+                    # timeout rather than ever seeing the failed-
+                    # comparison text).
+                    if row_name != expected_name:
+                        print(
+                            f"FAIL: row name does not match the expected InUse/Left label.\n"
+                            f"  expected: {expected_name!r}\n"
+                            f"  actual:   {row_name!r}",
+                            file=sys.stderr,
+                        )
+                        return 1
+                except RuntimeError as exc:
+                    print(f"FAIL: {exc}", file=sys.stderr)
+                    return 1
+                finally:
+                    terminate(proc)
+        finally:
+            if helper_proc is not None:
+                try:
+                    helper_proc.terminate()
+                    helper_proc.wait(timeout=5)
+                except Exception:  # noqa: BLE001
+                    try:
+                        helper_proc.kill()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+    print(f"OK: Deep Compare's row for locked.txt read the InUse/Left label: {expected_name!r}")
+    return 0
+
+
 # ── P11 — Keyboard and modal safety (M5-C) ──────────────────────────────────
 
 
@@ -8300,6 +8422,7 @@ CASES = {
     "p07": p07,
     "f257": f257,
     "f259inuse": f259inuse,
+    "f276inuse": f276inuse,
     "p08": p08,
     "p09": p09,
     "p10": p10,
