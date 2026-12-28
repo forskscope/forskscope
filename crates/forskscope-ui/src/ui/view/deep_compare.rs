@@ -253,11 +253,7 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
                 .collect();
 
             tc.set(pairs.len());
-            ent.set(initial);
-            // F276: the whole list was just replaced - any reason kept
-            // from a previous run (a prior scan of these same roots)
-            // must not outlive it.
-            reasons.write().clear();
+            replace_entries_and_clear_reasons(&mut ent.write(), &mut reasons.write(), initial);
             scan.set(false);
 
             // Phase 2: digest tasks, bounded by the epoch's semaphore
@@ -283,18 +279,11 @@ pub fn DeepCompareView(left_root: PathBuf, right_root: PathBuf, lang: Lang) -> E
                         file_digest_equal_with_cancel(&lp, &rp, &file_token)
                     })
                     .await;
-                    // F276: classified from the raw error before
-                    // `digest_task_status` consumes `outcome` below -
-                    // `digest_task_status` itself only turns the result
-                    // into a verdict (or none), and never had the paths
-                    // needed to classify the side.
-                    let reason = match &outcome {
-                        Ok(Err(err)) => Some(FailedRowReason {
-                            kind: classify_error_kind(err),
-                            side: classify_error_side(err, &lp_for_side, &rp_for_side),
-                        }),
-                        _ => None,
-                    };
+                    // F276 round 2: a reference, so `outcome` is still
+                    // available afterward for `digest_task_status` to
+                    // consume by value.
+                    let reason =
+                        failed_row_reason_from_digest_outcome(&outcome, &lp_for_side, &rp_for_side);
                     let Some(status) = digest_task_status(outcome) else {
                         return;
                     };
@@ -816,6 +805,26 @@ fn DeepRow(
 /// real verdict either). Before this handoff, a join error fell back to
 /// `Some(RecStatus::Changed)` - asserting a verdict nothing ever measured.
 ///
+/// F276 round 2 (review 410 item 2): the `Ok(Err(err))` arm pulled out of
+/// the spawn site into its own pure function - digest outcome and the
+/// pair's two paths in, `Option<FailedRowReason>` out, directly testable
+/// against every `IoErrorKind` and every path shape without an async
+/// runtime. Takes `outcome` by reference so the caller can still pass it
+/// by value into `digest_task_status` afterward.
+fn failed_row_reason_from_digest_outcome(
+    outcome: &Result<Result<DigestOutcome, forskscope_compare::CoreError>, tokio::task::JoinError>,
+    left: &Path,
+    right: &Path,
+) -> Option<FailedRowReason> {
+    match outcome {
+        Ok(Err(err)) => Some(FailedRowReason {
+            kind: classify_error_kind(err),
+            side: classify_error_side(err, left, right),
+        }),
+        _ => None,
+    }
+}
+
 /// An I/O error (`Ok(Err(_))`) is `RecStatus::Unreadable`, not a verdict -
 /// a file nobody could read was never actually found to differ.
 fn digest_task_status(
@@ -864,6 +873,21 @@ fn apply_epoch_result(
             reasons.remove(rel);
         }
     }
+}
+
+/// F276 round 2 (review 410 item 3): one function that replaces the
+/// whole entry list and clears every carried-over reason together,
+/// called where `ent.set(initial)` used to stand alone - a reason from
+/// a previous run of these same roots can no longer be set once, then
+/// cleared in a second, separate statement that a later edit could drop
+/// without anything here catching it.
+fn replace_entries_and_clear_reasons(
+    entries: &mut Vec<RecEntry>,
+    reasons: &mut std::collections::HashMap<PathBuf, FailedRowReason>,
+    new_entries: Vec<RecEntry>,
+) {
+    *entries = new_entries;
+    reasons.clear();
 }
 
 /// `(entry`'s path under `left_root`, under `right_root)` - used for both
@@ -1313,6 +1337,145 @@ mod tests {
         assert_eq!(reasons.get(Path::new("a.txt")), reason.as_ref());
     }
 
+    /// Part 3 item 2's second half (review 410 item 3): a replaced list
+    /// holds no old reasons - `replace_entries_and_clear_reasons` sets
+    /// the new list and clears `reasons` in one call, so a reason from
+    /// before the replacement can never be the only thing a later edit
+    /// forgets to clear. Falsified by commenting out the `reasons.clear()`
+    /// line in `replace_entries_and_clear_reasons` - the second assertion
+    /// below then fails (the old reason survives). Restored.
+    #[test]
+    fn a_replaced_list_holds_no_old_reasons() {
+        let mut entries = vec![entry_with_status("a.txt", RecStatus::Unreadable)];
+        let mut reasons = std::collections::HashMap::new();
+        reasons.insert(
+            PathBuf::from("a.txt"),
+            FailedRowReason {
+                kind: forskscope_compare::IoErrorKind::PermissionDenied,
+                side: ErrorSide::Left,
+            },
+        );
+
+        let new_entries = vec![entry_with_status("b.txt", RecStatus::Computing)];
+        replace_entries_and_clear_reasons(&mut entries, &mut reasons, new_entries.clone());
+
+        assert_eq!(entries, new_entries);
+        assert!(
+            reasons.is_empty(),
+            "a reason from before the replacement must not survive it"
+        );
+    }
+
+    // ── F276 round 2 (review 410 item 2): failed_row_reason_from_digest_outcome ──
+
+    fn core_io_err(
+        path: &str,
+        kind: forskscope_compare::IoErrorKind,
+    ) -> forskscope_compare::CoreError {
+        forskscope_compare::CoreError::Io {
+            path: Some(PathBuf::from(path)),
+            operation: forskscope_compare::IoOperation::Read,
+            kind,
+            message: "x".into(),
+        }
+    }
+
+    type DigestOutcomeResult =
+        Result<Result<DigestOutcome, forskscope_compare::CoreError>, tokio::task::JoinError>;
+
+    /// Part 3 item 1 (review 410 item 2): every `IoErrorKind`, with the
+    /// error's own path equal to the left path, to the right path, and to
+    /// neither.
+    #[test]
+    fn every_kind_is_kept_with_the_right_side_for_left_right_and_an_unmatched_path() {
+        use forskscope_compare::IoErrorKind;
+        let left = Path::new("/a/left.txt");
+        let right = Path::new("/a/right.txt");
+        let kinds = [
+            IoErrorKind::PermissionDenied,
+            IoErrorKind::NotFound,
+            IoErrorKind::InUse,
+            IoErrorKind::LocationUnavailable,
+            IoErrorKind::Other,
+        ];
+        for kind in kinds {
+            let left_outcome: DigestOutcomeResult = Ok(Err(core_io_err("/a/left.txt", kind)));
+            assert_eq!(
+                failed_row_reason_from_digest_outcome(&left_outcome, left, right),
+                Some(FailedRowReason {
+                    kind,
+                    side: ErrorSide::Left
+                }),
+                "{kind:?}, left path"
+            );
+
+            let right_outcome: DigestOutcomeResult = Ok(Err(core_io_err("/a/right.txt", kind)));
+            assert_eq!(
+                failed_row_reason_from_digest_outcome(&right_outcome, left, right),
+                Some(FailedRowReason {
+                    kind,
+                    side: ErrorSide::Right
+                }),
+                "{kind:?}, right path"
+            );
+
+            let unmatched_outcome: DigestOutcomeResult =
+                Ok(Err(core_io_err("/somewhere/else.txt", kind)));
+            assert_eq!(
+                failed_row_reason_from_digest_outcome(&unmatched_outcome, left, right),
+                Some(FailedRowReason {
+                    kind,
+                    side: ErrorSide::NotKnown
+                }),
+                "{kind:?}, unmatched path"
+            );
+        }
+    }
+
+    /// Part 3 item 1's other bullet: every non-error outcome gives `None`
+    /// - no reason to keep when there was no error to classify.
+    #[test]
+    fn every_non_error_outcome_gives_no_reason() {
+        let left = Path::new("/a/left.txt");
+        let right = Path::new("/a/right.txt");
+        let equal: DigestOutcomeResult = Ok(Ok(DigestOutcome::Equal));
+        let different: DigestOutcomeResult = Ok(Ok(DigestOutcome::Different));
+        let cancelled: DigestOutcomeResult = Ok(Ok(DigestOutcome::Cancelled));
+        assert_eq!(
+            failed_row_reason_from_digest_outcome(&equal, left, right),
+            None
+        );
+        assert_eq!(
+            failed_row_reason_from_digest_outcome(&different, left, right),
+            None
+        );
+        assert_eq!(
+            failed_row_reason_from_digest_outcome(&cancelled, left, right),
+            None
+        );
+
+        // A join error (the blocking task itself panicked) - same real-
+        // `JoinError` pattern `a_panicked_digest_task_gives_no_verdict_
+        // never_different` below already uses, no public constructor
+        // otherwise exists.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let join_result: DigestOutcomeResult = rt.block_on(async {
+            tokio::task::spawn_blocking(
+                || -> Result<DigestOutcome, forskscope_compare::CoreError> {
+                    panic!("simulated digest-task panic");
+                },
+            )
+            .await
+        });
+        assert!(join_result.is_err(), "the task must actually have panicked");
+        assert_eq!(
+            failed_row_reason_from_digest_outcome(&join_result, left, right),
+            None
+        );
+    }
+
     // F211: `digest_task_status` is the one place a digest task's own
     // result becomes a verdict (or no verdict) - tested directly, no
     // Dioxus runtime needed, the same reasoning `apply_epoch_result`'s own
@@ -1500,12 +1663,14 @@ mod tests {
 
     // ── F276 (RFC-080's 2026-12-28 amendment): status_label's reason ─────────
 
-    /// Part 3 item 3: "one kind for each side, compared with the
-    /// amendment's sentences (F259's table in RFC-080)." Reconstructs the
-    /// expected text from the same lower-level building blocks
-    /// `status_label` itself calls (`failed_row_catalog_id`,
-    /// `side_catalog_id`, `t`, `tf`) - the real catalog table is the
-    /// specification, never a copy pasted into this test.
+    /// Review 410 item 1: this test is circular - it builds its own
+    /// expected text from the same calls `status_label` makes
+    /// (`failed_row_catalog_id`, `side_catalog_id`, `tf`), so a wrong
+    /// sentence in the code would still pass it. Kept anyway as a
+    /// wiring-regression check (every kind/side/language combination is
+    /// non-empty and reachable), but it does not stand in for
+    /// `the_label_matches_rfc_080s_f259_table_literally` below, which
+    /// checks against the amendment's own literal sentences instead.
     #[test]
     fn every_kind_each_side_matches_f259s_catalog_sentence_in_both_languages() {
         use forskscope_compare::IoErrorKind;
@@ -1528,6 +1693,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Review 410 item 1: the amendment's own literal sentences (RFC-080,
+    /// F259's table) - the specification itself, typed in here rather
+    /// than rebuilt from the same catalog calls the code under test
+    /// makes. One kind on the left, a different kind on the right, in
+    /// both languages.
+    #[test]
+    fn the_label_matches_rfc_080s_f259_table_literally() {
+        let in_use_left = Some(FailedRowReason {
+            kind: forskscope_compare::IoErrorKind::InUse,
+            side: ErrorSide::Left,
+        });
+        assert_eq!(
+            status_label(RecStatus::Unreadable, false, in_use_left, Lang::En),
+            "Comparison failed: another program has the left file locked",
+        );
+        assert_eq!(
+            status_label(RecStatus::Unreadable, false, in_use_left, Lang::Ja),
+            "比較失敗: 左のファイルを別のプログラムがロックしています",
+        );
+
+        let no_permission_right = Some(FailedRowReason {
+            kind: forskscope_compare::IoErrorKind::PermissionDenied,
+            side: ErrorSide::Right,
+        });
+        assert_eq!(
+            status_label(RecStatus::Unreadable, false, no_permission_right, Lang::En),
+            "Comparison failed: you don't have permission to read the right file",
+        );
+        assert_eq!(
+            status_label(RecStatus::Unreadable, false, no_permission_right, Lang::Ja),
+            "比較失敗: 右のファイルを読む権限がありません",
+        );
     }
 
     /// Part 3 item 3's other bullet: "a side not known renders
