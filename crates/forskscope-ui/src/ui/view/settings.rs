@@ -71,10 +71,9 @@ pub fn persist_settings(
     repo.save(payload)
 }
 
-/// Loads settings via the RFC-076 repository, durably committing any legacy
-/// migration. Returns the UI-facing view alongside the full resolution, so
-/// callers can decide what (if anything) to tell the user and whether
-/// writes should start out disabled.
+/// Loads settings via the RFC-076 repository. Returns the UI-facing view
+/// alongside the full resolution, so callers can decide what (if anything)
+/// to tell the user and whether writes should start out disabled.
 ///
 /// RFC-091 §3: private mode reads nothing — not even a real settings file
 /// sitting at the installed location — so this never constructs a

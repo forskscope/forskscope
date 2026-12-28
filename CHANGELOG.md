@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+
+- **A settings or session file written by 0.165.0 or earlier is no longer
+  read.** It loads exactly as any other unrecognized file does: kept
+  unchanged, a recovery dialog explaining why, no save unless reset
+  (F248). Install 0.166.0–0.206.0 once first to bring such a file forward.
+- **The one-time move of `settings.json`/`session.json` out of the
+  doubled `forskscope/forskscope/` folder that `0.200.0`–`0.203.x` could
+  write to is removed (F246, F248).** A file left there is never read,
+  moved, or written to; move it into place by hand if you still need it
+  (see the troubleshooting guide).
+
 ## [0.206.0] - 2026-12-27
 
 **Every Explorer row is heard.**

@@ -300,6 +300,9 @@ fixed, replaced, or reset.
 newer one, the older version will not understand the current file format and
 will show the "newer version" dialog above. Your settings/session are not
 lost — install the newer version again to read them, or use **Reset and back
-up**/reinstall to start fresh. A settings or session file that was
-automatically upgraded from an older format keeps a one-time backup of the
-original alongside it, named `<name>.pre-v2.bak`.
+up**/reinstall to start fresh.
+
+**A settings or session file written by ForskScope 0.165.0 or earlier is not
+read** (0.207.0 onward, F248) — see
+[troubleshooting](troubleshooting.md#a-settings-or-session-file-from-01650-or-earlier-is-not-read)
+for how to bring it forward.

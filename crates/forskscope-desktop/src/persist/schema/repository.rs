@@ -140,12 +140,11 @@ pub(super) fn atomic_write_envelope(path: &Path, json: &str) -> Result<(), Persi
 }
 
 /// Copies `original_bytes` to `<name>.reset.bak` next to `path`, unless that
-/// backup already exists — same non-overwrite semantics as
-/// [`ensure_pre_v2_backup`], deliberately a distinct filename: `.pre-v2.bak`
-/// names a specific historical event (the v2 migration) and a `Corrupt`
-/// reset is not that event (patch 5's handoff: "do not generalise it").
-/// RFC-076: "any reset is an explicit confirmed action that creates a
-/// backup."
+/// backup already exists. Deliberately a distinct filename from the
+/// now-removed v0 import's own `.pre-v2.bak` (F248) — that named a specific
+/// historical event (the v2 migration) and a `Corrupt` reset was never that
+/// event (patch 5's handoff: "do not generalise it"). RFC-076: "any reset
+/// is an explicit confirmed action that creates a backup."
 pub(super) fn ensure_reset_backup(
     path: &Path,
     original_bytes: &[u8],

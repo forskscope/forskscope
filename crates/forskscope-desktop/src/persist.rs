@@ -1,8 +1,8 @@
 //! Persisted-data schema ownership (RFC-076, audit finding B2).
 //!
-//! [`schema`] defines the canonical settings/session schema, migrates the
-//! shipping UI's plain-JSON v0 files, and reports load outcomes via
-//! `PersistenceLoad` — see its module doc for the full design.
+//! [`schema`] defines the canonical settings/session schema and reports
+//! load outcomes via `PersistenceLoad` — see its module doc for the full
+//! design.
 //!
 //! This module does not claim to cover every file ForskScope writes:
 //! `dir::batch::BatchManifest::to_json`, `report::html`/`report::text`'s

@@ -1,12 +1,13 @@
-//! RFC-076 settings schema v2: routing, migration, and validation tests.
+//! RFC-076 settings schema v2: routing and validation tests.
 //!
 //! Covers the acceptance criteria from the RFC-076 handoff's §"Core schema
-//! tests": current-envelope round-trip, exact field-for-field legacy v0
-//! migration, future/corrupt/unrecognized-legacy handling, unknown payload
-//! fields tolerated, and range/index normalization. Core schema v1 (RFC-031)
-//! was never shipped to users and its migration path was removed by
-//! RFC-076's 2026-08-03 amendment (patch 5) — see
-//! `schema_version_1_is_corrupt_not_migrated`.
+//! tests": current-envelope round-trip, future/corrupt handling, unknown
+//! payload fields tolerated, and range/index normalization. Core schema v1
+//! (RFC-031) was never shipped to users and its migration path was removed
+//! by RFC-076's 2026-08-03 amendment (patch 5) — see
+//! `schema_version_1_is_corrupt_not_migrated`. The shipping UI's own v0
+//! (plain-JSON) files stopped being imported in 0.207.0 (F248, RFC-076's
+//! 2026-12-28 amendment) — see the "Unversioned" tests below.
 
 use crate::persist::schema::settings::{PersistedDiffProfile, PersistedSettings, load_settings};
 use crate::persist::schema::{PersistenceError, PersistenceLoad};

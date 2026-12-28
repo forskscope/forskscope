@@ -1,8 +1,10 @@
-//! RFC-076 session schema v2: routing, migration, and validation tests.
+//! RFC-076 session schema v2: routing and validation tests.
 //!
 //! Core schema v1 (RFC-031) was never shipped to users and its migration
 //! path was removed by RFC-076's 2026-08-03 amendment (patch 5) — see
-//! `schema_version_1_is_corrupt_not_migrated`.
+//! `schema_version_1_is_corrupt_not_migrated`. The shipping UI's own v0
+//! (plain-JSON) files stopped being imported in 0.207.0 (F248, RFC-076's
+//! 2026-12-28 amendment) — see the "Unversioned" tests below.
 
 use crate::persist::schema::session::{PersistedComparePair, PersistedSession, load_session};
 use crate::persist::schema::{PersistenceError, PersistenceLoad};
