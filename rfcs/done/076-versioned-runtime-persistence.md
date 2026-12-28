@@ -1,7 +1,7 @@
 # RFC 076: Versioned Runtime Settings and Session Persistence
 
 **Status.** Implemented (Milestone M2-B)
-**Amendment proposed 2026-12-28** (F248, at the end): v0 support ends in `0.207.0`, and F246's relocation with it. Awaiting the owner.
+**Amended 2026-12-28** (F248, at the end; accepted by the owner the same day): v0 support ends in `0.207.0`, and F246's relocation with it. Handoff 158.
 **Amended by RFC-091 (shipped in `0.193.0`).** Where settings and session live is now resolved once at startup: installed (here), portable (`forskscope-data` beside the program, or `--data-dir`), or private (`--private`, nothing kept). See [RFC-091](../accepted/091-portable-and-private-modes.md).
 **Note (0.189.0, F67).** `explorer_roots` below was never written with a value nor read, and was removed from `PersistedSessionV2` in 0.189.0. A file from an older build that still has the key loads unchanged. `active_tab` is now written and restored. See `CHANGELOG.md` 0.189.0.
 **Tracks.** Release-stabilization audit finding B2.
@@ -502,9 +502,9 @@ Rejected as unnecessary complexity for two small local documents.
   files.
 - Platform migration behavior is accepted under RFC-078.
 
-## Amendment, 2026-12-28: v0 support ends, and F246's relocation with it (F248), proposed
+## Amendment, 2026-12-28: v0 support ends, and F246's relocation with it (F248)
 
-**Status: proposed by the architect, awaiting the owner's acceptance.** For `0.207.0`. That is
+**Status: accepted by the owner 2026-12-28:** Q1 yes, Q2 (a), Q3 yes, all as recommended. Handoff 158. For `0.207.0`. That is
 the first release on or after 2027-01-01, the removal date the owner set for F248 (2026-12-01,
 restated 2026-12-26).
 
@@ -578,11 +578,17 @@ New body text, used only for `Unversioned`:
 
 ### Acceptance (added)
 
-- **Before anything is removed (F248's precondition):** a runtime-path test feeds a v0
-  settings file and a v0 session file to the loaders `App` uses. Each must reach the
-  recovery dialog, and each file's bytes must be unchanged after a start and a quit. Unit
-  tests alone are not enough here (*Runtime-path tests*, above).
-- With the removal: the same test gives `Unversioned` and the new text, in both languages.
+- **Before anything is removed (F248's precondition):** a runtime-path test, through the
+  loaders `App` uses, feeds a settings file and a session file that today's code can't
+  read (no `schema_name`, and not the legacy shape). Each must reach the recovery dialog,
+  and each file's bytes must be unchanged after a start and a quit. This passes on today's
+  code, which proves the path removal relies on. Unit tests alone are not enough here
+  (*Runtime-path tests*, above).
+- **The v0 test,** written before the removal and shown failing then, because today's code
+  converts the file. A v0 settings file and a v0 session file must reach the dialog with
+  `Unversioned` and the new text, in both languages, and their bytes must be unchanged.
+  *(Corrected at acceptance: the proposal folded this into the precondition test, which
+  can't pass before the removal.)*
 - `cargo xtask i18n` passes, and the new keys exist in both catalogs.
 - With Q2 (a), a test proves the app reads nothing from the doubled folder and writes
   nothing there.
@@ -599,4 +605,13 @@ New body text, used only for `Unversioned`:
     right folder holds none, a one-time notice names both paths. That is more code of the
     same kind, and it would need an end date of its own.
 - **Q3. The message wording,** English and Japanese, as in the table.
+
+### Consequences, recorded at acceptance
+
+- **B4's P08** (`matrix-plan.md`) keeps its three choices (Exit, Continue, Reset). Only its
+  first check changes in the Linux and macOS harnesses: a v0 file reaches the `Unversioned`
+  dialog, with its bytes unchanged. Before, it converted the file and left a `.pre-v2.bak`
+  copy. A P08 run is valid only against `0.207.0` or later.
+- **`claims-inventory.md`** loses the claim that a doubled folder is moved back
+  (`troubleshooting.md`). The rewritten entry is the new claim.
 

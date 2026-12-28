@@ -184,6 +184,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-076 convergence cleanup handoff](./handoffs/076-versioned-runtime-persistence/convergence-cleanup-handoff.md)
 - [RFC-076 implementation handoff](./handoffs/076-versioned-runtime-persistence/implementation-handoff.md)
 - [RFC-076 recovery UI and docs handoff](./handoffs/076-versioned-runtime-persistence/recovery-ui-and-docs-handoff.md)
+- [RFC-076 amended, F248: the two settings migrations come out (handoff 158)](./handoffs/076-versioned-runtime-persistence/158-rfc076-f248-migrations-removed.md)
 - [RFC-077 implementation handoff](./handoffs/077-mergetool-save-target-model/implementation-handoff.md)
 - [RFC-078 acceptance handoff](./handoffs/078-platform-runtime-acceptance/acceptance-handoff.md)
 - [RFC-078 M5 defect fixes handoff](./handoffs/078-platform-runtime-acceptance/m5-defect-fixes-handoff.md)
