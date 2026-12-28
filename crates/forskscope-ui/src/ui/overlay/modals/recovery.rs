@@ -399,4 +399,75 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // Round 2 (review 407 item 1): item 2's "show the new text, in English
+    // and in Japanese" was checked only through ui-logic's own
+    // `body.contains("0.165.0")` — never through the real catalog table
+    // `settings_dialog_text`/`session_dialog_text` actually render
+    // through at this layer. These two drive `t(lang, body_id)` itself
+    // (the same function the component calls), in both languages, against
+    // the RFC's exact sentence — never a copy of the catalog text pasted
+    // into the test. Falsify by renaming `settings-unversioned` (or
+    // `session-unversioned`) in `en.catalog`/`ja.catalog` to anything
+    // else, then restore it: `t` falls back to the bracketed `id` itself
+    // for a missing key, so the equality assertion below fails loudly.
+    #[test]
+    fn settings_unversioned_dialog_text_renders_through_the_real_catalog_in_both_languages() {
+        let outcome = SettingsRuntimeOutcome::CorruptPreserved {
+            detail: PersistenceError::Unversioned,
+        };
+        for lang in [Lang::En, Lang::Ja] {
+            let (title, body_id, body_args, isolate) = settings_dialog_text(lang, &outcome);
+            assert_eq!(title, t(lang, "settings-file-could-not-be-read"));
+            assert_eq!(body_id, "settings-unversioned");
+            assert!(body_args.is_empty());
+            assert!(isolate.is_empty());
+
+            let rendered = t(lang, body_id);
+            let expected = match lang {
+                Lang::En => {
+                    "This settings file was written by ForskScope 0.165.0 or earlier, which \
+                     this version no longer reads. It is kept unchanged. Changes you make \
+                     this session will not be saved unless you reset it."
+                }
+                Lang::Ja => {
+                    "この設定ファイルは ForskScope 0.165.0 以前で書かれたもので、このバージョンでは読み込めません。\
+                     ファイルはそのまま保持されています。リセットしない限り、このセッション中の変更は保存されません。"
+                }
+                #[cfg(feature = "layout-probe")]
+                Lang::Pseudo => unreachable!("not iterated by this test"),
+            };
+            assert_eq!(rendered, expected, "mismatch for {lang:?}");
+        }
+    }
+
+    #[test]
+    fn session_unversioned_dialog_text_renders_through_the_real_catalog_in_both_languages() {
+        let outcome = SessionRuntimeOutcome::CorruptPreserved {
+            detail: PersistenceError::Unversioned,
+        };
+        for lang in [Lang::En, Lang::Ja] {
+            let (title, body_id, body_args, isolate) = session_dialog_text(lang, &outcome);
+            assert_eq!(title, t(lang, "session-file-could-not-be-read"));
+            assert_eq!(body_id, "session-unversioned");
+            assert!(body_args.is_empty());
+            assert!(isolate.is_empty());
+
+            let rendered = t(lang, body_id);
+            let expected = match lang {
+                Lang::En => {
+                    "This session file was written by ForskScope 0.165.0 or earlier, which \
+                     this version no longer reads. It is kept unchanged. Changes you make \
+                     this session will not be saved unless you reset it."
+                }
+                Lang::Ja => {
+                    "このセッションファイルは ForskScope 0.165.0 以前で書かれたもので、このバージョンでは読み込めません。\
+                     ファイルはそのまま保持されています。リセットしない限り、このセッション中の変更は保存されません。"
+                }
+                #[cfg(feature = "layout-probe")]
+                Lang::Pseudo => unreachable!("not iterated by this test"),
+            };
+            assert_eq!(rendered, expected, "mismatch for {lang:?}");
+        }
+    }
 }
