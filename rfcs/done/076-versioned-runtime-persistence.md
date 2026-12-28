@@ -1,6 +1,7 @@
 # RFC 076: Versioned Runtime Settings and Session Persistence
 
 **Status.** Implemented (Milestone M2-B)
+**Amendment proposed 2026-12-28** (F248, at the end): v0 support ends in `0.207.0`, and F246's relocation with it. Awaiting the owner.
 **Amended by RFC-091 (shipped in `0.193.0`).** Where settings and session live is now resolved once at startup: installed (here), portable (`forskscope-data` beside the program, or `--data-dir`), or private (`--private`, nothing kept). See [RFC-091](../accepted/091-portable-and-private-modes.md).
 **Note (0.189.0, F67).** `explorer_roots` below was never written with a value nor read, and was removed from `PersistedSessionV2` in 0.189.0. A file from an older build that still has the key loads unchanged. `active_tab` is now written and restored. See `CHANGELOG.md` 0.189.0.
 **Tracks.** Release-stabilization audit finding B2.
@@ -500,3 +501,102 @@ Rejected as unnecessary complexity for two small local documents.
 - May proceed independently of RFC-075 with coordinated ownership of UI state
   files.
 - Platform migration behavior is accepted under RFC-078.
+
+## Amendment, 2026-12-28: v0 support ends, and F246's relocation with it (F248), proposed
+
+**Status: proposed by the architect, awaiting the owner's acceptance.** For `0.207.0`. That is
+the first release on or after 2027-01-01, the removal date the owner set for F248 (2026-12-01,
+restated 2026-12-26).
+
+**Why.** The owner's rule, now in `CONTRIBUTING.md`: every migration ships with its removal
+condition and is removed in a named release, with a CHANGELOG line. The guide keeps a
+manual-recovery note. Two migrations in this layer have reached their date:
+- **The v0 import.** `settings/legacy.rs`, and the session's `migrate_from_v0`. In since
+  `0.166.0` (2026-08-08).
+- **F246's relocation,** `persist::schema::relocate`. In since `0.204.0` (2026-12-01).
+
+**Who is affected.** Only people who skip every release that converted their files:
+- **v0:** the last version they ran is `0.165.0` or earlier (2026-08-01 or before), and the
+  next is `0.207.0` or later. Every version from `0.166.0` to `0.206.0` converts the file
+  the first time it starts.
+- **The relocation:** the last version they ran is `0.200.0`–`0.203.0`, and they skip
+  `0.204.0`, `0.205.0` and `0.206.0`, a month of releases.
+
+### The rule
+
+1. **A file with no `schema_name` is no longer imported.**
+   - It loads as `Corrupt`, with a new reason, `PersistenceError::Unversioned`.
+   - It is not `UnrecognizedLegacyShape`, because the reason is known: a version this
+     build no longer reads wrote the file.
+   - Everything `Corrupt` already promises holds:
+     - the file is kept byte for byte, never overwritten and never defaulted silently;
+     - the existing recovery dialog appears;
+     - changes are not saved unless the user resets, and a reset first keeps a backup.
+2. **The dialog says why, in the user's language** (the message table below). This replaces
+   the generic sentence for this one reason only. Every other `Corrupt` reason keeps
+   today's wording.
+3. **What comes out:**
+   - the legacy DTOs (`LegacyAppSettingsV0`, `LegacySessionStateV0`);
+   - the v0 migration functions;
+   - `PersistenceLoad::MigratedLegacy`, with its one-time notice (*Your settings were
+     upgraded…*) and its *could not be upgraded* dialog, for settings and session alike;
+   - their tests.
+
+   A v0 fixture stays, as the input to the new `Unversioned` test.
+4. **F246's relocation comes out** (`persist::schema::relocate` and its startup call). This
+   depends on Q2 below.
+5. **Backups already made stay where they are.** Nothing deletes a `.pre-v2.bak` or a
+   `.before-0.204` file.
+6. **The record:**
+   - `### Removed` lines in the CHANGELOG;
+   - the guide's *Settings reset after upgrading to 0.200.0–0.203.0* entry, rewritten as
+     manual steps: quit, then move `settings.json` and `session.json` up out of the second
+     `forskscope` folder;
+   - a new entry for a file from `0.165.0` or earlier: it isn't read, and it is kept. To
+     keep those settings, run any version from `0.166.0` to `0.206.0` once, which converts
+     the file, then upgrade.
+
+### The message (RFC-101 catalog)
+
+The title is unchanged (*Settings file could not be read* / *Session file could not be read*).
+New body text, used only for `Unversioned`:
+
+| | English | Japanese |
+|---|---|---|
+| Settings | `This settings file was written by ForskScope 0.165.0 or earlier, which this version no longer reads. It is kept unchanged. Changes you make this session will not be saved unless you reset it.` | `この設定ファイルは ForskScope 0.165.0 以前で書かれたもので、このバージョンでは読み込めません。ファイルはそのまま保持されています。リセットしない限り、このセッション中の変更は保存されません。` |
+| Session | `This session file was written by ForskScope 0.165.0 or earlier, which this version no longer reads. It is kept unchanged. Changes you make this session will not be saved unless you reset it.` | `このセッションファイルは ForskScope 0.165.0 以前で書かれたもので、このバージョンでは読み込めません。ファイルはそのまま保持されています。リセットしない限り、このセッション中の変更は保存されません。` |
+
+### Superseded
+
+- *Compatibility*, first bullet. Plain files from every released version were supported
+  as v0, and that support was "mandatory". Now they are supported from `0.166.0` through
+  `0.206.0`. From `0.207.0` they are `Corrupt` (`Unversioned`), kept and reported.
+- *Migration inputs and routing*, the v0 row. "Migrate to v2" becomes "`Corrupt`
+  (`Unversioned`)".
+- The 2026-08-03 amendment's sentence "UI schema v0 support is unaffected and remains
+  mandatory" holds until `0.206.0`.
+
+### Acceptance (added)
+
+- **Before anything is removed (F248's precondition):** a runtime-path test feeds a v0
+  settings file and a v0 session file to the loaders `App` uses. Each must reach the
+  recovery dialog, and each file's bytes must be unchanged after a start and a quit. Unit
+  tests alone are not enough here (*Runtime-path tests*, above).
+- With the removal: the same test gives `Unversioned` and the new text, in both languages.
+- `cargo xtask i18n` passes, and the new keys exist in both catalogs.
+- With Q2 (a), a test proves the app reads nothing from the doubled folder and writes
+  nothing there.
+
+### Questions for the owner
+
+- **Q1. End v0 support in `0.207.0`, as above?** Recommended: yes.
+- **Q2. F246's relocation.**
+  - **(a) Remove it (recommended).** A file still in the doubled folder isn't looked at.
+    The app starts as on a first run, with nothing said, and the CHANGELOG and the guide
+    explain the move by hand. This is your 2026-12-01 rule as written. Those affected
+    skipped three releases over a month.
+  - **(b) Keep a notice only.** No move: when the doubled folder holds a file and the
+    right folder holds none, a one-time notice names both paths. That is more code of the
+    same kind, and it would need an end date of its own.
+- **Q3. The message wording,** English and Japanese, as in the table.
+
