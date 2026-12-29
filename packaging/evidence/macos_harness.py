@@ -1546,57 +1546,19 @@ def p12(binary, break_mode=False):
     default, never what this case actually sets it to) - false under real
     (persisted-and-restored) behaviour, so this must fail.
 
-    KNOWN RESULT: this case's normal-mode run genuinely FAILS on the
-    tab-restore assertion, not because of a harness bug - see the PRODUCT
-    DEFECT comment right after `tempfile.TemporaryDirectory()` below for
-    the full root-cause writeup (confirmed via `recon_session_save`):
-    session.json is never written for a CLI-opened tab that's never closed
-    again before quitting, because the tabs-changed `use_effect` meant to
-    auto-persist it doesn't actually write, while direct save call sites
-    (`close_tab`, settings' `persist`) do. Settings restoration (Theme/
-    Language) is checked and passes; tab restoration is checked and fails,
-    honestly, per the handoff's "do not weaken a case to make it pass."
+    Round 3 (handoff 146, review 416): the "KNOWN RESULT"/"PRODUCT DEFECT"
+    notes this case carried here described F61 (the `0.167.0` evidence),
+    resolved and verified against `0.167.1` on all three platforms
+    (`ROADMAP-HISTORY.md`) - a pass on the tab-restore assertion below is
+    the expected result now, not a surprise.
     """
     with tempfile.TemporaryDirectory() as scratch:
         home = Path(scratch) / "home"
         home.mkdir()
-        # PRODUCT DEFECT, confirmed via real CI dispatches, registered here
-        # and reported in the M5-B report - NOT fixed:
-        #
-        # session.json is never written for a tab opened via CLI startup
-        # that is never closed again before the app quits. Root cause,
-        # isolated across several dispatches (chased two wrong hypotheses
-        # first - missing config directory, then App Sandbox entitlements;
-        # both ruled out: pre-creating the directory below didn't fix it,
-        # and `codesign -d --entitlements` came back empty/unsigned, no
-        # sandbox): app.rs registers a `use_effect` that's supposed to
-        # auto-persist the session on every `store.tabs` mutation -
-        #   use_effect(move || { let _tabs = store.tabs.read(); save_session(&store); });
-        # `recon_session_save` proved this effect does not actually write
-        # session.json when the tab is pushed via `open_compare_request`
-        # during startup's `use_hook` (file still missing 1.5s after the
-        # tab renders), while `close_tab`'s *direct*, non-reactive call to
-        # `save_session` (state/session.rs) - triggered from a real onclick
-        # handler, not a reactive effect - writes correctly in the exact
-        # same environment moments later. settings.json's independent,
-        # synchronous `persist(store)` (ui/view/settings.rs, also a direct
-        # onclick/onchange call, never reactive) also writes correctly -
-        # this narrows the defect specifically to the reactive tabs-changed
-        # effect, not to persistence, the config directory, or sandboxing.
-        # Practical impact: a session opened via `forskscope <left> <right>`
-        # and closed without any other tab-list-mutating action in between
-        # (e.g. quit immediately, or close via the window's own close
-        # button as this case does) never gets recorded - restart loses it
-        # silently. Separately, both `persist_session` and `persist_settings`
-        # discard their `repo.save(...)` Result with `let _ =`, so this (or
-        # any other write failure) would never surface to the user either
-        # way.
-        #
-        # This case is left to genuinely fail at the tab-restore assertion
-        # below because of this real defect - not worked around. Settings
-        # restoration (Theme/Language, via the working settings.json path)
-        # is still checked and reported, so a run's FAIL output shows
-        # exactly what did and didn't survive the restart.
+        # Round 3 (handoff 146, review 416): F61, the tab-restore defect
+        # this comment used to describe in full, was resolved and verified
+        # against `0.167.1` on all three platforms - the tab-restore
+        # assertion below is expected to pass.
         _config_dir(home).mkdir(parents=True, exist_ok=True)
 
         left1 = REPO_ROOT / "tests/fixtures/text/left_all_hunk_kinds.txt"
@@ -1715,12 +1677,10 @@ def p12(binary, break_mode=False):
         #
         # Order matters here: settings restoration (Theme/Language, via
         # settings.json) and tab restoration (via session.json) go through
-        # completely different persistence paths and this slice found they
-        # do NOT behave the same way - see the PRODUCT DEFECT note above
-        # `_config_dir(home).mkdir(...)`. Checking settings first means a
-        # tab-restore failure's FAIL message still reports whether settings
-        # genuinely did restore, rather than the case aborting before ever
-        # finding out.
+        # completely different persistence paths. Checking settings first
+        # means a tab-restore failure's FAIL message still reports whether
+        # settings genuinely did restore, rather than the case aborting
+        # before ever finding out.
         proc = launch(binary, [], scratch, home=home)
         try:
             try:
@@ -1785,14 +1745,10 @@ def p12(binary, break_mode=False):
             if rows != "14":
                 print(
                     f"FAIL: fixture tab did not restore (rows: {rows!r}, expected 14). "
-                    "Settings DID restore correctly (Theme/Language confirmed above) - "
-                    "this is the PRODUCT DEFECT registered at the top of this case: "
-                    "session.json is never written for a tab opened via CLI startup "
-                    "that is never closed before quitting (the tabs-changed use_effect "
-                    "in app.rs does not persist it; only direct save_session call "
-                    "sites like close_tab do, confirmed via recon_session_save). This "
-                    "is the case's real, expected result given that defect, not a "
-                    "harness bug - do not weaken this assertion to hide it.",
+                    "Settings DID restore correctly (Theme/Language confirmed above). "
+                    "F61, the defect that once made this fail, was resolved and "
+                    "verified against 0.167.1 on all three platforms - this is a real "
+                    "regression, not the known, already-registered defect.",
                     file=sys.stderr,
                 )
                 return 1
@@ -3633,12 +3589,12 @@ def f46_gatekeeper(binary, break_mode=False):
     remaining = _dump_core_services_ui_agent_dialog_texts()
     if "ForskScope" in remaining:
         print(
-            f"FAIL: a ForskScope dialog is still open after clicking Cancel: {remaining!r}",
+            f"FAIL: a ForskScope dialog is still open after clicking {expected_button}: {remaining!r}",
             file=sys.stderr,
         )
         _macos_stop_new_pids(before_quarantined)
         return 1
-    print("OK: no ForskScope dialog left after Cancel.")
+    print(f"OK: no ForskScope dialog left after {expected_button}.")
 
     # Round 6 found a process can exist while Gatekeeper still blocks it
     # (states B/C of recon_gatekeeper) - stop whatever the quarantined

@@ -321,6 +321,17 @@ def find_exact(win, text, control_type=None):
     return None
 
 
+def find_deep_row_by_name(win, entry_name, status_text):
+    """A Deep Compare row (`deep_compare.rs`'s `DeepRow`) by its EXACT
+    accessible name - round 3 (handoff 146, review 416): the row's own
+    `aria_label` is `"{path}, {status}"`, distinct from
+    `find_row_in_pane_by_name` below (which scopes an *Explorer* pane's
+    rows by AutomationId - Deep Compare's rows carry no such id). Every
+    row's name already differs by path+status, so an exact match alone is
+    unambiguous."""
+    return find_exact(win, f"{entry_name}, {status_text}")
+
+
 def find_pane_group(win, side):
     """The pane's own `role="group"` `PathBar` wrapper (`dir_pane.rs`),
     found by its accessible name - always `"{side} pane — {folder}"`
@@ -3663,6 +3674,16 @@ def p07(binary, break_mode=False):
     and the pick step is no longer the one this case's own lookups would
     misreport as "the old defect" when it isn't.
 
+    **Round 3 (handoff 146, review 416): the pick fix holds; the next
+    stale step was the per-file copy.** Both `0.206.0` runs (`52425802108`,
+    `52425812681`) got past the pick, Compare, the stats line and both
+    filters, then found no "Copy to left" button on right-only.txt's row.
+    The reading was right: Deep Compare shows a row's action buttons only
+    on the *selected* row (`deep_compare.rs`); this case never selected
+    that row first. Fixed below (`find_deep_row_by_name` selects the row
+    by its exact accessible name, then the button is found inside that
+    row's own subtree, not by screen position).
+
     **Focused-pane keyboard behaviour is not executed here** - the same
     §6 limitation P04/P11 record (a real keystroke with no bound UI
     element for any accessibility API to invoke); recorded manual-
@@ -4008,30 +4029,47 @@ def p07(binary, break_mode=False):
                     return 1
 
                 # ── Per-file copy: the wrong-base-directory defect ───────
-                # "Copy to left" is not unique: changed.txt (Changed status)
-                # also carries one, alongside "Copy to right" - both
-                # directions apply to a Changed entry (`deep_compare.rs`).
-                # Disambiguate by row position (same on-screen top as the
-                # right-only.txt path text) rather than assuming order.
-                path_elem = find_by_text_containing(win, "right-only.txt")
-                if path_elem is None:
+                # Round 3 (handoff 146, review 416): Deep Compare shows a
+                # row's action buttons (Compare/Copy to left/Copy to
+                # right) only on the *selected* row (`deep_compare.rs`:
+                # `if is_selected && (can_cmp || copy_left_to_right ||
+                # copy_right_to_left)`) - nothing selected right-only.txt's
+                # row before, so its "Copy to left" button was never in
+                # the tree. Find the row by its exact accessible name
+                # (`"{path}, {status}"`), invoke it to select it, then
+                # poll for the button *inside that row's own subtree* -
+                # scoping by the row element itself, not by screen
+                # position, since position assumed an on-screen top that
+                # was never actually load-bearing once the row is
+                # selected correctly.
+                right_only_row = find_deep_row_by_name(win, "right-only.txt", "Only on the right")
+                if right_only_row is None:
                     print("FAIL: could not find the right-only.txt row", file=sys.stderr)
+                    debug_dump(collect_texts(win))
                     return 1
-                row_top = path_elem.rectangle().top
-                copy_left_candidates = [
-                    b
-                    for b in win.descendants(control_type="Button")
-                    if (b.window_text() or "").strip() == "Copy to left"
-                ]
-                copy_left_btn = next(
-                    (b for b in copy_left_candidates if abs(b.rectangle().top - row_top) < 15),
-                    None,
-                )
+                invoke(right_only_row)
+
+                deadline = time.monotonic() + READY_TIMEOUT_S
+                copy_left_btn = None
+                while time.monotonic() < deadline:
+                    try:
+                        copy_left_btn = next(
+                            (
+                                b
+                                for b in right_only_row.descendants(control_type="Button")
+                                if (b.window_text() or "").strip() == "Copy to left"
+                            ),
+                            None,
+                        )
+                    except Exception:  # noqa: BLE001
+                        copy_left_btn = None
+                    if copy_left_btn is not None:
+                        break
+                    time.sleep(POLL_INTERVAL_S)
                 if copy_left_btn is None:
                     print(
-                        f'FAIL: could not find a "Copy to left" button on right-only.txt\'s row '
-                        f"(row_top={row_top}, candidates at tops "
-                        f"{[c.rectangle().top for c in copy_left_candidates]!r})",
+                        "FAIL: \"Copy to left\" button never appeared inside right-only.txt's "
+                        "row after selecting it",
                         file=sys.stderr,
                     )
                     return 1
