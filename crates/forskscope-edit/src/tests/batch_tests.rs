@@ -251,25 +251,115 @@ fn manifest_json_contains_operation_id_and_entry_outcomes() {
     let _ = fs::remove_dir_all(&base);
 }
 
+/// F279 (RFC-023 amendment, 2026-12-29): replaces
+/// `operation_id_is_unique_across_two_calls`, which never actually checked
+/// uniqueness - its own comment said the two IDs it made "may be equal".
+/// Generates many IDs in a tight loop (all within the same wall-clock
+/// second, same PID) and requires every one distinct - the per-process
+/// sequence number is what makes that true now.
 #[test]
-fn operation_id_is_unique_across_two_calls() {
+fn operation_id_is_unique_within_one_process() {
     use crate::dir::OperationId;
-    let id1 = OperationId::new();
-    std::thread::sleep(std::time::Duration::from_millis(1));
-    let id2 = OperationId::new();
-    // Same second is possible; PIDs are the same; but the two calls
-    // happening within 1ms make collision very unlikely. We assert
-    // they're stable strings (non-empty, start with "op-").
-    assert!(
-        id1.0.starts_with("op-"),
-        "id must start with op-: {}",
-        id1.0
+    use std::collections::HashSet;
+    let ids: HashSet<String> = (0..1000).map(|_| OperationId::new().0).collect();
+    assert_eq!(
+        ids.len(),
+        1000,
+        "1000 IDs generated in a tight loop by one process must all be distinct"
     );
-    assert!(
-        id2.0.starts_with("op-"),
-        "id must start with op-: {}",
-        id2.0
+}
+
+/// F279: two `batch_copy` calls back to back (the same process, almost
+/// certainly the same wall-clock second) must each get their own manifest
+/// file - not one call's write silently replacing the other's.
+#[test]
+fn two_batch_copy_calls_back_to_back_leave_two_manifests() {
+    let base = tmp("twocalls");
+    let manifests = base.join("manifests");
+    let src = base.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let dst = base.join("dst");
+    fs::create_dir_all(&dst).unwrap();
+    fs::write(src.join("a.txt"), "alpha").unwrap();
+    fs::write(src.join("b.txt"), "beta").unwrap();
+
+    let items_a = items(&[("a.txt", "a.txt")], &src, &dst);
+    let m1 = batch_copy(
+        &items_a,
+        BackupPolicy::None,
+        BatchFailurePolicy::StopOnFirst,
+        Some(&manifests),
+    )
+    .unwrap();
+
+    let items_b = items(&[("b.txt", "b.txt")], &src, &dst);
+    let m2 = batch_copy(
+        &items_b,
+        BackupPolicy::None,
+        BatchFailurePolicy::StopOnFirst,
+        Some(&manifests),
+    )
+    .unwrap();
+
+    let p1 = m1.manifest_path.clone().expect("first manifest written");
+    let p2 = m2.manifest_path.clone().expect("second manifest written");
+    assert_ne!(
+        p1, p2,
+        "back-to-back batch_copy calls must not share a manifest file"
     );
+
+    let json1 = fs::read_to_string(&p1).unwrap();
+    let json2 = fs::read_to_string(&p2).unwrap();
+    assert!(json1.contains("a.txt") && !json1.contains("b.txt"));
+    assert!(json2.contains("b.txt") && !json2.contains("a.txt"));
+    let _ = fs::remove_dir_all(&base);
+}
+
+/// F279: `write_to_dir` must never replace an existing manifest. Builds the
+/// collision directly (a file already sitting at the exact name the next
+/// write would use) rather than depending on two calls landing in the same
+/// second by luck.
+#[test]
+fn write_to_dir_never_replaces_an_existing_manifest() {
+    use crate::dir::{BatchManifest, OperationId};
+
+    let base = tmp("noreplace");
+    let manifests = base.join("manifests");
+    fs::create_dir_all(&manifests).unwrap();
+
+    let colliding_id = OperationId::new();
+    let colliding_path = manifests.join(format!("{}.json", colliding_id.0));
+    fs::write(&colliding_path, "PRE-EXISTING, UNTOUCHED").unwrap();
+
+    let mut manifest = BatchManifest {
+        operation_id: colliding_id,
+        app_version: "test".into(),
+        created_unix_sec: 0,
+        entries: Vec::new(),
+        manifest_path: None,
+    };
+    manifest.write_to_dir(&manifests).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&colliding_path).unwrap(),
+        "PRE-EXISTING, UNTOUCHED",
+        "the file already at the colliding name must be left untouched"
+    );
+    let written_path = manifest
+        .manifest_path
+        .clone()
+        .expect("manifest_path set after a successful write");
+    assert_ne!(
+        written_path, colliding_path,
+        "the manifest must land under a different name than the colliding one"
+    );
+    let file_stem = written_path.file_stem().unwrap().to_str().unwrap();
+    let json = fs::read_to_string(&written_path).unwrap();
+    assert!(
+        json.contains(&format!("\"operation_id\": {file_stem:?}")),
+        "the JSON's own operation_id must match the file name it landed under: {json}"
+    );
+    let _ = fs::remove_dir_all(&base);
 }
 
 // ── Restore ───────────────────────────────────────────────────────────────────

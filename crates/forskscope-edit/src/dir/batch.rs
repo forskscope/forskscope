@@ -33,7 +33,9 @@
 
 use std::fmt::Write as FmtWrite;
 use std::fs;
+use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::dir::copy::copy_file;
@@ -42,19 +44,30 @@ use forskscope_compare::{CoreError, IoOperation, Result};
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
+/// F279 (RFC-023 amendment, 2026-12-29): a process-wide counter, so two
+/// `OperationId`s made by the same process in the same wall-clock second
+/// are never equal, however many are made.
+static OPERATION_SEQ: AtomicU64 = AtomicU64::new(1);
+
 /// Unique identifier for one batch operation, used in the manifest filename
 /// and as a human-readable anchor in diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OperationId(pub String);
 
 impl OperationId {
-    /// Generate a new ID from the current wall time: `op-<unix_secs>-<pid>`.
+    /// Generate a new ID from the current wall time, this process's ID, and
+    /// a process-wide sequence number (starting at 1) - F279: the first two
+    /// alone repeat when one process starts two operations in the same
+    /// second, and `write_to_dir` used to silently replace the earlier
+    /// manifest when that happened. The sequence number alone makes every
+    /// ID this process ever generates distinct from every other.
     pub fn new() -> Self {
         let secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        Self(format!("op-{secs}-{}", std::process::id()))
+        let seq = OPERATION_SEQ.fetch_add(1, Ordering::Relaxed);
+        Self(format!("op-{secs}-{}-{seq}", std::process::id()))
     }
 }
 
@@ -221,14 +234,49 @@ impl BatchManifest {
     }
 
     /// Write the manifest JSON to `dir/<operation_id>.json`. Stores the
-    /// resulting path in `self.manifest_path`.
+    /// resulting path in `self.manifest_path`, only once the write actually
+    /// lands.
+    ///
+    /// F279: never replaces an existing file - opens with `create_new`
+    /// rather than `fs::write`, which would silently overwrite whatever
+    /// already held that name. On `AlreadyExists` (another operation
+    /// already wrote under this ID - `OperationId::new`'s own sequence
+    /// number makes that a true name collision, not just the same second),
+    /// this takes a fresh `OperationId` - keeping the JSON's own
+    /// `operation_id` field in step with the file name it lands under -
+    /// and tries again, up to `MAX_ATTEMPTS` times.
     pub fn write_to_dir(&mut self, dir: &Path) -> Result<()> {
+        const MAX_ATTEMPTS: u32 = 5;
         fs::create_dir_all(dir).map_err(|e| CoreError::io(dir, IoOperation::Write, &e))?;
-        let path = dir.join(format!("{}.json", self.operation_id.0));
-        fs::write(&path, self.to_json())
-            .map_err(|e| CoreError::io(&path, IoOperation::Write, &e))?;
-        self.manifest_path = Some(path);
-        Ok(())
+        let mut path = dir.join(format!("{}.json", self.operation_id.0));
+        for attempt in 0..MAX_ATTEMPTS {
+            if attempt > 0 {
+                self.operation_id = OperationId::new();
+                path = dir.join(format!("{}.json", self.operation_id.0));
+            }
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    file.write_all(self.to_json().as_bytes())
+                        .map_err(|e| CoreError::io(&path, IoOperation::Write, &e))?;
+                    self.manifest_path = Some(path);
+                    return Ok(());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(CoreError::io(&path, IoOperation::Write, &e)),
+            }
+        }
+        Err(CoreError::io(
+            &path,
+            IoOperation::Write,
+            &std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("no unique manifest name found after {MAX_ATTEMPTS} attempts"),
+            ),
+        ))
     }
 }
 
