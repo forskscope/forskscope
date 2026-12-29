@@ -209,3 +209,22 @@ When an operation fails:
 - RFC 017 Error taxonomy.
 - RFC 021 Document/result-buffer model.
 - RFC 022 Directory merge and batch operations.
+
+## Amendment, 2026-12-29: an operation ID never repeats, and a manifest is never replaced (F279)
+
+**Status: accepted by the owner, 2026-12-29,** as F279's fix, scheduled for `0.207.0`.
+
+**The gap.** The format above, `op-<unix_secs>-<pid>`, repeats when one running instance
+starts two operations in the same second. `write_to_dir` then replaces the earlier manifest,
+so that operation's record of what was copied and where its backups are is lost, with no
+error. Per-file copy and batch copy both write manifests this way, in any mix.
+
+1. **The ID gains a per-process sequence number:** `op-<unix_secs>-<pid>-<seq>`. The sequence
+   starts at 1 and goes up by one for every ID the process makes. Within one process, no two
+   IDs are equal.
+2. **A manifest is never replaced.** `write_to_dir` creates its file only if no file has that
+   name. If one does (another process that reused the PID in the same second), it takes the
+   next ID and tries again, a bounded number of times. The JSON's `operation_id` always
+   matches the file name.
+3. **Unchanged:** the manifest's contents and folder, and when it's written. Nothing reads the
+   ID back out of the file name.
