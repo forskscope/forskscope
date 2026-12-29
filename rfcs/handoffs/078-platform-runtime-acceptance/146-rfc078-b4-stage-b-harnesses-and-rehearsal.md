@@ -2762,3 +2762,32 @@ macOS Theme fixes are right. Windows `p07`'s row lookup searches `find_pane_grou
 
 **Round 2 accepted and pushed (review 415).** Dispatch the six runs on `tag=0.206.0`.
 **Reply:** `235bj`.
+
+## The `0.206.0` runs, round 3 (2026-12-29, after reply 235bj and review 416)
+
+**Proven against the released `0.206.0`:** macOS `f46_gatekeeper` (F262 closes) and macOS
+`p12`, each normal and `--break`, and Windows `p12` from round 2. **Windows `p07` remains.**
+
+### 1. One `test:` commit
+
+1. **Windows `p07`: select the row before its buttons.** Deep Compare shows **Compare**,
+   **Copy to left** and **Copy to right** on the selected row only.
+   - Before each per-row action, find that row by its exact name (`"{path}, {status}"`, the
+     row's `aria_label`) and invoke it.
+   - Check it's selected. The row reports `aria-selected="true"`, so read UIA's selection
+     state, or wait for its buttons to appear.
+   - Then find the button **inside that row**, by its exact name.
+   - Apply this to every per-row action in the case, not only `right-only.txt`'s.
+2. **macOS `p12`'s docstring:** the "KNOWN RESULT" and "PRODUCT DEFECT" notes describe F61, which
+   was resolved in `0.167.1`. Replace them with one line saying so. **Don't change any
+   assertion.**
+3. **macOS `f46_gatekeeper`:** the line "no ForskScope dialog left after Cancel" names the button
+   it actually clicked.
+
+### 2. Dispatch after I push
+
+Windows `p07` only, normal and `--break`, on `tag=0.206.0`. The two macOS cases need no new run:
+items 2 and 3 change no check.
+
+**Reply:** `.git-exclude/review-request/235bk-0206-evidence-round-3.md` for the commit, and
+`235bl` for the runs.
