@@ -2929,3 +2929,15 @@ for the runs.
 
 **Round 7 accepted and pushed (review 425).** Dispatch Windows `p07`, normal, with `build_ref`
 set to the pushed commit: three runs. **Reply:** `235bs`.
+
+## The `0.206.0` runs: complete (2026-12-29, after reply 235bs and review 426)
+
+Round 7's three `build_ref` runs (`52539039206`, `52539055928`, `52539069740`, all
+`d47573f7`) reached `OK`. In two of them both copies fell in one second, and the batch still
+wrote its own manifest. That's F279's fix shown in the real app on Windows.
+
+**B2's three moved cases are done against `0.206.0`:** macOS `f46_gatekeeper` (F262 closed),
+`p12` on macOS and Windows, and Windows `p07`. **Stage B's remaining unit is B4**, the Flatpak
+row, which waits on the owner's manifest and `cargo-sources.json`.
+
+When `p07` is next changed for another reason, have it also print the batch manifest's name.
