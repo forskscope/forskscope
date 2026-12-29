@@ -341,6 +341,34 @@ def find_pane_group(win, side):
     return None
 
 
+def find_row_in_pane_by_name(win, side, entry_name):
+    """Round 2 (handoff 146, review 412): a row by its EXACT accessible
+    name (`row_accessible_name`, `format!("{{name}}, {{status}}")` -
+    `forskscope-ui-logic`), scoped to `side`'s own pane group
+    (`find_pane_group`). `p07`'s fixture browses the same shared folder
+    in both panes, so the identical entry (e.g. `left_root`) renders a
+    row in *both* panes at once - a window-wide search, by substring or
+    even by exact name, can land in the wrong pane. Only a prefix of
+    `"{entry_name}, "` is required (the status half is whatever tier the
+    digest scan happens to be at, not fixed)."""
+    group = find_pane_group(win, side)
+    if group is None:
+        return None
+    prefix = f"{entry_name}, "
+    try:
+        candidates = group.descendants()
+    except Exception:  # noqa: BLE001
+        candidates = []
+    for d in candidates:
+        try:
+            t = d.window_text()
+        except Exception:  # noqa: BLE001
+            continue
+        if t and t.startswith(prefix):
+            return d
+    return None
+
+
 def find_pane_more_buttons(win):
     """Both panes' "More" (⋯) buttons, scoped by each pane's own
     `role="group"` aria-label ("Left pane …"/"Right pane …") when the UI
@@ -3609,6 +3637,21 @@ def p07(binary, break_mode=False):
     (the Linux/macOS rows exercise the equivalent flow), but nothing past
     this point has been, or currently can be, verified on this platform.
 
+    **Round 2 (handoff 146, review 412): the listing isn't always empty.**
+    A later real run got past this defect - the shared `browse` folder's
+    rows (`left_root, Names and sizes match; contents not compared`
+    twice over, once per pane) rendered - and failed one step later
+    instead, on the pick itself: `find_by_text_containing` matched the
+    *first* element containing `left_root`/`Compare` anywhere in the
+    window, and once rows, the path bar and the Compare button's own
+    disabled tooltip all contain those words, that was very likely the
+    wrong element. Fixed below (`find_row_in_pane_by_name`, an exact
+    match on the footer's own bare short name, Compare by its exact
+    accessible name) - this doesn't retire the defect above, which real
+    runs have also hit on its own; it only means the two are separate,
+    and the pick step is no longer the one this case's own lookups would
+    misreport as "the old defect" when it isn't.
+
     **Focused-pane keyboard behaviour is not executed here** - the same
     §6 limitation P04/P11 record (a real keystroke with no bound UI
     element for any accessibility API to invoke); recorded manual-
@@ -3839,18 +3882,73 @@ def p07(binary, break_mode=False):
                     return 1
 
                 # ── Pick left_root / right_root and compare ──────────────
-                left_row = find_by_text_containing(win, "left_root")
-                right_row = find_by_text_containing(win, "right_root")
+                # Round 2 (handoff 146, review 412): the shared `browse`
+                # folder renders left_root/right_root in BOTH panes at
+                # once, and "Compare" is a substring of the Compare
+                # button's own disabled tooltip too
+                # ("Select a file or directory on each side to compare")
+                # - a loose substring search over the whole window can
+                # land on any of those. Each row is found by its exact
+                # name, scoped to its own pane. Rows carry no UIA
+                # SelectionItem pattern (`dir_pane.rs`'s TreeRow has no
+                # `aria-selected`, only a plain `onclick` -> `on_select`)
+                # - confirmed by reading the component, not assumed - so
+                # Invoke (`invoke()`, the same action every other row
+                # click in this harness already uses) is the right one,
+                # not a selection pattern.
+                left_row = find_row_in_pane_by_name(win, "Left", "left_root")
+                right_row = find_row_in_pane_by_name(win, "Right", "right_root")
                 if left_row is None or right_row is None:
-                    print("FAIL: could not find left_root/right_root rows to pick", file=sys.stderr)
+                    print(
+                        "FAIL: could not find left_root (left pane) / right_root (right pane) "
+                        "rows to pick",
+                        file=sys.stderr,
+                    )
                     debug_dump(collect_texts(win))
                     return 1
                 invoke(left_row)
                 invoke(right_row)
 
-                compare_btn = find_by_text_containing(win, "Compare")
+                # The footer's own targets line (`explorer/footer.rs`)
+                # reads back each pick's bare short name once it's valid
+                # - no row's own accessible name is ever a bare
+                # "left_root"/"right_root" (every row's name carries a
+                # trailing ", <status>"), so an *exact* match here can
+                # only be the footer, never a row. Checked before
+                # Compare so a pick that silently didn't register (the
+                # Invoke above landed but `on_select` didn't fire, or
+                # landed on the wrong element) fails here with a clear
+                # message instead of at a vaguer "Compare not enabled"
+                # below.
+                deadline = time.monotonic() + READY_TIMEOUT_S
+                left_shown = right_shown = False
+                while time.monotonic() < deadline:
+                    left_shown = find_exact(win, "left_root") is not None
+                    right_shown = find_exact(win, "right_root") is not None
+                    if left_shown and right_shown:
+                        break
+                    time.sleep(POLL_INTERVAL_S)
+                if not (left_shown and right_shown):
+                    print(
+                        f"FAIL: footer did not show both picks (left_root shown={left_shown}, "
+                        f"right_root shown={right_shown})",
+                        file=sys.stderr,
+                    )
+                    debug_dump(collect_texts(win))
+                    return 1
+
+                # Compare's own accessible name is its `aria_label`
+                # (`compare_tooltip`, `explorer/footer.rs`), not its
+                # rendered "Compare ▶" text - "Compare selected
+                # directories" once two directories are validly picked.
+                compare_btn = find_exact(win, "Compare selected directories", control_type="Button")
                 if compare_btn is None or not is_enabled(compare_btn):
-                    print("FAIL: footer Compare button not found or not enabled after picking both directories", file=sys.stderr)
+                    print(
+                        "FAIL: Compare button ('Compare selected directories') not found or "
+                        "not enabled after picking both directories",
+                        file=sys.stderr,
+                    )
+                    debug_dump(collect_texts(win))
                     return 1
                 invoke(compare_btn)
 

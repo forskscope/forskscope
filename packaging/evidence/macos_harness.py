@@ -1743,8 +1743,15 @@ def p12(binary, break_mode=False):
             # The persisted language is Japanese now, so these two popup
             # buttons' own accessible names read back in Japanese too
             # (F261: the name is the same label text a sighted user reads
-            # - "テーマ"/"言語" - not a fixed English string).
-            expected_theme = "Light" if break_mode else "Night"
+            # - "テーマ"/"言語" - not a fixed English string). Round 2
+            # (review 412): the Theme popup's own *value* text is also
+            # rendered in the persisted language - "ライト"/"ナイト"
+            # (`theme-choice-light`/`theme-choice-night`,
+            # crates/forskscope-ui/i18n/ja.catalog), not "Light"/"Night" -
+            # the same shape as Windows p12's own fix, found here for
+            # Theme because the 言語 fix above let the case reach this
+            # far for the first time.
+            expected_theme = "ライト" if break_mode else "ナイト"
             r = poll_ui(
                 "get_value_by_name",
                 "AXPopUpButton",
@@ -3399,6 +3406,39 @@ def _version_tuple(v):
     return tuple(parts)
 
 
+def _expected_gatekeeper_button(version_str):
+    """Round 2 (review 412): the same version boundary as
+    `_expected_gatekeeper_message` - the guide's own words
+    (`installation.md:168`/`:177`): from 0.206.0 on, the dialog's button
+    is Done; below it, it's still Cancel."""
+    return "Done" if _version_tuple(version_str) >= (0, 206, 0) else "Cancel"
+
+
+def _dump_core_services_ui_agent_button_names():
+    """Round 2 (review 412): every `AXButton` title on a
+    `CoreServicesUIAgent` window - used only to report what's actually
+    there when the expected button isn't found, never to pick a name to
+    click (the handoff: "don't try other names")."""
+    script = (
+        'tell application "System Events"\n'
+        '  if not (exists process "CoreServicesUIAgent") then return "NO_PROCESS"\n'
+        '  tell process "CoreServicesUIAgent"\n'
+        "    set btnNames to {}\n"
+        "    repeat with w in windows\n"
+        "      repeat with b in (buttons of w)\n"
+        "        set end of btnNames to (name of b)\n"
+        "      end repeat\n"
+        "    end repeat\n"
+        "    return btnNames\n"
+        "  end tell\n"
+        "end tell\n"
+    )
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        return f"<osascript failed: {r.stderr.strip()}>"
+    return r.stdout.strip()
+
+
 def _expected_gatekeeper_message(binary):
     """Reads the binary's own `--version` (via `run_diagnostics`, the
     same source `p01` already trusts for this) rather than taking a tag
@@ -3481,10 +3521,14 @@ def f46_gatekeeper(binary, break_mode=False):
        matches the message expected for *this binary's own version*
        (`_expected_gatekeeper_message`, not just that some dialog
        exists);
-    2. dismiss it with **Cancel** via System Events (not
-       `pkill -x CoreServicesUIAgent` - see
-       `_click_core_services_ui_agent_button`'s docstring), and confirm no
-       ForskScope dialog is left;
+    2. dismiss it via System Events (not `pkill -x CoreServicesUIAgent` -
+       see `_click_core_services_ui_agent_button`'s docstring), clicking
+       the button the guide names for *this binary's own version*
+       (`_expected_gatekeeper_button` - round 2, review 412: Done from
+       0.206.0 on, Cancel below it, `installation.md:168`/`:177`; if that
+       named button isn't found either, the failure prints the dialog's
+       own `AXButton` titles instead of guessing another name), and
+       confirm no ForskScope dialog is left;
     3. run the guide's `xattr -d com.apple.quarantine` line exactly,
        `open` again, and confirm the app's own window exists (System
        Events, a window of the `forskscope` process - not `pgrep`: round 6
@@ -3523,6 +3567,7 @@ def f46_gatekeeper(binary, break_mode=False):
 
     expected_message, version_str = _expected_gatekeeper_message(binary)
     print(f"binary reports version {version_str!r}; expecting: {expected_message!r}")
+    expected_button = _expected_gatekeeper_button(version_str)
 
     quarantine_value = f"0083;{int(time.time()):x};Safari;"
     subprocess.run(
@@ -3572,10 +3617,15 @@ def f46_gatekeeper(binary, break_mode=False):
             return 1
         print(f"OK: dialog text matches the guide: {dialog_text!r}")
 
-    click_r = _click_core_services_ui_agent_button("Cancel")
-    print(f"click Cancel: {click_r!r}")
+    click_r = _click_core_services_ui_agent_button(expected_button)
+    print(f"click {expected_button}: {click_r!r}")
     if click_r != "OK":
-        print(f"FAIL: could not click Cancel on the Gatekeeper dialog: {click_r}", file=sys.stderr)
+        button_names = _dump_core_services_ui_agent_button_names()
+        print(
+            f"FAIL: could not click {expected_button} on the Gatekeeper dialog: {click_r} "
+            f"(dialog's own buttons: {button_names!r})",
+            file=sys.stderr,
+        )
         _macos_stop_new_pids(before_quarantined)
         return 1
 
@@ -3615,7 +3665,7 @@ def f46_gatekeeper(binary, break_mode=False):
         # Best-effort: if `open` above raised its own dialog (likely,
         # since quarantine is still present under `--break`), nothing
         # else here dismisses it.
-        _click_core_services_ui_agent_button("Cancel")
+        _click_core_services_ui_agent_button(expected_button)
         _macos_stop_new_pids(before_second)
         return 1
 
