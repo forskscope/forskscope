@@ -342,29 +342,40 @@ def find_pane_group(win, side):
 
 
 def find_row_in_pane_by_name(win, side, entry_name):
-    """Round 2 (handoff 146, review 412): a row by its EXACT accessible
+    """Round 3 (handoff 146, review 414): a row by its EXACT accessible
     name (`row_accessible_name`, `format!("{{name}}, {{status}}")` -
-    `forskscope-ui-logic`), scoped to `side`'s own pane group
-    (`find_pane_group`). `p07`'s fixture browses the same shared folder
-    in both panes, so the identical entry (e.g. `left_root`) renders a
-    row in *both* panes at once - a window-wide search, by substring or
-    even by exact name, can land in the wrong pane. Only a prefix of
-    `"{entry_name}, "` is required (the status half is whatever tier the
-    digest scan happens to be at, not fixed)."""
-    group = find_pane_group(win, side)
-    if group is None:
-        return None
-    prefix = f"{entry_name}, "
+    `forskscope-ui-logic`), scoped to `side` by its own UIA
+    AutomationId prefix - **not** `find_pane_group`, whose own docstring
+    already says it: that group is the PathBar wrapper only
+    (`dir_pane.rs:349-352` - Back/Forward/Up/path), never the rows, so
+    scoping a row search to it always returns `None`. The same
+    AutomationId convention `f257`'s own `_f257_side_of_automation_id`
+    already uses (`tree-row-l-`/`tree-row-r-`, `tree.rs`'s `row_dom_id`).
+
+    `p07`'s fixture browses the same shared folder in both panes, so the
+    identical entry (e.g. `left_root`) renders a row in *both* panes at
+    once - a window-wide search, by substring or even by exact name, can
+    land in the wrong pane. Only a prefix of `"{entry_name}, "` is
+    required for the name (the status half is whatever tier the digest
+    scan happens to be at, not fixed)."""
+    aid_prefix = "tree-row-l-" if side == "Left" else "tree-row-r-"
+    name_prefix = f"{entry_name}, "
     try:
-        candidates = group.descendants()
+        candidates = win.descendants()
     except Exception:  # noqa: BLE001
         candidates = []
     for d in candidates:
         try:
+            aid = d.element_info.automation_id or ""
+        except Exception:  # noqa: BLE001
+            continue
+        if not aid.startswith(aid_prefix):
+            continue
+        try:
             t = d.window_text()
         except Exception:  # noqa: BLE001
             continue
-        if t and t.startswith(prefix):
+        if t and t.startswith(name_prefix):
             return d
     return None
 
