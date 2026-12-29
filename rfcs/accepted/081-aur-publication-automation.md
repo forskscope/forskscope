@@ -536,3 +536,34 @@ time, trading a derived value for a transcription step.
   possession of it, and it survives a workflow file being changed. **The same
   applies to RFC-079's Store credential**, and the two should be decided
   together rather than one at a time.
+
+## Amendment, 2026-12-30: the AUR publish follows the release tag
+
+**Status: requested by the owner, 2026-12-30,** in their words: "I do not want to run it
+manually at every release. It should be automated at least off my manual operation unless any
+good reason is." **Scheduled for `0.208.0`;** that tag is its first real run.
+
+**Why the dispatch is no longer needed.** The owner authorizes each release once, for its tag
+and its publication together (owner, 2026-12-30). Publication includes the AUR, as it includes
+the Microsoft Store, which already follows the tag (RFC-105). A second, manual step per
+release adds no decision; it only adds a way to forget one (`0.205.0` never reached the AUR).
+
+1. **`release.yml` gains an AUR job.** It runs after "Create GitHub Release" succeeds, only on
+   a release-tag push, and calls `aur-publish.yml` in the same run with the tag and
+   `dry_run: false`. F158 doesn't apply: a called workflow isn't a new event.
+2. **`aur-publish.yml` keeps everything that refuses:** the validate job, `pkgver` equal to
+   the tag, `pkgrel` 1, and the no-op when the AUR already has this version. It gains
+   `workflow_call` beside `workflow_dispatch`. **A dispatch stays** for a dry-run rehearsal and
+   for retrying a failed publish. It's never needed for a normal release.
+3. **The key (F277).** Before the first automatic run, the owner moves
+   `AUR_SSH_PRIVATE_KEY` into the `aur-publish` environment, which allows release tags and
+   `main` only. They also delete the repository-level copy and `AUR_EMAIL`, which no workflow
+   reads. The step reads the key through `env:`, never as `${{ }}` text inside `run:`. No
+   `secrets: inherit`.
+4. **Checked after the push:** a fresh clone of the AUR repository must show `.SRCINFO`
+   with this `pkgver` and the source hash the job computed. Then the job succeeds.
+5. **A failed AUR job doesn't touch the release,** which is already published. Rerun the job, or
+   dispatch for the tag.
+6. **`cargo xtask release-workflow` checks the shape:** the job needs the release, is tag-only,
+   passes `dry_run: false`, and the publish job keeps `environment: aur-publish`. Each rule
+   has a test proving it can fail.

@@ -205,6 +205,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-080 amended, F276: Deep Compare's unreadable files say why (handoff 159)](./handoffs/080-explorer-tiered-directory-comparison/159-rfc080-f276-deep-compare-says-why.md)
 - [RFC-081 AUR publication automation (handoff 029)](./handoffs/081-aur-publication-automation/029-rfc081-aur-publication-automation.md)
 - [RFC-081 amended: retire the recipe-fix path (handoff 126)](./handoffs/081-aur-publication-automation/126-rfc081-retire-recipe-fix.md)
+- [RFC-081 amended: the AUR publish follows the release tag (handoff 161)](./handoffs/081-aur-publication-automation/161-rfc081-aur-follows-the-tag.md)
 - [RFC-083 encoding breadth (handoff 023)](./handoffs/083-text-encoding-breadth/023-rfc083-encoding-breadth.md)
 - [RFC-084 patch conformance (handoff 024)](./handoffs/084-patch-export-conformance/024-rfc084-patch-conformance.md)
 - [RFC-085 XLSX resumption (handoff 022)](./handoffs/085-spreadsheet-comparison-resumption/022-rfc085-xlsx-resumption.md)
