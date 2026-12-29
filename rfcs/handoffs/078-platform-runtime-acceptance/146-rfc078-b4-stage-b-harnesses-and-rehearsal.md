@@ -2891,3 +2891,38 @@ check yet.**
   all, and report each one.
 
 **Reply:** `.git-exclude/review-request/235bq-0206-evidence-round-6-break.md`.
+
+## Round 7 (2026-12-29, after reply 235bq and review 424)
+
+**Windows `p07` is proven against `0.206.0`:** normal `52484222133` passed, and `--break`
+`52488921272` failed at the backup-content check. **F279 is proven on the release:** in
+`52488544435` both clicks fell in one second, and the per-file manifest's name ended up
+holding the batch's entries.
+
+Run `52489199626` found a harness race. The pick looks up `left_root` and `right_root` once,
+straight after "Back" (`windows_harness.py:3967–3968`). Each row's name carries its status, so
+the list re-renders as the scan moves on. A walk that meets a re-render raises,
+`find_row_in_pane_by_name` swallows that and returns `None`, and nothing retries.
+
+### 1. One `test:` commit
+
+1. **The pick polls.** Look up both rows in a loop until `READY_TIMEOUT_S`, every
+   `POLL_INTERVAL_S`, until both are found. Keep the exact-name, AutomationId-scoped lookup.
+2. **On timeout,** before failing, print each element whose AutomationId starts with
+   `tree-row-`: its AutomationId and its name.
+3. **Look for other single-shot lookups** in `p07` that follow a re-render (Back, Compare, a
+   filter click). Give them the same loop. List each one you change in the reply.
+4. **Don't change what the case asserts.**
+
+### 2. Dispatch after I push
+
+Windows `p07`, **normal**, with `build_ref` set to the pushed commit: **three runs.** That build
+carries F279's fix, so each run tests the pick alone. It's also F279's first check in the real
+app on Windows.
+- Each run must reach the final `OK`.
+- For each run, report the two manifest names: the per-file `per-file manifest:` line, and the
+  batch's from the manifest it reads. They must differ, and both end in `-<seq>`.
+- Read each run's binary line first.
+
+**Reply:** `.git-exclude/review-request/235br-p07-pick-polls.md` for the commit, and `235bs`
+for the runs.
