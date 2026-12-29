@@ -3594,6 +3594,42 @@ def _seed_explorer_settings(config_dir, browse_dir, remember=True):
     (config_dir / "settings.json").write_text(json.dumps(fixture))
 
 
+def _clock_ms():
+    """Wall-clock time to the millisecond - round 5 (handoff 146, review
+    420): prints the gap between the per-file "Copy file" click and the
+    batch "Copy all" click, since F279 (`ROADMAP.md`) only collides when
+    both land in the same wall-clock second."""
+    return datetime.now(timezone.utc).strftime("%H:%M:%S.%f")[:-3] + "Z"
+
+
+def _manifest_snapshot(manifests_dir):
+    """`{filename: (size, mtime)}` for every `.json` under `manifests_dir` -
+    round 5's before/after baseline, read fresh each time rather than
+    cached, so a file rewritten in place (same name, new bytes) is visible
+    even though the name set alone wouldn't show it."""
+    if not manifests_dir.exists():
+        return {}
+    return {p.name: (p.stat().st_size, p.stat().st_mtime) for p in manifests_dir.glob("*.json")}
+
+
+def _manifest_dir_report(manifests_dir):
+    """One line per manifest file - name, size, mtime, and its entries'
+    destination names - for round 5's failure diagnostic. Never raises on a
+    file that fails to parse (that is itself diagnostic, not a crash)."""
+    if not manifests_dir.exists():
+        return ["  (manifest folder does not exist)"]
+    lines = []
+    for p in sorted(manifests_dir.glob("*.json")):
+        try:
+            st = p.stat()
+            data = json.loads(p.read_text())
+            dsts = [Path(e.get("dst", "")).name for e in data.get("entries", [])]
+            lines.append(f"  {p.name}: size={st.st_size} mtime={st.st_mtime} entries={dsts!r}")
+        except Exception as exc:  # noqa: BLE001
+            lines.append(f"  {p.name}: FAILED TO READ ({exc!r})")
+    return lines
+
+
 def _p07_fixture(scratch_path):
     """`browse/{left_root,right_root}` - a shared parent both Explorer
     panes browse (so `left_root`/`right_root` appear as sibling rows to
@@ -3723,6 +3759,22 @@ def p07(binary, break_mode=False):
     old `browse`/`right-only.txt`), the copy succeeds (the product's own
     "Copied." toast, `copy.rs`'s `notify_success`), and the destination's
     real bytes match the source's, which is left unchanged.
+
+    **Round 5 (handoff 146, review 420): F279 - a manifest named
+    `op-<unix_secs>-<pid>` can collide, and the later write silently
+    replaces the earlier one, when one process starts two operations in
+    the same wall-clock second.** Round 4's runs stopped with no new
+    manifest after the batch copy, but never recorded the folder or the
+    timing, so F279 wasn't proven to be why. This case now snapshots the
+    manifest folder before the per-file copy, requires exactly one new
+    manifest after it (its one entry: `left_root`/`right-only.txt`,
+    copied, no backup), prints the wall-clock time of both the per-file
+    "Copy file" click and the batch "Copy all" click, and - if no new
+    manifest appears after the batch - prints every manifest's name,
+    size, modification time and entries, and whether the per-file
+    manifest's own name now holds the batch's entries instead. Doesn't
+    work around the defect: no waiting for the second to change, and a
+    file rewritten under the same name is never counted as new.
 
     **Batch copy - the real, correct path.** `BatchCopyButtons` (using
     `left_root`/`right_root` correctly) copies `changed.txt` and
@@ -4109,6 +4161,20 @@ def p07(binary, break_mode=False):
                 if copy_file_btn is None:
                     print('FAIL: could not find the confirmation modal\'s "Copy file" button', file=sys.stderr)
                     return 1
+                # Round 5 (handoff 146, review 420): review 418 found F279
+                # (`ROADMAP.md` - a manifest named `op-<unix_secs>-<pid>`
+                # collides, and the later write silently replaces the
+                # earlier one, when one process starts two operations in
+                # the same wall-clock second) but round 4's runs never
+                # showed it actually happening - no snapshot, no timing.
+                # This records both without working around the defect: no
+                # waiting for the second to change, and a file rewritten
+                # under the same name is never counted as a new manifest.
+                manifests_dir = config_dir / "manifests"
+                before_per_file_manifests = (
+                    set(manifests_dir.glob("*.json")) if manifests_dir.exists() else set()
+                )
+                print(f"CLOCK: Copy file click at {_clock_ms()}")
                 invoke(copy_file_btn)
                 # `ConfirmDirOpModal`'s own success path (`copy.rs`) posts a
                 # "Copied." toast (`notify_success`, catalog key `copied`)
@@ -4118,6 +4184,42 @@ def p07(binary, break_mode=False):
                     print('FAIL: no "Copied." success toast appeared after the per-file copy', file=sys.stderr)
                     debug_dump(collect_texts(win))
                     return 1
+                after_per_file_manifests = (
+                    set(manifests_dir.glob("*.json")) if manifests_dir.exists() else set()
+                )
+                new_per_file_manifests = list(after_per_file_manifests - before_per_file_manifests)
+                if len(new_per_file_manifests) != 1:
+                    print(
+                        f"FAIL: expected exactly one new manifest after the per-file copy, "
+                        f"found {len(new_per_file_manifests)}: "
+                        f"{[p.name for p in new_per_file_manifests]!r}",
+                        file=sys.stderr,
+                    )
+                    for line in _manifest_dir_report(manifests_dir):
+                        print(line, file=sys.stderr)
+                    return 1
+                per_file_manifest_path = new_per_file_manifests[0]
+                per_file_entries = json.loads(per_file_manifest_path.read_text()).get("entries", [])
+                if len(per_file_entries) != 1:
+                    print(
+                        f"FAIL: {per_file_manifest_path.name} has {len(per_file_entries)} "
+                        f"entries, expected exactly 1: {per_file_entries!r}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                per_file_entry = per_file_entries[0]
+                if (
+                    Path(per_file_entry.get("dst", "")).name != "right-only.txt"
+                    or per_file_entry.get("outcome") != "copied"
+                    or per_file_entry.get("backup_path") is not None
+                ):
+                    print(
+                        f"FAIL: {per_file_manifest_path.name}'s entry is not a new, "
+                        f"backup-free copy of right-only.txt: {per_file_entry!r}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                print(f"per-file manifest: {per_file_manifest_path.name}")
                 if not (left_root / "right-only.txt").exists():
                     print(f"FAIL: {left_root / 'right-only.txt'} was never created by the per-file copy", file=sys.stderr)
                     return 1
@@ -4139,7 +4241,11 @@ def p07(binary, break_mode=False):
                     return 1
 
                 # ── Batch copy: the correct path, manifest + backup ─────
-                manifests_dir = config_dir / "manifests"
+                # `before_manifests` is `after_per_file_manifests` from
+                # above (already includes the per-file copy's own
+                # manifest) - recomputed fresh rather than reused by
+                # reference, since nothing should be assumed unchanged
+                # across the button-finding steps below.
                 before_manifests = set(manifests_dir.glob("*.json")) if manifests_dir.exists() else set()
 
                 batch_btn = find_by_text_containing(win, "Copy to right 2")
@@ -4155,6 +4261,7 @@ def p07(binary, break_mode=False):
                 if copy_all_btn is None:
                     print('FAIL: could not find the batch modal\'s "Copy all" button', file=sys.stderr)
                     return 1
+                print(f"CLOCK: Copy all click at {_clock_ms()}")
                 invoke(copy_all_btn)
 
                 expected_title = "Copied 2 files"
@@ -4171,7 +4278,27 @@ def p07(binary, break_mode=False):
                     if not new_manifests:
                         time.sleep(POLL_INTERVAL_S)
                 if not new_manifests:
+                    # Round 5: don't work around F279 - no waiting for the
+                    # second to change, and a file rewritten under the
+                    # per-file copy's own name (above) is correctly never
+                    # "new" by this same-path diff. Report what the folder
+                    # actually holds instead of guessing.
                     print(f"FAIL: no new manifest file appeared under {manifests_dir}", file=sys.stderr)
+                    for line in _manifest_dir_report(manifests_dir):
+                        print(line, file=sys.stderr)
+                    try:
+                        current_dsts = {
+                            Path(e.get("dst", "")).name
+                            for e in json.loads(per_file_manifest_path.read_text()).get("entries", [])
+                        }
+                        holds_batch_entries = {"changed.txt", "left-only.txt"} <= current_dsts
+                    except Exception:  # noqa: BLE001
+                        holds_batch_entries = None
+                    print(
+                        f"  {per_file_manifest_path.name} now holds the batch's entries "
+                        f"(changed.txt/left-only.txt): {holds_batch_entries}",
+                        file=sys.stderr,
+                    )
                     return 1
                 manifest = json.loads(new_manifests[0].read_text())
                 entries = {Path(e["dst"]).name: e for e in manifest.get("entries", [])}
