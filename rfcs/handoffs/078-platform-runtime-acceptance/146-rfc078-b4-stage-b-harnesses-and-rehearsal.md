@@ -2877,3 +2877,17 @@ point, so it would add nothing.
 
 **Round 5 accepted and pushed (review 422).** I removed the unused `_manifest_snapshot` in my
 own commit. Dispatch Windows `p07`, **normal only**, on `tag=0.206.0`. **Reply:** `235bp`.
+
+## The `0.206.0` runs, round 6 (2026-12-29, after reply 235bp and review 423)
+
+Windows `p07`'s normal run passes against `0.206.0` (`52484222133`). The two copy clicks fell
+453 ms apart, in different seconds, so F279 couldn't occur. **`--break` hasn't run to its
+check yet.**
+
+**Dispatch:** Windows `p07`, `--break`, on `tag=0.206.0`. No commit.
+- **Expected:** `FAIL` at the backup-content check.
+- **If it stops at "no new manifest" instead,** that's F279 on the release. Report the folder
+  report's lines; they settle round 4's cause. Then dispatch again. Stop after three runs in
+  all, and report each one.
+
+**Reply:** `.git-exclude/review-request/235bq-0206-evidence-round-6-break.md`.
