@@ -2874,3 +2874,6 @@ point, so it would add nothing.
 
 **Reply:** `.git-exclude/review-request/235bo-0206-evidence-round-5.md` for the commit, and
 `235bp` for the run.
+
+**Round 5 accepted and pushed (review 422).** I removed the unused `_manifest_snapshot` in my
+own commit. Dispatch Windows `p07`, **normal only**, on `tag=0.206.0`. **Reply:** `235bp`.

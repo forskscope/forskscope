@@ -54,3 +54,5 @@ you hold).
   the cut.
 
 **Reply:** `.git-exclude/review-request/246-f279-manifest-never-replaced.md`.
+
+**Accepted and pushed (review 421), 2026-12-29. Handoff 160 is complete.**

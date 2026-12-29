@@ -3602,16 +3602,6 @@ def _clock_ms():
     return datetime.now(timezone.utc).strftime("%H:%M:%S.%f")[:-3] + "Z"
 
 
-def _manifest_snapshot(manifests_dir):
-    """`{filename: (size, mtime)}` for every `.json` under `manifests_dir` -
-    round 5's before/after baseline, read fresh each time rather than
-    cached, so a file rewritten in place (same name, new bytes) is visible
-    even though the name set alone wouldn't show it."""
-    if not manifests_dir.exists():
-        return {}
-    return {p.name: (p.stat().st_size, p.stat().st_mtime) for p in manifests_dir.glob("*.json")}
-
-
 def _manifest_dir_report(manifests_dir):
     """One line per manifest file - name, size, mtime, and its entries'
     destination names - for round 5's failure diagnostic. Never raises on a
