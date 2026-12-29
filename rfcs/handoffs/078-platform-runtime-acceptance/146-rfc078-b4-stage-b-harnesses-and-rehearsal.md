@@ -2759,3 +2759,6 @@ macOS Theme fixes are right. Windows `p07`'s row lookup searches `find_pane_grou
 **the path bar only** (`dir_pane.rs:349–352`), so it can't find a row.
 - Scope by each row's AutomationId instead (`tree-row-l-…` or `tree-row-r-…`), as `f257` does.
 - Put it in a second commit. **Reply:** `235bi`. The six runs go in `235bj`, after I push.
+
+**Round 2 accepted and pushed (review 415).** Dispatch the six runs on `tag=0.206.0`.
+**Reply:** `235bj`.
