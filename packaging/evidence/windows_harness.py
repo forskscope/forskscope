@@ -3706,29 +3706,23 @@ def p07(binary, break_mode=False):
     actually change which rows render, not just to toggle their own
     `active` class.
 
-    **A real, discovered defect - per-file copy uses the wrong base
-    directory.** `deep_compare.rs`'s `DeepRow` (the per-file "Copy to
-    right"/"Copy to left" buttons) computes `src`/`dst` from
-    `store.settings.read().last_left_dir`/`last_right_dir` - the
-    Explorer *pane's* remembered browse directory - not from the
-    `left_root`/`right_root` props `DeepCompareView` actually passed it
-    (confirmed by reading the component, not assumed).
-    `BatchCopyButtons`, a sibling component, correctly closes over
-    `left_root`/`right_root` instead. Under the *only* UI path that
-    reaches a directory compare at all (browse to a parent, pick two of
-    its child rows, click Compare - directory roots themselves are never
-    individually selectable, since `explorer.rs` filters the pane's own
-    root out of the row list), `last_left_dir`/`last_right_dir` are
-    *always* one level up from the picked roots, never equal to them -
-    so this is not a contrived mismatch, it is what every real directory
-    compare produces. This harness demonstrates it directly: the
-    `ConfirmDirOpModal`'s own displayed "From" path is read back and
-    shown to be the wrong (pane-browse-root-based) path, and the
-    resulting copy attempt fails with `source does not exist` against
-    that wrong path - a **safe, loud failure** here only because nothing
-    happens to exist at the wrong location in this fixture; a coincidental
-    collision elsewhere could silently copy the wrong file instead.
-    Registered, not fixed (no product behaviour changes, this slice).
+    **Per-file copy, against the real (fixed) roots.** `deep_compare.rs`'s
+    `DeepRow` (the per-file "Copy to right"/"Copy to left" buttons) takes
+    `left_root`/`right_root` as props (`:524-531`, `:773`) and copies
+    against them directly - F73/F68's wrong-base-directory substitution
+    (`store.settings.read().last_left_dir`/`last_right_dir`, the
+    Explorer *pane's* remembered browse directory, one level up from the
+    picked roots) was fixed by `22a50acc` and closed against `0.167.1`
+    on all three platforms (`ROADMAP-HISTORY.md`), well before this
+    release. **Round 4 (handoff 146, review 418):** this case's own
+    assertion still expected that fixed defect's wrong path - written
+    2026-08-16, the day before the fix landed, and never updated because
+    no earlier Windows run had reached this step until round 3's pick
+    fix. Now asserts the correct behaviour instead: the confirmation
+    modal shows `right_root`/`right-only.txt` as the source (never the
+    old `browse`/`right-only.txt`), the copy succeeds (the product's own
+    "Copied." toast, `copy.rs`'s `notify_success`), and the destination's
+    real bytes match the source's, which is left unchanged.
 
     **Batch copy - the real, correct path.** `BatchCopyButtons` (using
     `left_root`/`right_root` correctly) copies `changed.txt` and
@@ -4028,7 +4022,7 @@ def p07(binary, break_mode=False):
                     print(f"FAIL: 'All' filter did not show every entry: missing {missing}", file=sys.stderr)
                     return 1
 
-                # ── Per-file copy: the wrong-base-directory defect ───────
+                # ── Per-file copy: against the real roots ────────────────
                 # Round 3 (handoff 146, review 416): Deep Compare shows a
                 # row's action buttons (Compare/Copy to left/Copy to
                 # right) only on the *selected* row (`deep_compare.rs`:
@@ -4077,14 +4071,27 @@ def p07(binary, break_mode=False):
                 if not wait_for_tokens(win, ["Copy this file?"], timeout_s=READY_TIMEOUT_S)[0]:
                     print("FAIL: per-file copy confirmation modal never appeared", file=sys.stderr)
                     return 1
+                # Round 4 (handoff 146, review 418): F73/F68 (ROADMAP-HISTORY.md,
+                # `22a50acc`) already fixed the wrong-base-directory
+                # substitution - `DeepRow`'s copy handler takes the real
+                # `left_root`/`right_root` props (`deep_compare.rs:524-531`,
+                # `:773`). The modal must show the compare roots, not the
+                # pane's remembered browse directory one level up.
+                right_src = str(right_root / "right-only.txt")
                 wrong_src = str(browse / "right-only.txt")
                 shown = "\n".join(collect_texts(win))
-                if wrong_src not in shown:
+                if right_src not in shown:
                     print(
-                        f"FAIL(unexpected): the confirmation modal's displayed source path was NOT "
-                        f"the wrong (pane-browse-root-based) path {wrong_src!r} this defect predicts - "
-                        f"either the defect is fixed, or this harness's understanding of it is wrong; "
-                        f"either way this needs a human to look, not a silent pass",
+                        f"FAIL: the confirmation modal did not show the correct source path "
+                        f"{right_src!r}",
+                        file=sys.stderr,
+                    )
+                    debug_dump(collect_texts(win))
+                    return 1
+                if wrong_src in shown:
+                    print(
+                        f"FAIL: the confirmation modal showed the old, fixed wrong-base-"
+                        f"directory path {wrong_src!r}",
                         file=sys.stderr,
                     )
                     debug_dump(collect_texts(win))
@@ -4094,20 +4101,32 @@ def p07(binary, break_mode=False):
                     print('FAIL: could not find the confirmation modal\'s "Copy file" button', file=sys.stderr)
                     return 1
                 invoke(copy_file_btn)
-                if not wait_for_tokens(win, ["does not exist"], timeout_s=READY_TIMEOUT_S)[0]:
-                    print(
-                        "FAIL(unexpected): per-file copy did not fail with 'source does not exist' "
-                        "against the wrong path - the predicted defect did not reproduce as expected",
-                        file=sys.stderr,
-                    )
+                # `ConfirmDirOpModal`'s own success path (`copy.rs`) posts a
+                # "Copied." toast (`notify_success`, catalog key `copied`)
+                # and closes the modal itself - there is no separate result
+                # modal or "Close" button to click for a single-file success.
+                if not wait_for_tokens(win, ["Copied."], timeout_s=READY_TIMEOUT_S)[0]:
+                    print('FAIL: no "Copied." success toast appeared after the per-file copy', file=sys.stderr)
                     debug_dump(collect_texts(win))
                     return 1
-                close_btn = find_exact(win, "Close", control_type="Button")
-                if close_btn is not None:
-                    invoke(close_btn)
-                    wait_gone(win, "does not exist", timeout_s=LAUNCH_TIMEOUT_S)
-                if (left_root / "right-only.txt").exists():
-                    print("FAIL: right-only.txt appeared at the correct left_root location despite the predicted wrong-path failure - investigate", file=sys.stderr)
+                if not (left_root / "right-only.txt").exists():
+                    print(f"FAIL: {left_root / 'right-only.txt'} was never created by the per-file copy", file=sys.stderr)
+                    return 1
+                actual_copied = (left_root / "right-only.txt").read_text()
+                if actual_copied != "RIGHT-ONLY-CONTENT\n":
+                    print(
+                        f"FAIL: {left_root / 'right-only.txt'}'s content {actual_copied!r} != "
+                        f"expected 'RIGHT-ONLY-CONTENT\\n'",
+                        file=sys.stderr,
+                    )
+                    return 1
+                actual_src_still = (right_root / "right-only.txt").read_text()
+                if actual_src_still != "RIGHT-ONLY-CONTENT\n":
+                    print(
+                        f"FAIL: the copy's source {right_root / 'right-only.txt'} changed "
+                        f"content: {actual_src_still!r}",
+                        file=sys.stderr,
+                    )
                     return 1
 
                 # ── Batch copy: the correct path, manifest + backup ─────
@@ -4200,9 +4219,9 @@ def p07(binary, break_mode=False):
 
     print(
         "OK: navigation/history real; equal/changed/left-only/right-only statuses and exact "
-        "stats counts confirmed; filters actually re-render; per-file copy's wrong-base-"
-        "directory defect demonstrated (registered, not fixed); batch copy's manifest and "
-        ".bak backup verified against real bytes, not just a reported result summary."
+        "stats counts confirmed; filters actually re-render; per-file copy against the real "
+        "(F73-fixed) roots verified by real bytes; batch copy's manifest and .bak backup "
+        "verified against real bytes, not just a reported result summary."
     )
     return 0
 
