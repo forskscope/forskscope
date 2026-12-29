@@ -391,6 +391,30 @@ def find_row_in_pane_by_name(win, side, entry_name):
     return None
 
 
+def _dump_tree_rows(win):
+    """Diagnostic for a pick-step timeout (round 7, handoff 146, review
+    424): every element whose AutomationId starts with "tree-row-" (both
+    panes' Explorer rows, `tree.rs`'s `row_dom_id`), its AutomationId and
+    its current accessible name - printed instead of guessing whether the
+    rows are missing or just mid-rename from the digest scan."""
+    try:
+        candidates = win.descendants()
+    except Exception:  # noqa: BLE001
+        candidates = []
+    for d in candidates:
+        try:
+            aid = d.element_info.automation_id or ""
+        except Exception:  # noqa: BLE001
+            continue
+        if not aid.startswith("tree-row-"):
+            continue
+        try:
+            name = d.window_text()
+        except Exception:  # noqa: BLE001
+            name = "<unreadable>"
+        print(f"    {aid}: {name!r}", file=sys.stderr)
+
+
 def find_pane_more_buttons(win):
     """Both panes' "More" (⋯) buttons, scoped by each pane's own
     `role="group"` aria-label ("Left pane …"/"Right pane …") when the UI
@@ -3778,6 +3802,22 @@ def p07(binary, break_mode=False):
     to back up) carries a null `backup_path`. The result modal's title is
     checked against the exact "Copied 2 files" success format.
 
+    **Round 7 (handoff 146, review 424): a harness race at the pick, not a
+    product defect.** Run `52489199626` stopped at "could not find
+    left_root / right_root rows to pick" even though both rows rendered -
+    the pick looked them up once, straight after `Back`, and a row's own
+    name carries its status, which changes as the digest scan moves
+    through its tiers; a `descendants()` walk that meets that re-render
+    can raise, and `find_row_in_pane_by_name` swallows that into `None`
+    with nothing to retry. Every single-shot lookup in this case that
+    follows `Back`, `Compare`, or a filter click now polls until
+    `READY_TIMEOUT_S` instead of looking once: the pick itself, the
+    `Compare` button, both filter buttons, and the `right-only.txt` Deep
+    Compare row (the last two carry the same name-plus-status shape as
+    the pick). The pick's own timeout also prints every `tree-row-*`
+    element's AutomationId and name, so a future miss says whether the
+    rows are gone or just renamed. No assertion changed.
+
     `--break` (time-boxed to the batch-copy manifest check, the one with
     the most consequential byte comparison, mirroring P05's own
     time-boxing precedent): requires the backup file's bytes to equal a
@@ -3964,14 +4004,30 @@ def p07(binary, break_mode=False):
                 # Invoke (`invoke()`, the same action every other row
                 # click in this harness already uses) is the right one,
                 # not a selection pattern.
-                left_row = find_row_in_pane_by_name(win, "Left", "left_root")
-                right_row = find_row_in_pane_by_name(win, "Right", "right_root")
+                #
+                # Round 7 (handoff 146, review 424): a single-shot lookup
+                # here raced the digest scan - each row's own name carries
+                # its status, so the list re-renders as the scan moves
+                # through tiers, and a `descendants()` walk that meets a
+                # re-render can raise mid-walk (swallowed by
+                # `find_row_in_pane_by_name`, returning `None`). Polls now,
+                # like every other wait in this case.
+                deadline = time.monotonic() + READY_TIMEOUT_S
+                left_row = right_row = None
+                while time.monotonic() < deadline:
+                    left_row = find_row_in_pane_by_name(win, "Left", "left_root")
+                    right_row = find_row_in_pane_by_name(win, "Right", "right_root")
+                    if left_row is not None and right_row is not None:
+                        break
+                    time.sleep(POLL_INTERVAL_S)
                 if left_row is None or right_row is None:
                     print(
                         "FAIL: could not find left_root (left pane) / right_root (right pane) "
                         "rows to pick",
                         file=sys.stderr,
                     )
+                    print("  tree-row-* elements at timeout:", file=sys.stderr)
+                    _dump_tree_rows(win)
                     debug_dump(collect_texts(win))
                     return 1
                 invoke(left_row)
@@ -4009,8 +4065,18 @@ def p07(binary, break_mode=False):
                 # (`compare_tooltip`, `explorer/footer.rs`), not its
                 # rendered "Compare ▶" text - "Compare selected
                 # directories" once two directories are validly picked.
-                compare_btn = find_exact(win, "Compare selected directories", control_type="Button")
-                if compare_btn is None or not is_enabled(compare_btn):
+                # Round 7 (handoff 146, review 424): this single-shot
+                # lookup follows the pick's own re-render - the same race
+                # shape as the pick itself. Polls now.
+                deadline = time.monotonic() + READY_TIMEOUT_S
+                compare_btn = None
+                while time.monotonic() < deadline:
+                    compare_btn = find_exact(win, "Compare selected directories", control_type="Button")
+                    if compare_btn is not None and is_enabled(compare_btn):
+                        break
+                    compare_btn = None
+                    time.sleep(POLL_INTERVAL_S)
+                if compare_btn is None:
                     print(
                         "FAIL: Compare button ('Compare selected directories') not found or "
                         "not enabled after picking both directories",
@@ -4039,7 +4105,15 @@ def p07(binary, break_mode=False):
                 if "equal.txt" in blob:
                     print("FAIL: equal.txt is visible under the default 'Different' filter - filter is not actually filtering", file=sys.stderr)
                     return 1
-                equal_only_btn = find_exact(win, "Equal only", control_type="Button")
+                # Round 7 (handoff 146, review 424): this single-shot
+                # lookup follows Compare's own re-render. Polls now.
+                deadline = time.monotonic() + READY_TIMEOUT_S
+                equal_only_btn = None
+                while time.monotonic() < deadline:
+                    equal_only_btn = find_exact(win, "Equal only", control_type="Button")
+                    if equal_only_btn is not None:
+                        break
+                    time.sleep(POLL_INTERVAL_S)
                 if equal_only_btn is None:
                     print('FAIL: could not find the "Equal only" filter button', file=sys.stderr)
                     return 1
@@ -4050,7 +4124,16 @@ def p07(binary, break_mode=False):
                 if find_by_text_containing(win, "left-only.txt") is not None:
                     print("FAIL: 'Equal only' filter still shows left-only.txt", file=sys.stderr)
                     return 1
-                all_btn = find_exact(win, "All", control_type="Button")
+                # Round 7 (handoff 146, review 424): this single-shot
+                # lookup follows the "Equal only" filter click's own
+                # re-render. Polls now.
+                deadline = time.monotonic() + READY_TIMEOUT_S
+                all_btn = None
+                while time.monotonic() < deadline:
+                    all_btn = find_exact(win, "All", control_type="Button")
+                    if all_btn is not None:
+                        break
+                    time.sleep(POLL_INTERVAL_S)
                 if all_btn is None:
                     print('FAIL: could not find the "All" filter button', file=sys.stderr)
                     return 1
@@ -4078,7 +4161,17 @@ def p07(binary, break_mode=False):
                 # position, since position assumed an on-screen top that
                 # was never actually load-bearing once the row is
                 # selected correctly.
-                right_only_row = find_deep_row_by_name(win, "right-only.txt", "Only on the right")
+                # Round 7 (handoff 146, review 424): this single-shot
+                # lookup follows the "All" filter click's own re-render -
+                # the same race shape as the pick (this row's own name
+                # also carries its status). Polls now.
+                deadline = time.monotonic() + READY_TIMEOUT_S
+                right_only_row = None
+                while time.monotonic() < deadline:
+                    right_only_row = find_deep_row_by_name(win, "right-only.txt", "Only on the right")
+                    if right_only_row is not None:
+                        break
+                    time.sleep(POLL_INTERVAL_S)
                 if right_only_row is None:
                     print("FAIL: could not find the right-only.txt row", file=sys.stderr)
                     debug_dump(collect_texts(win))
