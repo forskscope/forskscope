@@ -2791,3 +2791,6 @@ items 2 and 3 change no check.
 
 **Reply:** `.git-exclude/review-request/235bk-0206-evidence-round-3.md` for the commit, and
 `235bl` for the runs.
+
+**Round 3 accepted and pushed (review 417).** Dispatch Windows `p07`, normal and `--break`, on
+`tag=0.206.0`. **Reply:** `235bl`.
