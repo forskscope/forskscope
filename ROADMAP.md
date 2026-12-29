@@ -25,8 +25,9 @@ finding's number still finds it there.
   F275 (the owner, 2026-12-28). No date gates a release (the owner, 2026-12-28).
 - **v1:** still No-Go. B1, B2, B3 and B5 are closed; B4 (platform runtime
   evidence, RFC-078) and Gate E remain. See *v1 release stabilization program*.
-- **Distribution:** the AUR package is at `0.206.0` until the owner dispatches
-  `aur-publish.yml` for `0.207.0`. The Microsoft Store has `0.206.0` (by hand). For
+- **Distribution:** the AUR package is at `0.207.0` (run `52629624189`, checked by
+  a fresh clone: `pkgver`, `pkgrel` 1, and the source hash). From `0.208.0` the release
+  run publishes it (RFC-081 amended 2026-12-30). The Microsoft Store has `0.206.0` (by hand). For
   `0.207.0`, `release.yml`'s Store pre-flight was refused: the Store didn't accept the
   credentials. The owner checks them; then the pre-flight is re-run for the same tag and
   the submission follows (RFC-105). The Flathub submission waits for the owner's
