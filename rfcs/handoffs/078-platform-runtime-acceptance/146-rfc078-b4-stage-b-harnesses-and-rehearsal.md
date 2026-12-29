@@ -2832,3 +2832,7 @@ The `--break` run must fail at the backup-content check.
 
 **Reply:** `.git-exclude/review-request/235bm-0206-evidence-round-4.md` for the commit, and
 `235bn` for the runs.
+
+**Round 4 accepted and pushed (review 419),** with one check added in the architect's own
+commit: the modal must also show the destination, `left_root / "right-only.txt"`, as item 1
+asked. Dispatch Windows `p07`, normal and `--break`, on `tag=0.206.0`. **Reply:** `235bn`.

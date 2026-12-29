@@ -4088,6 +4088,15 @@ def p07(binary, break_mode=False):
                     )
                     debug_dump(collect_texts(win))
                     return 1
+                left_dst = str(left_root / "right-only.txt")
+                if left_dst not in shown:
+                    print(
+                        f"FAIL: the confirmation modal did not show the correct destination path "
+                        f"{left_dst!r}",
+                        file=sys.stderr,
+                    )
+                    debug_dump(collect_texts(win))
+                    return 1
                 if wrong_src in shown:
                     print(
                         f"FAIL: the confirmation modal showed the old, fixed wrong-base-"
