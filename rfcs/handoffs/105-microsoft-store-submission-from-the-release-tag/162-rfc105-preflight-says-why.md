@@ -1,0 +1,54 @@
+# Handoff 162: the Store pre-flight says why it was refused
+
+**RFC:** 105. **Added 2026-12-30.** **Scoped by:** the architect. **Release:** `0.208.0`.
+
+**First, resync** local `main` to `origin/main` (back up, reset, then cherry-pick back anything
+you hold).
+
+## Why
+
+`0.207.0`'s Store pre-flight was refused three times, and each log said only `Failed to auth`.
+msstore-cli v0.4.5's "Testing configuration" only asks Entra for a client-credentials token
+(scope `https://api.store.microsoft.com/.default`; `CLIConfigurator.cs`, `StoreAPI.InitAsync`)
+and logs Entra's error at information level, which we don't see. The cause, the tenant ID
+holding the client ID (`AADSTS90002`), was found only by asking Entra directly, outside CI.
+
+## The change: `store-check.sh signin`
+
+When `msstore reconfigure` fails, before `die`:
+- Ask Entra for the same token: `POST https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token`,
+  `grant_type=client_credentials`, the client ID and secret, and that scope.
+- **Print only** whether a token was issued, or Entra's `error`, `error_codes` and the first line
+  of `error_description`. **Never** the token, the secret, or the response body.
+- **The secret never appears in argv:** give curl the form on stdin (`--data-binary @-`, built
+  with Python's `urllib.parse.urlencode` from the environment).
+- Map the common codes to one plain line each: `90002` tenant not found; `700016` client ID not
+  in that tenant; `7000215` wrong secret (the Secret ID instead of its Value); `7000222` secret
+  expired; `500011` the Store API isn't in this tenant (not linked to Partner Center). Any other
+  code: print it as is.
+- If Entra issues a token but msstore still refused, say so: the cause is then on msstore's
+  side, not the three values.
+- The job still fails, exactly as before. Only what it prints changes.
+
+## Tests (`test-store-scripts.sh`, plain and `--crlf`)
+
+A fake `curl` answers:
+- a token;
+- each of the five codes;
+- an unknown code;
+- a non-JSON body.
+
+Assert what's printed in each case. Assert that **neither the fake secret nor the fake token
+ever appears** in the output, and that the secret never reaches curl's argv: the fake records
+its argv. Give a positive control: print the body, and the no-leak test must fail.
+
+## The record
+
+- `release.md`: the pre-flight failure prints Entra's code; add the code table.
+- The threat model's §6: this is one more request carrying the secret, made only on a failed
+  sign-in, to the same Entra endpoint msstore uses; nothing new is printed but the error code.
+
+**Evidence:** the gates, `test-store-scripts.sh` both ways, `shellcheck` and `actionlint`
+(CI). No new CI surface: the first real failure, if one ever happens, is the live check.
+
+**Reply:** `.git-exclude/review-request/248-preflight-says-why.md`.
