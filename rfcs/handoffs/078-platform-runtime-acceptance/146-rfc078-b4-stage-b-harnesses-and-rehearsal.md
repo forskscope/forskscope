@@ -2926,3 +2926,6 @@ app on Windows.
 
 **Reply:** `.git-exclude/review-request/235br-p07-pick-polls.md` for the commit, and `235bs`
 for the runs.
+
+**Round 7 accepted and pushed (review 425).** Dispatch Windows `p07`, normal, with `build_ref`
+set to the pushed commit: three runs. **Reply:** `235bs`.
