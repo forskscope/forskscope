@@ -2836,3 +2836,41 @@ The `--break` run must fail at the backup-content check.
 **Round 4 accepted and pushed (review 419),** with one check added in the architect's own
 commit: the modal must also show the destination, `left_root / "right-only.txt"`, as item 1
 asked. Dispatch Windows `p07`, normal and `--break`, on `tag=0.206.0`. **Reply:** `235bn`.
+
+## The `0.206.0` runs, round 5 (2026-12-29, after reply 235bn and review 420)
+
+Windows `p07`, both runs (`52470512402`, `52470524313`): the per-file copy passed every round 4
+check. Both runs then stopped at "no new manifest file appeared", after the batch dialog had
+said "Copied 2 files".
+
+The reply's explanation is a real defect, now **F279**: a manifest is named
+`op-<unix_secs>-<pid>.json`, and `write_to_dir` replaces an existing file. So the batch copy
+may have overwritten the per-file copy's manifest in the same second. **These runs don't show
+that.** They never listed the folder. Round 5 makes the case record what happened, and changes
+no verdict.
+
+### 1. One `test:` commit: `p07` shows what happened to the manifests
+
+1. **Before the per-file "Copy file" click,** snapshot the manifest folder: each `.json` file's
+   name, size and modification time.
+2. **After "Copied.",** require exactly one new manifest. Its one entry's destination is
+   `left_root / "right-only.txt"`, copied, with no backup (the destination was new). Read the
+   entry the same way the batch section does. Print one line with its file name.
+3. **Print the wall-clock time,** to the millisecond, at the "Copy file" click and at the
+   "Copy all" click, so the log shows the gap.
+4. **If no new manifest appears after the batch,** still fail, and first print the folder: each
+   file's name, size, modification time and its entries' destination names. Say whether the
+   per-file manifest's name now holds the batch's entries.
+5. **Don't work around it.** No waiting for the second to change, and a rewritten file doesn't
+   count as the batch's manifest. F279's fix will carry its own unit test. This case reports
+   what the release does.
+
+`--break` is unchanged.
+
+### 2. Dispatch after I push
+
+Windows `p07` on `tag=0.206.0`, **normal only.** `--break` follows the same path up to the same
+point, so it would add nothing.
+
+**Reply:** `.git-exclude/review-request/235bo-0206-evidence-round-5.md` for the commit, and
+`235bp` for the run.
