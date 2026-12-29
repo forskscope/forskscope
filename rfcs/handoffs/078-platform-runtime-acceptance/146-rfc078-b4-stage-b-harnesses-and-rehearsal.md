@@ -2753,3 +2753,9 @@ runner, rerun it with `gh run rerun --failed`.
 
 **Reply:** `.git-exclude/review-request/235bh-0206-evidence-round-2.md` for the commit, and
 `235bi` for the runs.
+
+**Round 2's commit (`9e9d886d`) isn't pushed yet (review 414).** The Gatekeeper button and the
+macOS Theme fixes are right. Windows `p07`'s row lookup searches `find_pane_group`, which is
+**the path bar only** (`dir_pane.rs:349–352`), so it can't find a row.
+- Scope by each row's AutomationId instead (`tree-row-l-…` or `tree-row-r-…`), as `f257` does.
+- Put it in a second commit. **Reply:** `235bi`. The six runs go in `235bj`, after I push.

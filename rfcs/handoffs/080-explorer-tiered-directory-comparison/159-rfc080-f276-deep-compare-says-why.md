@@ -170,3 +170,7 @@ name in the review, and read each run's binary line first.
 **Dispatch it now,** normal and `--break`, on
 `build_ref=ede590ba57c3f3f7f8f7a33d45fc3ecef35ecd89`. Read each run's binary line first.
 **Reply:** `245c`.
+
+**Complete 2026-12-29 (review 413).** `f276inuse` on `ede590ba`: `52414119116` read the in-use
+label on the left, and `52414131702` (`--break`) read `Different` and failed at its one
+assertion.
