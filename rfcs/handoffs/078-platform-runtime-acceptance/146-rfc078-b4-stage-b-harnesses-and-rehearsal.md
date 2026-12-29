@@ -2794,3 +2794,41 @@ items 2 and 3 change no check.
 
 **Round 3 accepted and pushed (review 417).** Dispatch Windows `p07`, normal and `--break`, on
 `tag=0.206.0`. **Reply:** `235bl`.
+
+## The `0.206.0` runs, round 4 (2026-12-29, after reply 235bl and review 418)
+
+Windows `p07`, both runs (`52462767020`, `52462779262`): round 3's row selection works, and the
+per-file copy modal opened. The case then stopped at its own `FAIL(unexpected)`. The modal shows
+the compare roots, `right_root\right-only.txt` → `left_root\right-only.txt`, which is
+**correct**. The case still expects F73's wrong path. That assertion was written on 2026-08-16,
+the day before F73's fix (`22a50acc`); F73 was closed against `0.167.1`
+(`deep_compare.rs:524–531`, `:773`). No earlier Windows run got this far, so nothing exposed it.
+
+### 1. One `test:` commit: `p07` asserts the fixed behavior
+
+1. **The per-file copy modal:** check that the displayed texts include, exactly,
+   `right_root / "right-only.txt"` (From) and `left_root / "right-only.txt"` (To). Check that
+   `browse / "right-only.txt"` is not one of them.
+2. **Copy file:** invoke it. Then wait for the success outcome the product actually shows. Read
+   `DeepRow`'s copy handler and the catalog for it; don't guess. Close it the way the product
+   offers.
+3. **The bytes:** `left_root / "right-only.txt"` exists and reads exactly
+   `RIGHT-ONLY-CONTENT\n`, and the right side's file is unchanged.
+4. **Remove** the `does not exist` wait and the "appeared at the correct location" failure. Both
+   belong to the old defect.
+5. **The batch section is unchanged.** "Copy to right 2" still reads 2: `can_copy_left_to_right`
+   counts only Changed and Left-only rows, so right-only.txt can't change that count, whether or
+   not its row refreshes.
+6. **Docstring and the final `OK` line:** replace the "A real, discovered defect" paragraph with
+   what the case now checks, plus one line saying F73 was fixed in `22a50acc` and closed against
+   `0.167.1`. Drop "registered, not fixed".
+
+**`--break` is unchanged.** It stays on the batch backup bytes; `break_mode` touches inputs only.
+
+### 2. Dispatch after I push
+
+Windows `p07`, normal and `--break`, on `tag=0.206.0`. The normal run must reach its final `OK`.
+The `--break` run must fail at the backup-content check.
+
+**Reply:** `.git-exclude/review-request/235bm-0206-evidence-round-4.md` for the commit, and
+`235bn` for the runs.
