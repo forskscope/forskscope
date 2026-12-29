@@ -60,6 +60,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.207.0" date="2026-12-29">
+      <description>
+        <p>Deep Compare says why a file couldn't be read, and two copies made in the same second each keep their own restore record. Settings files written by version 0.165.0 or earlier are no longer read: such a file is kept unchanged and a dialog explains why.</p>
+      </description>
+    </release>
     <release version="0.206.0" date="2026-12-27">
       <description>
         <p>Every Explorer row is heard: each row has a name a screen reader can read, the arrow keys work from a cold pane, and the filter row moved to its intended place. Expanding or collapsing a folder no longer discards comparison results, and ForskScope no longer makes network connections while idle on Windows.</p>

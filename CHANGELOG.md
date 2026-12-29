@@ -7,14 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.207.0] - 2026-12-29
+
+**Support for settings files from 0.165.0 and earlier ends.**
+
 ### Changed
 
 - Deep Compare says why a file couldn't be read, as the Explorer does (F276).
-
-### Fixed
-
-- Two copies in the same second no longer lose the first one's restore
-  manifest (F279).
 
 ### Removed
 
@@ -27,6 +26,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   write to is removed (F246, F248).** A file left there is never read,
   moved, or written to; move it into place by hand if you still need it
   (see the troubleshooting guide).
+
+### Fixed
+
+- Two copies in the same second no longer lose the first one's restore
+  manifest (F279).
 
 ## [0.206.0] - 2026-12-27
 
@@ -7431,7 +7435,8 @@ for the previous changelog.
 
 ---
 
-[Unreleased]: https://github.com/forskscope/forskscope/compare/0.206.0...HEAD
+[Unreleased]: https://github.com/forskscope/forskscope/compare/0.207.0...HEAD
+[0.207.0]: https://github.com/forskscope/forskscope/compare/0.206.0...0.207.0
 [0.206.0]: https://github.com/forskscope/forskscope/compare/0.205.0...0.206.0
 [0.205.0]: https://github.com/forskscope/forskscope/compare/0.204.0...0.205.0
 [0.204.0]: https://github.com/forskscope/forskscope/compare/0.203.0...0.204.0
