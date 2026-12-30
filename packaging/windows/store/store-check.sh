@@ -14,7 +14,9 @@
 #   store-check.sh credentials      the five values are present, or the
 #                                    failure names what is missing
 #   store-check.sh signin           sign in with the five values; a non-zero
-#                                    exit from `msstore reconfigure` fails
+#                                    exit from `msstore reconfigure` fails,
+#                                    and asks Entra directly why (handoff
+#                                    162, RFC-105)
 #   store-check.sh app              the Store answers for the app, and no
 #                                    submission is pending
 #   store-check.sh expiry-warning   a notice, not a failure, from 60 days
@@ -25,11 +27,13 @@
 #
 # Environment: AZURE_AD_TENANT_ID SELLER_ID AZURE_AD_APPLICATION_CLIENT_ID
 # AZURE_AD_APPLICATION_SECRET (credentials, signin); STORE_PRODUCT_ID (app).
-# Tests only: MSSTORE (the CLI to run, default `msstore`), PYTHON (default
+# Tests only: MSSTORE (the CLI to run, default `msstore`), CURL (the binary
+# `signin`'s own Entra probe runs, default `curl`), PYTHON (default
 # python3, else python), NOW_DATE (expiry-warning's "today", default `date
 # -u +%Y-%m-%d`), EXPIRY_FILE (default
 # packaging/windows/store-credential-expiry.txt), TEMPLATE_GLOB (default
-# packaging/windows/store-listing/*/release-notes.txt).
+# packaging/windows/store-listing/*/release-notes.txt), STORE_CHECK_LEAK_FOR_TEST
+# (a positive control for the no-leak tests below - see `entra_diagnose`).
 #
 # What `msstore apps get <productId>` does (microsoft/msstore-cli, read,
 # not run by anyone here before the first tag): it prints the application
@@ -65,9 +69,103 @@ signin() {
   rc=$?
   if [ $rc -ne 0 ]; then
     echo "::group::what msstore said" >&2; sed 's/\r$//' "$err" >&2; echo "::endgroup::" >&2
+    echo "::group::asking Entra directly" >&2
+    entra_diagnose >&2
+    echo "::endgroup::" >&2
     die "msstore reconfigure was refused ($rc): the Store did not accept these credentials"
   fi
   echo "Signed in."
+}
+
+# Handoff 162 (RFC-105): `msstore reconfigure`'s own stderr, grouped above,
+# is whatever the CLI chose to print - sometimes just "Failed to auth",
+# with the real cause (a wrong tenant, a Secret ID pasted where the
+# Secret Value belongs) sitting only in Entra's own answer, which the CLI
+# does not forward. Asked directly, for the same token `msstore` itself
+# wants (grant_type=client_credentials, scope
+# https://api.store.microsoft.com/.default): diagnostic only - this
+# function's exit status is never checked, and `signin`'s `die` call
+# above still fails the job exactly as before, on `msstore`'s own refusal,
+# not on anything this function finds or fails to find.
+#
+# The secret never reaches argv: the form is built by Python from the
+# environment and piped to curl on stdin (`--data-binary @-`), never
+# interpolated into a command line Python or curl would see printed
+# anywhere (a process listing included).
+entra_diagnose() {
+  local py=${PYTHON:-$(command -v python3 || command -v python || true)}
+  if [ -z "$py" ]; then
+    echo "(no python on this runner to ask Entra directly)"
+    return 0
+  fi
+  local curl_bin=${CURL:-curl} body resp curl_err
+  resp=$(mktemp) || return 0
+  curl_err=$(mktemp) || { rm -f "$resp"; return 0; }
+  body=$("$py" -I -c '
+import os, urllib.parse
+print(urllib.parse.urlencode({
+    "grant_type": "client_credentials",
+    "client_id": os.environ.get("AZURE_AD_APPLICATION_CLIENT_ID", ""),
+    "client_secret": os.environ.get("AZURE_AD_APPLICATION_SECRET", ""),
+    "scope": "https://api.store.microsoft.com/.default",
+}))
+') || { rm -f "$resp" "$curl_err"; echo "(could not build the Entra request)"; return 0; }
+  if ! printf '%s' "$body" | "$curl_bin" -sS \
+      -H "Content-Type: application/x-www-form-urlencoded" \
+      --data-binary @- -o "$resp" \
+      "https://login.microsoftonline.com/${AZURE_AD_TENANT_ID:-}/oauth2/v2.0/token" 2>"$curl_err"; then
+    echo "(could not reach Entra to ask directly: $(cat "$curl_err"))"
+    rm -f "$resp" "$curl_err"
+    return 0
+  fi
+  rm -f "$curl_err"
+  if [ -n "${STORE_CHECK_LEAK_FOR_TEST:-}" ]; then
+    # Test-only (handoff 162's positive control): proves the assertion
+    # "neither the real secret nor a token ever appears in this output"
+    # is a real check, by making it fail on purpose. Never set in
+    # release.yml or anywhere but test-store-scripts.sh.
+    echo "TEST-ONLY LEAK: request=$body response=$(cat "$resp")"
+  fi
+  "$py" -I -c '
+import json, sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        obj = json.load(f)
+except ValueError:
+    print("Entra answered with a body this could not parse as JSON.")
+    sys.exit(0)
+
+if not isinstance(obj, dict):
+    print("Entra answered with a body this could not read.")
+    sys.exit(0)
+
+if obj.get("access_token"):
+    print("Entra issued a token for this tenant, client ID and secret - the cause is in msstore, not these three values.")
+    sys.exit(0)
+
+error = obj.get("error", "<no error field>")
+codes = obj.get("error_codes") or []
+code = codes[0] if codes else None
+desc = (obj.get("error_description") or "").replace("\r\n", "\n").split("\n", 1)[0]
+
+MEANING = {
+    90002: "tenant not found",
+    700016: "client ID not in that tenant",
+    7000215: "wrong secret (the Secret ID instead of its Value)",
+    7000222: "secret expired",
+    500011: "the Store API is not in this tenant (not linked to Partner Center)",
+}
+
+print("Entra: error=%s error_codes=%s" % (error, codes))
+if desc:
+    print(desc)
+if code in MEANING:
+    print(MEANING[code])
+elif code is not None:
+    print("error code %s" % code)
+' "$resp"
+  rm -f "$resp"
 }
 
 # Reads the application's JSON on stdin. Exit 0: it answers, with our own

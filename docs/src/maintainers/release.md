@@ -413,6 +413,23 @@ What that means for a maintainer:
      run watch` sessions at once — they use up the account's API limit (a
      sibling project's own release-day lesson: 403s from doing exactly
      that).
+   - **If `store-check`'s sign-in step fails, read past `msstore`'s own
+     message** (handoff 162) — it can be as thin as "Failed to auth". The
+     same step also asks Entra directly for the token `msstore` itself
+     wants, and prints Entra's own `error_codes` and plain meaning:
+
+     | Entra `error_codes` | Meaning |
+     | --- | --- |
+     | `90002` | tenant not found |
+     | `700016` | client ID not in that tenant |
+     | `7000215` | wrong secret (the Secret ID instead of its Value) |
+     | `7000222` | secret expired |
+     | `500011` | the Store API isn't in this tenant (not linked to Partner Center) |
+
+     Any other code is printed as Entra sent it. If Entra issues a token
+     but `msstore` still refuses, that is said too — the cause is then in
+     `msstore`, not the five values. Never the secret or a token, in
+     either case.
 
 ## A packaging-only fix, with no new release
 

@@ -153,8 +153,106 @@ else:
     sys.exit(99)
 FAKE
 chmod +x "$tmp/fake-sc-msstore"
+
+# handoff 162 (RFC-105): a fake Entra token endpoint for `signin`'s own
+# diagnosis, run only after `msstore reconfigure` is refused. The one real
+# `curl`, to an address that cannot answer, stays store-package.yml's own
+# "Rehearse the Store scripts" step - every case here is a fake, so none of
+# this ever reaches a real network.
+cat > "$tmp/fake-sc-curl" <<'FAKE'
+#!/bin/sh
+echo "curl $*" >> "${FAKE_CURL_LOG:-/dev/null}"
+exec "$PYTHON" "$(dirname "$0")/fake-sc-curl.py" "$@"
+FAKE
+cat > "$tmp/fake-sc-curl.py" <<'FAKE'
+import json, os, sys
+args = sys.argv[1:]
+out = None
+for i, a in enumerate(args):
+    if a == "-o" and i + 1 < len(args):
+        out = args[i + 1]
+rc = os.environ.get("FAKE_ENTRA_RC")
+if rc:
+    sys.stderr.write(os.environ.get("FAKE_ENTRA_ERR", "network unreachable") + "\n")
+    sys.exit(int(rc))
+mode = os.environ.get("FAKE_ENTRA_MODE", "token")
+if mode == "token":
+    body = json.dumps({"token_type": "Bearer", "expires_in": 3599,
+                        "access_token": os.environ.get("FAKE_ENTRA_TOKEN", "FAKETOKENVALUE999")})
+elif mode == "nonjson":
+    body = "not json at all"
+else:
+    DESC = {
+        "code_90002": "AADSTS90002: Tenant 'doesnotexist.onmicrosoft.com' not found.\r\nTrace ID: abc\r\nCorrelation ID: def",
+        "code_700016": "AADSTS700016: Application with identifier 'c' was not found in the directory.\r\nTrace ID: abc",
+        "code_7000215": "AADSTS7000215: Invalid client secret provided. Ensure the secret sent in the request is the client secret value, not the client secret ID.\r\nTrace ID: abc",
+        "code_7000222": "AADSTS7000222: The provided client secret keys are expired.\r\nTrace ID: abc",
+        "code_500011": "AADSTS500011: The resource principal named https://api.store.microsoft.com was not found in the tenant.\r\nTrace ID: abc",
+        "code_unknown": "AADSTS999999: Some other failure.\r\nTrace ID: abc",
+    }
+    CODES = {"code_90002": 90002, "code_700016": 700016, "code_7000215": 7000215,
+             "code_7000222": 7000222, "code_500011": 500011, "code_unknown": 999999}
+    body = json.dumps({"error": "invalid_request", "error_description": DESC[mode], "error_codes": [CODES[mode]]})
+if out:
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(body)
+else:
+    sys.stdout.write(body)
+FAKE
+chmod +x "$tmp/fake-sc-curl"
+# LABEL WANT UNWANT... -- ENV... : signin is forced refused (FAKE_SIGNIN_RC=1)
+# and asks the fake Entra above; every case must still fail (the refusal
+# is unchanged) and must never print the real secret or a real token.
+sce() {
+  local label=$1 want=$2; shift 2
+  local unwants=()
+  while [ "$1" != -- ]; do unwants+=("$1"); shift; done
+  shift
+  if env "$@" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" CURL="$tmp/fake-sc-curl" FAKE_SIGNIN_RC=1 \
+       bash store-check.sh signin > "$tmp/sc-out" 2>&1; then got=pass; else got=fail; fi
+  local good=1 u
+  [ "$got" = fail ] || good=0
+  [ -z "$want" ] || grep -qF -- "$want" "$tmp/sc-out" || good=0
+  for u in "${unwants[@]}"; do grep -qF -- "$u" "$tmp/sc-out" && good=0; done
+  if [ $good = 1 ]; then ok "$label"; else fail "$label"; cat "$tmp/sc-out"; fi
+}
+realcreds=(AZURE_AD_TENANT_ID=t SELLER_ID=s AZURE_AD_APPLICATION_CLIENT_ID=c AZURE_AD_APPLICATION_SECRET=REALFAKESECRETVALUE999 STORE_PRODUCT_ID=9ABC)
+sce "sign-in refused, Entra issued a token anyway: says the cause is in msstore" "the cause is in msstore" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=token
+sce "sign-in refused, Entra says 90002: tenant not found" "tenant not found" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=code_90002
+sce "sign-in refused, Entra says 700016: client ID not in that tenant" "client ID not in that tenant" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=code_700016
+sce "sign-in refused, Entra says 7000215: wrong secret" "wrong secret" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=code_7000215
+sce "sign-in refused, Entra says 7000222: secret expired" "secret expired" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=code_7000222
+sce "sign-in refused, Entra says 500011: Store API not in this tenant" "not linked to Partner Center" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=code_500011
+sce "sign-in refused, Entra answers an unmapped code: printed as is" "error code 999999" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=code_unknown
+sce "sign-in refused, Entra answers a non-JSON body: said plainly, not echoed" "could not parse as JSON" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=nonjson
+sce "sign-in refused, Entra itself unreachable: said plainly" "could not reach Entra" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_RC=7
+
+# positive control (handoff 162): force the diagnostic's own debug-leak
+# path and confirm the secret and the token DO appear - proof the "never
+# appears" checks above are a real assertion, not a typo'd grep that would
+# pass no matter what this prints.
+env "${realcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" CURL="$tmp/fake-sc-curl" FAKE_SIGNIN_RC=1 FAKE_ENTRA_MODE=token STORE_CHECK_LEAK_FOR_TEST=1 \
+  bash store-check.sh signin > "$tmp/sc-leak-out" 2>&1
+if grep -qF "REALFAKESECRETVALUE999" "$tmp/sc-leak-out" && grep -qF "FAKETOKENVALUE999" "$tmp/sc-leak-out"; then
+  ok "positive control: the leak flag makes the secret and the token appear"
+else
+  fail "positive control: the leak flag did not make the secret/token appear - the checks above may be vacuous"
+  cat "$tmp/sc-leak-out"
+fi
+
+# the secret is given to Python and piped to curl on stdin - never on
+# curl's own command line (the fake records its argv).
+: > "$tmp/sc-curl-log"
+env "${realcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" CURL="$tmp/fake-sc-curl" FAKE_SIGNIN_RC=1 FAKE_ENTRA_MODE=code_90002 FAKE_CURL_LOG="$tmp/sc-curl-log" \
+  bash store-check.sh signin > "$tmp/sc-argv-out" 2>&1
+if ! grep -qF "REALFAKESECRETVALUE999" "$tmp/sc-curl-log"; then
+  ok "the secret never reaches curl's argv"
+else
+  fail "the secret never reaches curl's argv"; cat "$tmp/sc-curl-log"
+fi
+
 sc "signed in" pass "Signed in" signin "${allcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY"
-sc "sign-in refused: refused" fail "refused" signin "${allcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_SIGNIN_RC=1
+sc "sign-in refused: refused" fail "refused" signin "${allcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" CURL="$tmp/fake-sc-curl" FAKE_SIGNIN_RC=1 FAKE_ENTRA_MODE=code_90002
 sc "the app answers, nothing pending: ok" pass "no submission is pending" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY"
 sc "a submission is pending: refused" fail "already pending" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_PENDING=ours
 sc "msstore apps get refused: refused" fail "does not answer" app STORE_PRODUCT_ID=9ABC MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" FAKE_APPS_RC=1
