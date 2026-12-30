@@ -2958,3 +2958,10 @@ Two things the architect found:
 - **Isolate `flatpak run` with `HOME=<scratch>` plus `FLATPAK_USER_DIR` pointed at the real
   user installation.** The app's `.var/app` folder then lands in the scratch home. Take the
   four-folder listing before and after, as usual.
+- **Stopping the app's process group isn't enough.** GNOME 51's image loaders (`glycin-*`) and
+  WebKit's helpers are started through Flatpak's portal, outside the run's process group, and
+  can outlive the app. One survived the architect's first run by ten hours and broke the
+  uninstall ("Directory not empty"). After stopping, check `flatpak ps` for the app's instances.
+  Stop any helpers your run started; the `bwrap` wrapper ignores SIGTERM, so stop its child.
+  Only then uninstall, and confirm the app's folders under `app/`, `exports/` and `.removed/` in
+  the user installation are gone.
