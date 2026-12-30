@@ -83,3 +83,8 @@ tags (`*.*.*`) and `main`. Delete the repository-level `AUR_SSH_PRIVATE_KEY` and
 Next, the dry-run dispatch: `aur-publish.yml` from `main`, `tag=0.207.0`, `dry_run=true`.
 **Reply:** `.git-exclude/review-request/247c-dry-run.md`. Then `0.208.0`'s tag proves the
 called path.
+
+**Dry run accepted (review 430):** run `52653157287`. Validate succeeded and publish was skipped.
+The AUR already had `0.207.0`, so the skip had two causes. **The dev team's part is done.**
+Handoff 161 closes when `0.208.0`'s release run shows "Publish to the AUR" pushing, with the
+fresh-clone line for `0.208.0`. First, the owner moves the key (F277).
