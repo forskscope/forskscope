@@ -2985,3 +2985,16 @@ save half of P09 is accepted. **The backup half of P09 is F280.** Then:
 
 Afterwards, delete `.git-exclude/tmp/b4-flatpak/`. **Reply:**
 `.git-exclude/review-request/235bu-b4-flatpak-round-5.md`.
+
+## Round 6 (2026-12-31, after reply 235bu and review 432)
+
+**F280 is closed. It wasn't an app defect; the held claim was too broad and has been rescoped.**
+All six Required cases on `linux-flatpak` pass. Two Spot-checks remain:
+1. **P05:** change the right file from the host while its comparison is open. Record what the
+   app shows, reload, and confirm the new content.
+2. **P11:** open Settings through AT-SPI and check focus is in the dialog. Send one Escape with
+   `wtype` to the nested compositor only (`WAYLAND_DISPLAY=wayland-2`), and confirm the dialog
+   closed with no other effect.
+3. **Keep the evidence until the review.**
+
+**Reply:** `.git-exclude/review-request/235bv-b4-flatpak-round-6.md`.
