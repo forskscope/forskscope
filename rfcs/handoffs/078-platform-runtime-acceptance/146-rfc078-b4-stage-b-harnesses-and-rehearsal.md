@@ -2965,3 +2965,23 @@ Two things the architect found:
   Stop any helpers your run started; the `bwrap` wrapper ignores SIGTERM, so stop its child.
   Only then uninstall, and confirm the app's folders under `app/`, `exports/` and `.removed/` in
   the user installation are gone.
+
+## Round 5 (2026-12-31, after reply 235bt and review 431)
+
+**Accepted as evidence:** P01, P15, P08 and P14. P13 is accepted except `show_to_person`. The
+save half of P09 is accepted. **The backup half of P09 is F280.** Then:
+1. **F280:** the same `git difftool` run in two placements. **A** puts the repo inside the
+   scratch `HOME`; **B** puts it under `mktemp -d` in `/tmp`, outside every home. For each,
+   record:
+   - the forwarded argv, from the host's `/proc/<pid>/cmdline`;
+   - the status bar's three segments before and after the save;
+   - whether a `.bak` exists on the host after the save and after exit.
+
+   Expected: A behaves like an ordinary file; B makes no `.bak` and shows the warning.
+2. **The document store:** list `flatpak documents --columns=id,path,application` before and
+   after. Unexport what your runs added, and confirm it matches the before-listing.
+3. **P13:** one `show_to_person` call with `mcp --allow-show`.
+4. **The nested niri config:** add `hotkey-overlay` with `skip-at-startup` on its own line.
+
+Afterwards, delete `.git-exclude/tmp/b4-flatpak/`. **Reply:**
+`.git-exclude/review-request/235bu-b4-flatpak-round-5.md`.
