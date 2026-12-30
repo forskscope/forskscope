@@ -227,17 +227,33 @@ sce "sign-in refused, Entra answers an unmapped code: printed as is" "error code
 sce "sign-in refused, Entra answers a non-JSON body: said plainly, not echoed" "could not parse as JSON" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_MODE=nonjson
 sce "sign-in refused, Entra itself unreachable: said plainly" "could not reach Entra" REALFAKESECRETVALUE999 FAKETOKENVALUE999 -- "${realcreds[@]}" FAKE_ENTRA_RC=7
 
-# positive control (handoff 162): force the diagnostic's own debug-leak
-# path and confirm the secret and the token DO appear - proof the "never
-# appears" checks above are a real assertion, not a typo'd grep that would
-# pass no matter what this prints.
-env "${realcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" CURL="$tmp/fake-sc-curl" FAKE_SIGNIN_RC=1 FAKE_ENTRA_MODE=token STORE_CHECK_LEAK_FOR_TEST=1 \
-  bash store-check.sh signin > "$tmp/sc-leak-out" 2>&1
-if grep -qF "REALFAKESECRETVALUE999" "$tmp/sc-leak-out" && grep -qF "FAKETOKENVALUE999" "$tmp/sc-leak-out"; then
-  ok "positive control: the leak flag makes the secret and the token appear"
+# positive control (handoff 162, review 428): never a switch in the
+# shipped script - a PATCHED COPY of it, made only here, with one line
+# added that prints the request and the response. Confirms the secret
+# and the token DO appear from that copy, so the "never appears" checks
+# above are a real assertion, not a typo'd grep that would pass no matter
+# what this prints.
+cat > "$tmp/patch-leak.py" <<'PYEOF'
+import sys
+src = open("store-check.sh", encoding="utf-8").read()
+anchor = '  rm -f "$curl_err"\n'
+assert src.count(anchor) == 1, "anchor line not found exactly once in store-check.sh"
+leak_line = '  echo "TEST-ONLY LEAK: request=$body response=$(cat "$resp")"\n'
+patched = src.replace(anchor, anchor + leak_line, 1)
+open(sys.argv[1], "w", encoding="utf-8").write(patched)
+PYEOF
+if ! "$PY" -I "$tmp/patch-leak.py" "$tmp/store-check-leaky.sh" 2>"$tmp/patch-leak.err"; then
+  fail "positive control: could not make a leaky copy of store-check.sh to test against"
+  cat "$tmp/patch-leak.err"
 else
-  fail "positive control: the leak flag did not make the secret/token appear - the checks above may be vacuous"
-  cat "$tmp/sc-leak-out"
+  env "${realcreds[@]}" MSSTORE="$tmp/fake-sc-msstore" PYTHON="$PY" CURL="$tmp/fake-sc-curl" FAKE_SIGNIN_RC=1 FAKE_ENTRA_MODE=token \
+    bash "$tmp/store-check-leaky.sh" signin > "$tmp/sc-leak-out" 2>&1
+  if grep -qF "REALFAKESECRETVALUE999" "$tmp/sc-leak-out" && grep -qF "FAKETOKENVALUE999" "$tmp/sc-leak-out"; then
+    ok "positive control: the patched copy makes the secret and the token appear"
+  else
+    fail "positive control: the patched copy did not make the secret/token appear - the checks above may be vacuous"
+    cat "$tmp/sc-leak-out"
+  fi
 fi
 
 # the secret is given to Python and piped to curl on stdin - never on

@@ -32,8 +32,7 @@
 # python3, else python), NOW_DATE (expiry-warning's "today", default `date
 # -u +%Y-%m-%d`), EXPIRY_FILE (default
 # packaging/windows/store-credential-expiry.txt), TEMPLATE_GLOB (default
-# packaging/windows/store-listing/*/release-notes.txt), STORE_CHECK_LEAK_FOR_TEST
-# (a positive control for the no-leak tests below - see `entra_diagnose`).
+# packaging/windows/store-listing/*/release-notes.txt).
 #
 # What `msstore apps get <productId>` does (microsoft/msstore-cli, read,
 # not run by anyone here before the first tag): it prints the application
@@ -119,13 +118,6 @@ print(urllib.parse.urlencode({
     return 0
   fi
   rm -f "$curl_err"
-  if [ -n "${STORE_CHECK_LEAK_FOR_TEST:-}" ]; then
-    # Test-only (handoff 162's positive control): proves the assertion
-    # "neither the real secret nor a token ever appears in this output"
-    # is a real check, by making it fail on purpose. Never set in
-    # release.yml or anywhere but test-store-scripts.sh.
-    echo "TEST-ONLY LEAK: request=$body response=$(cat "$resp")"
-  fi
   "$py" -I -c '
 import json, sys
 
