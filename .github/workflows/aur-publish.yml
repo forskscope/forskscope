@@ -39,8 +39,8 @@ name: AUR Publish
 # that is the normal path now. A dispatch is only for a dry-run rehearsal
 # or for retrying a publish that failed on its own run. Every `inputs.*`
 # reference below (never `github.event.inputs.*`, which is empty under
-# `workflow_call`) and the concurrency group below both work unchanged
-# under either trigger.
+# `workflow_call`) and the `publish` job's own concurrency group (see
+# there) both work unchanged under either trigger.
 
 on:
   workflow_call:
@@ -66,28 +66,6 @@ on:
 
 permissions:
   contents: read
-
-# F175: one tag push started this workflow twice while cutting 0.181.0, and
-# the two runs raced in the release step. Queue a second run behind the first
-# instead. `cancel-in-progress: false` is deliberate: cancelling a run mid-upload
-# is the outcome this exists to prevent.
-# Measured (architect, 2026-10-06): at most one run waits per group. Three
-# dispatches six seconds apart gave 37455568001 (ran), 37455579254 (cancelled
-# before any job started, replaced by the third) and 37455590498 (ran). A
-# cancelled run in the list is a queued duplicate, not someone intervening.
-# The group key includes the tag, so runs for different tags never replace
-# each other.
-#
-# The prefix is a literal, never `${{ github.workflow }}` - GitHub's own
-# docs on reusable workflows say a *called* workflow sees its *caller's*
-# name there ("Reusing workflow configurations",
-# https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
-# so under `workflow_call` that expression would read "Release", not "AUR
-# Publish" - the same literal-prefix shape `store-package.yml` already
-# uses for the same reason.
-concurrency:
-  group: aur-publish-${{ inputs.tag }}
-  cancel-in-progress: false
 
 jobs:
   # ── Build, install, and lint the real package. Runs unconditionally -
@@ -207,10 +185,37 @@ jobs:
   # this environment, and the environment's own protection rules (not
   # this workflow) decide whether that requires a reviewer. Skipped
   # entirely for a dry run or a no-op. ──────────────────────────────────
+  #
+  # F175: one tag push started this workflow twice while cutting 0.181.0,
+  # and the two runs raced here, in the push itself. Queue a second run's
+  # publish behind the first instead; `cancel-in-progress: false` is
+  # deliberate - cancelling one mid-upload is the outcome this exists to
+  # prevent. Measured (architect, 2026-10-06, before the amendment below
+  # existed): at most one run waits per group. Three dispatches six
+  # seconds apart gave 37455568001 (ran), 37455579254 (cancelled before
+  # any job started, replaced by the third) and 37455590498 (ran).
+  #
+  # Amended 2026-12-30 (handoff 161, review 427): moved here, job-level,
+  # from a workflow-level `concurrency:` this file used to carry. GitHub's
+  # own docs on reusable workflows ("Reusing workflow configurations",
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)
+  # list `jobs.<job_id>.concurrency` among what a workflow_call caller may
+  # use, and say a called workflow sees its caller's name in
+  # `${{ github.workflow }}` - confirming the prefix below must stay a
+  # literal, never that expression, the same as `store-package.yml`
+  # already does - but say nothing about whether a called workflow's own
+  # workflow-level `concurrency:` is evaluated at all. Job-level
+  # concurrency carries no such doubt: it is an ordinary job property,
+  # honored the same way regardless of how the run started. Only this
+  # job needs it - two `validate` jobs racing is wasted compute, not a
+  # defect, same as a dry-run rehearsal running beside a real publish.
   publish:
     name: Publish to the AUR
     needs: validate
     if: needs.validate.outputs.push_needed == 'true' && !inputs.dry_run
+    concurrency:
+      group: aur-publish-${{ inputs.tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment: aur-publish
     steps:
