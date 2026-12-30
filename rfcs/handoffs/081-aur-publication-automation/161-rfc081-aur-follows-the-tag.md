@@ -78,3 +78,8 @@ tags (`*.*.*`) and `main`. Delete the repository-level `AUR_SSH_PRIVATE_KEY` and
    list, not just the run's conclusion.
 
 **Reply:** `.git-exclude/review-request/247b-aur-follows-the-tag-round-2.md`.
+
+**Round 2 accepted and pushed (review 429).** The concurrency group is now on the `publish` job.
+Next, the dry-run dispatch: `aur-publish.yml` from `main`, `tag=0.207.0`, `dry_run=true`.
+**Reply:** `.git-exclude/review-request/247c-dry-run.md`. Then `0.208.0`'s tag proves the
+called path.

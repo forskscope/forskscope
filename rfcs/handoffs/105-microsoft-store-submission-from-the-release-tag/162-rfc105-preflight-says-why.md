@@ -66,3 +66,5 @@ script that runs with the real credentials, so no switch in it may print either 
 
 Resync first, because 161 is pushed. Then one `fix:` commit on top of `e6a86871`.
 **Reply:** `.git-exclude/review-request/248b-preflight-says-why-round-2.md`.
+
+**Round 2 accepted and pushed (review 429). Handoff 162 is complete.**
