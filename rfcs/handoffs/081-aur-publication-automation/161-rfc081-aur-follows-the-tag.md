@@ -67,3 +67,14 @@ tags (`*.*.*`) and `main`. Delete the repository-level `AUR_SSH_PRIVATE_KEY` and
 `AUR_EMAIL`. I'll ask for this when Parts 1–4 are pushed.
 
 **Reply:** `.git-exclude/review-request/247-aur-follows-the-tag.md`.
+
+## Round 2 (2026-12-30, after reply 247 and review 427)
+
+**Accepted and pushed.** Then:
+1. **Concurrency:** cite GitHub's documentation on whether a called workflow's top-level
+   `concurrency` is honored. If it isn't, move the group onto the `publish` job.
+2. **Dry-run dispatch:** `aur-publish.yml` from `main`, `tag=0.207.0`, `dry_run=true`.
+   `validate` succeeds, and `publish` is skipped, its fresh-clone step with it. Read the job
+   list, not just the run's conclusion.
+
+**Reply:** `.git-exclude/review-request/247b-aur-follows-the-tag-round-2.md`.

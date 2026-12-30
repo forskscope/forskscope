@@ -52,3 +52,17 @@ its argv. Give a positive control: print the body, and the no-leak test must fai
 (CI). No new CI surface: the first real failure, if one ever happens, is the live check.
 
 **Reply:** `.git-exclude/review-request/248-preflight-says-why.md`.
+
+## Round 2 (2026-12-30, after reply 248 and review 428)
+
+**Held, not pushed.** `STORE_CHECK_LEAK_FOR_TEST` makes the shipped `store-check.sh` print the
+request, which holds the client secret, and the response, which holds a token. This is the
+script that runs with the real credentials, so no switch in it may print either one.
+- Remove the variable, its branch, and its line in the header.
+- Keep the positive control in `test-store-scripts.sh`: run a **patched copy** of
+  `store-check.sh` in the test's temp folder, with one added line that prints both. Assert that
+  the fake secret and the fake token appear there, so the no-leak assertions are real.
+- Everything else in reply 248 is accepted as written (review 428).
+
+Resync first, because 161 is pushed. Then one `fix:` commit on top of `e6a86871`.
+**Reply:** `.git-exclude/review-request/248b-preflight-says-why-round-2.md`.
