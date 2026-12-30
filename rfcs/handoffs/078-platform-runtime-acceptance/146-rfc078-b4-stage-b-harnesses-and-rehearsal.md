@@ -2941,3 +2941,20 @@ wrote its own manifest. That's F279's fix shown in the real app on Windows.
 row, which waits on the owner's manifest and `cargo-sources.json`.
 
 When `p07` is next changed for another reason, have it also print the batch manifest's name.
+
+## B4 is unblocked (2026-12-30)
+
+The owner's manifest (`.git-exclude/tasks/owner/flathub-draft/`) is now pinned to tag `0.207.0`
+and its `cargo-sources.json` is generated. The architect built it cleanly with Flathub's own
+builder, and its linter passes on the build and on the repository. Run the `linux-flatpak` row
+from those two files. **Don't edit them;** if something in them blocks the row, report it.
+
+Two things the architect found:
+- **`flatpak-builder --run` can't open the window.** GNOME 51's image loaders need
+  `flatpak-spawn --sandbox`, which works only for an installed app. Install the build from a
+  local repository into the user installation, run it with `flatpak run`, then uninstall it and
+  delete the remote. Record the before and after of `flatpak remotes --user` and
+  `flatpak list --user --app`.
+- **Isolate `flatpak run` with `HOME=<scratch>` plus `FLATPAK_USER_DIR` pointed at the real
+  user installation.** The app's `.var/app` folder then lands in the scratch home. Take the
+  four-folder listing before and after, as usual.

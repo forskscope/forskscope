@@ -27,11 +27,13 @@ finding's number still finds it there.
   evidence, RFC-078) and Gate E remain. See *v1 release stabilization program*.
 - **Distribution:** the AUR package is at `0.207.0` (run `52629624189`, checked by
   a fresh clone: `pkgver`, `pkgrel` 1, and the source hash). From `0.208.0` the release
-  run publishes it (RFC-081 amended 2026-12-30). The Microsoft Store has `0.206.0` (by hand). For
-  `0.207.0`, `release.yml`'s Store pre-flight was refused: the Store didn't accept the
-  credentials. The owner checks them; then the pre-flight is re-run for the same tag and
-  the submission follows (RFC-105). The Flathub submission waits for the owner's
-  manifest and `cargo-sources.json`.
+  run publishes it (RFC-081 amended 2026-12-30). The Microsoft Store has `0.206.0` (by hand).
+  `0.207.0` was submitted from the release run itself (RFC-105, submission committed after
+  the owner corrected the tenant ID); certification is Microsoft's. **Flathub: the owner
+  asked for the listing as soon as possible (2026-12-30).** The owner's manifest is pinned
+  to `0.207.0` and `cargo-sources.json` is generated (both filled at the owner's
+  direction). A clean local build with Flathub's own builder, its linter on the build and
+  the repository, and one real `flatpak run` all passed. The submission PR is the owner's.
 
 ---
 
@@ -234,7 +236,7 @@ were in `proposed/`. Nothing checks this — see **F83**.
 | 004 | Slice 8 | Editor adapter and CodeMirror bridge |
 | 010 | Post-slice-5 | Packaging, diagnostics, QA |
 | 016 | Slice 8 | Editor bridge security and contract |
-| 095 | After `0.195.0`; stage 1 (screen readers in the sandbox) is a gate | ForskScope as a Flatpak on Flathub: home folder access required, no network permission, the owner writes the manifest — **accepted 2026-10-21**; stage 1 passed (review 185); stage 2 done on `main` (review 189), shipping in `0.196.0`; **stage 3, the Flathub submission, deferred by the owner (2026-10-22)** so the one program ships first |
+| 095 | After `0.195.0`; stage 1 (screen readers in the sandbox) is a gate | ForskScope as a Flatpak on Flathub: home folder access required, no network permission, the owner writes the manifest — **accepted 2026-10-21**; stage 1 passed (review 185); stage 2 done on `main` (review 189), shipping in `0.196.0`; stage 3, the Flathub submission, was deferred by the owner (2026-10-22) so the one program ships first; **resumed by the owner 2026-12-30**: manifest and `cargo-sources.json` ready, local build, lint and run passed; the PR is the owner's |
 | 025 | Slice 8 | Editor adapter prototype and kill-switch |
 | 026 | Post-slice-3 | Cross-platform WebView compatibility |
 | 030 | Post-slice-5 | User documentation and onboarding |
