@@ -32,13 +32,33 @@ name: AUR Publish
 # push - it is the only way to rehearse this workflow without touching
 # the real AUR, and shares every step with the real path; only the final
 # push is skipped.
+#
+# Amended 2026-12-30 (RFC-081's own *Amendment, 2026-12-30*, handoff 161,
+# F277): `release.yml` now calls this workflow (`workflow_call`, beside
+# `workflow_dispatch`) on every release-tag push, with `dry_run: false` -
+# that is the normal path now. A dispatch is only for a dry-run rehearsal
+# or for retrying a publish that failed on its own run. Every `inputs.*`
+# reference below (never `github.event.inputs.*`, which is empty under
+# `workflow_call`) and the concurrency group below both work unchanged
+# under either trigger.
 
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Released tag to publish, e.g. 0.175.0"
+        required: true
+        type: string
+      dry_run:
+        description: "Validate and build only - never push to the AUR"
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       tag:
         description: "Released tag to publish, e.g. 0.175.0"
         required: true
+        type: string
       dry_run:
         description: "Validate and build only - never push to the AUR"
         type: boolean
@@ -57,8 +77,16 @@ permissions:
 # cancelled run in the list is a queued duplicate, not someone intervening.
 # The group key includes the tag, so runs for different tags never replace
 # each other.
+#
+# The prefix is a literal, never `${{ github.workflow }}` - GitHub's own
+# docs on reusable workflows say a *called* workflow sees its *caller's*
+# name there ("Reusing workflow configurations",
+# https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
+# so under `workflow_call` that expression would read "Release", not "AUR
+# Publish" - the same literal-prefix shape `store-package.yml` already
+# uses for the same reason.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.inputs.tag }}
+  group: aur-publish-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -81,7 +109,7 @@ jobs:
       # workflow for it.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ inputs.tag }}
 
       # A fresh `useradd -m` user has no sudo rights, so `makepkg
       # --syncdeps` could not install anything missing itself. Pre-install
@@ -111,7 +139,7 @@ jobs:
       - name: Prepare the real PKGBUILD (RFC-081 - hash computed here, never committed)
         id: prepare
         env:
-          RELEASE_TAG: ${{ github.event.inputs.tag }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           bash packaging/linux/aur-publish.sh "$GITHUB_WORKSPACE/aur-work"
           PREPARED="$GITHUB_WORKSPACE/aur-work/PKGBUILD"
@@ -182,7 +210,7 @@ jobs:
   publish:
     name: Publish to the AUR
     needs: validate
-    if: needs.validate.outputs.push_needed == 'true' && github.event.inputs.dry_run == 'false'
+    if: needs.validate.outputs.push_needed == 'true' && !inputs.dry_run
     runs-on: ubuntu-latest
     environment: aur-publish
     steps:
@@ -199,9 +227,11 @@ jobs:
       # repository-level secret of the same name, so this works unchanged
       # if the credential is ever moved into the environment instead.
       - name: Configure the AUR SSH credential
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           install -dm700 "$HOME/.ssh"
-          printf '%s\n' "${{ secrets.AUR_SSH_PRIVATE_KEY }}" > "$HOME/.ssh/aur_ed25519"
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$HOME/.ssh/aur_ed25519"
           chmod 600 "$HOME/.ssh/aur_ed25519"
           # Pinned, not fetched at runtime: aur.archlinux.org's published
           # host key, confirmed live against the real host before this
@@ -220,3 +250,30 @@ jobs:
           git -c user.name="forskscope-ci" -c user.email="ci@users.noreply.github.com" \
             commit -m "${{ needs.validate.outputs.target_pkgver }}-${{ needs.validate.outputs.target_pkgrel }}"
           git push
+
+      # Handoff 161 (RFC-081 amendment): the push above succeeding over
+      # SSH is not proof the AUR now serves it - read it back from a
+      # second, independent clone, the same anonymous-HTTPS read
+      # `aur-publish.sh` already uses for the no-op check, never the SSH
+      # connection or working tree this job just wrote.
+      - name: Verify the push, from a fresh clone
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          git clone --depth 1 https://aur.archlinux.org/forskscope.git aur-verify
+          PUSHED_SRCINFO="$GITHUB_WORKSPACE/aur-work/.SRCINFO"
+          CLONED_SRCINFO="$GITHUB_WORKSPACE/aur-verify/.SRCINFO"
+          cloned_pkgver="$(awk -F' = ' '/^\tpkgver = /{print $2; exit}' "$CLONED_SRCINFO")"
+          if [ "$cloned_pkgver" != "$RELEASE_TAG" ]; then
+            echo "::error::fresh clone's .SRCINFO has pkgver '$cloned_pkgver', expected the released tag '$RELEASE_TAG'"
+            exit 1
+          fi
+          pushed_hashes="$(grep '^	sha256sums' "$PUSHED_SRCINFO" | sort)"
+          cloned_hashes="$(grep '^	sha256sums' "$CLONED_SRCINFO" | sort)"
+          if [ "$pushed_hashes" != "$cloned_hashes" ]; then
+            echo "::error::fresh clone's .SRCINFO sha256sums differ from what this job pushed"
+            echo "pushed: $pushed_hashes"
+            echo "cloned: $cloned_hashes"
+            exit 1
+          fi
+          echo "fresh clone confirms pkgver=$cloned_pkgver and the pushed sha256sums"

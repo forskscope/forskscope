@@ -688,6 +688,11 @@ jobs:
       # The run page is where someone looks after tagging, so it carries what is
       # left to do - now an explicit dispatch of each distribution workflow,
       # not a broken automatic one (F147/F156/F158, handoff 061).
+      #
+      # Amended 2026-12-30 (RFC-081's own *Amendment, 2026-12-30*, handoff
+      # 161, F277): the AUR publish is no longer a thing to dispatch - this
+      # run's own `aur-publish` job (below) does it, on the same tag, right
+      # after this step. What's left to say is only how to retry it.
       - name: Say what is left to do
         env:
           VER: ${{ github.ref_name }}
@@ -700,17 +705,16 @@ jobs:
             echo
             echo "- Release: ${URL}"
             echo
-            echo "### Distribution is a separate, explicit step"
+            echo "### Distribution is automatic"
             echo
-            echo "Publishing this release did not start the AUR publish - it is"
-            echo "dispatched by hand, every time, so a person always decides"
-            echo "when it reaches the outside world:"
+            echo "**AUR:** this run's own \"Publish to the AUR\" job (below) publishes it"
+            echo "on this same tag. If that job failed, this release is still published:"
+            echo "re-run it (Re-run failed jobs), or dispatch \`aur-publish.yml\` for"
+            echo "\`${VER}\`:"
             echo
             echo "\`\`\`sh"
             echo "gh workflow run aur-publish.yml -f tag=${VER} -f dry_run=false"
             echo "\`\`\`"
-            echo
-            echo "See the maintainer release guide for the dry-run rehearsal."
             echo
             if [ "$STORE_PUBLISH" = true ]; then
               echo "**Microsoft Store:** submission is automatic on this tag (RFC-105)."
@@ -729,3 +733,22 @@ jobs:
               echo "cause and dispatch \`store-package.yml\` for ${VER}."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── AUR publication (RFC-081, amended 2026-12-30) ───────────────────────────
+  # The owner authorizes a release's tag and its publication together
+  # (amendment, 2026-12-30) - publication includes the AUR, as it already
+  # includes the Microsoft Store (RFC-105). `needs: release` so a failed
+  # release (an empty CHANGELOG section, a missing asset) never reaches the
+  # AUR; a failed AUR job, in turn, never touches the release, which is
+  # already published. No `secrets: inherit` - the called workflow's own
+  # `publish` job's `environment: aur-publish` is what supplies the key.
+  aur-publish:
+    name: Publish to the AUR
+    needs: release
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/aur-publish.yml
+    with:
+      tag: ${{ github.ref_name }}
+      dry_run: false

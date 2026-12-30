@@ -22,7 +22,7 @@
 //!   cargo xtask crate-boundaries — verify forskscope-compare/-report never write a file or spawn a process, and every crate's dependency graph matches RFC-093 §1's table
 //!   cargo xtask json-schema  — verify forskscope compare --format json's output against docs/schemas/forskscope.comparison.v1.json (RFC-094 §3, RFC-096 §5)
 //!   cargo xtask metainfo-release <tag> — verify the AppStream metainfo's first <release> entry names <tag> (RFC-095 §5, review 189 §3)
-//!   cargo xtask release-workflow — verify release.yml's Microsoft Store jobs hold every RFC-105 §6 structural rule (no YAML parser; see release_workflow.rs)
+//!   cargo xtask release-workflow — verify release.yml's Microsoft Store and aur-publish jobs, and aur-publish.yml's own publish job, hold every RFC-105 §6 / RFC-081 structural rule (no YAML parser; see release_workflow.rs)
 //!   cargo xtask store-key-expiry [YYYY-MM-DD] — verify the microsoft-store credential is not within 30 days of its recorded expiry (RFC-105 §5); the date defaults to today, UTC
 //!   cargo xtask layout-check [--release] [--out-dir <dir>] — RFC-098 stage A (handoff 101): build and run the layout-probe, report overflow/clipped-text findings and per-measurement cost
 //!

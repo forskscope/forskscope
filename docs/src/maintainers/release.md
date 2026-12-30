@@ -310,158 +310,58 @@ What that means for a maintainer:
    > invisible on the repository front page and `releases/latest` does not
    > resolve to one, so releases were being missed.
    >
-   > **The gate moved rather than disappeared (F147/F158, handoff 061).**
-   > `aur-publish.yml` no longer triggers on this release existing — it has no
-   > `release:` trigger at all, and F158 found that a `GITHUB_TOKEN`-authored
-   > publish event never started it in the first place, so there was nothing
-   > actually guarding this. It now runs only on an explicit
-   > `workflow_dispatch`: see step 5 below. The gate is on distribution, not
-   > visibility — exactly the trade this paragraph used to say still needed
-   > making. The Microsoft Store has no such gate to keep: nothing submits to
-   > it automatically, and the maintainer uploads the package (step 6).
-5. **Publish to the AUR by dispatching `.github/workflows/aur-publish.yml`
-   yourself** (RFC-081) — publishing the release above does not start it
-   (F147/F158, handoff 061):
+   > **The gate moved, then moved again (F147/F158, handoff 061; amended
+   > 2026-12-30, handoff 161, F277).** `aur-publish.yml` has no `release:`
+   > trigger — F158 found that a `GITHUB_TOKEN`-authored publish event never
+   > started a workflow run in the first place, so a trigger on the release
+   > existing never actually guarded anything. For a time the gate was an
+   > explicit `workflow_dispatch` of `aur-publish.yml`, separate from the
+   > release itself. **The owner asked that this be automated too, on
+   > 2026-12-30** ("I do not want to run it manually at every release"): the
+   > gate is now the tag push alone, same as the Microsoft Store (RFC-105) —
+   > `release.yml`'s own "Publish to the AUR" job (step 5 below) calls
+   > `aur-publish.yml` on every release tag, right after this step. A
+   > dispatch still exists, for a dry-run rehearsal or a retry.
+5. **The AUR publish is automatic** (RFC-081, amended 2026-12-30). `release.yml`'s
+   own "Publish to the AUR" job calls `aur-publish.yml` on this same tag, right
+   after the release is created above, with `dry_run: false`. There is nothing
+   to dispatch for a normal release.
+
+   A dispatch of `aur-publish.yml` itself is for a dry-run rehearsal, or for
+   retrying a publish that failed on its own run:
 
    ```sh
-   gh workflow run aur-publish.yml -f tag=${VER} -f dry_run=false
+   gh workflow run aur-publish.yml -f tag=${VER} -f dry_run=false   # retry
+   gh workflow run aur-publish.yml -f tag=${VER} -f dry_run=true    # rehearsal (default)
    ```
 
-   **Rehearse first if in doubt**: the same command with `dry_run=true` (the
-   default) runs every check below and stops before the push. The `validate`
-   job checks out `packaging/linux/PKGBUILD` as it existed at the tag (not
-   whatever `main` has moved to since — the post-release bump usually lands
-   within minutes of the tag being pushed), computes the real source hash from
-   the tag's own GitHub archive, and refuses to proceed if `pkgver` does not
-   match the release or `pkgrel` is not `1`. Only then does it build the
-   package (`makepkg --syncdeps`), install it (`pacman -U`), and run `namcap`
-   on both the recipe and the built package — the same check that would have
-   caught F81's missing `xdotool` `depends` entry, which three hand-published
+   Either way, the `validate` job checks out `packaging/linux/PKGBUILD` as it
+   existed at the tag (not whatever `main` has moved to since — the post-release
+   bump usually lands within minutes of the tag being pushed), computes the real
+   source hash from the tag's own GitHub archive, and refuses to proceed if
+   `pkgver` does not match the release or `pkgrel` is not `1`. Only then does it
+   build the package (`makepkg --syncdeps`), install it (`pacman -U`), and run
+   `namcap` on both the recipe and the built package — the same check that would
+   have caught F81's missing `xdotool` `depends` entry, which three hand-published
    releases did not. A failure at any of these steps leaves the AUR untouched.
-   Watch it run under the "AUR Publish" workflow in the Actions tab, or check
-   the [`forskscope` AUR page](https://aur.archlinux.org/packages/forskscope)
+   After a real (non-dry-run) push, the `publish` job clones the AUR fresh and
+   checks that `.SRCINFO` shows this `pkgver` and the `sha256sums` it just pushed
+   — a failure there means the push itself didn't land as the job expected, not
+   that validation was wrong.
+
+   Watch it run under the "AUR Publish" workflow in the Actions tab — as part of
+   this release's own run, or a separate dispatch — or check the
+   [`forskscope` AUR page](https://aur.archlinux.org/packages/forskscope)
    directly. A scheduled check (`audit.yml`) reports if the AUR ever falls
    behind the latest release — it would have caught the three-release drift
    between `0.170.1` and `0.173.0` on its first run.
 
-   ### Pushing to the AUR by hand
-
-   **Why this is here.** This is the fallback for when the workflow above
-   fails for some other reason — a GitHub outage, a changed AUR host key, a
-   new validation failure worth looking at by hand before retrying — not the
-   expected path. (It was the *only* path through F147: `publish` read
-   `secrets.AUR_SSH_KEY`, a name defined in no scope, and the artifact it
-   downloaded never contained `.SRCINFO`, because `actions/upload-artifact`
-   defaults to `include-hidden-files: false` and the file begins with a dot.
-   Both are fixed.) **The validation is not wasted** — `validate` still
-   builds, installs and `namcap`s the package in an Arch container, which is
-   the part that protects the AUR, and the recipe pushed below is the one it
-   validated.
-
-   > **These blocks are POSIX shell.** If your login shell is `fish`, as this
-   > project's maintainer's is, start one first — `bash` — and run them there.
-   > `VAR=value`, `${VAR}`, `if … then … fi` and `unset` all differ in fish, and
-   > the variables set in step 1 are used by every later step, so they have to
-   > share one shell session.
-
-   Everything below happens inside one throwaway directory, so the last step
-   removes every trace in one command. Run the stages in order and look at the
-   output between them — the push reaches a public registry and is not worth
-   pasting blind.
-
-   **1 — collect the validated recipe.**
-
-   ```sh
-   VER=0.174.0                                   # the version you just published
-   WORK=$(mktemp -d)                             # never empty, so step 6 is safe
-   RUN=$(gh run list --workflow=aur-publish.yml --limit 1 --json databaseId \
-         --jq '.[0].databaseId')
-
-   gh run download "$RUN" -n aur-recipe -D "$WORK"
-   ```
-
-   Use the run whose `publish` job failed: its `validate` job passed, so its
-   recipe is the validated one. **`aur-recipe` is a workflow artifact, not a release asset** — it
-   is not attached to the GitHub Release and will not appear there. In a browser
-   it is at the bottom of the run's summary page, under *Artifacts*.
-
-   **2 — regenerate the file the artifact cannot carry, and check it.**
-
-   ```sh
-   cd "$WORK"
-   makepkg --printsrcinfo > .SRCINFO
-
-   curl -sL -o "$WORK/tag.tar.gz" \
-     "https://github.com/forskscope/forskscope/archive/refs/tags/${VER}.tar.gz"
-
-   grep -E '^(pkgver|pkgrel)=' PKGBUILD
-   if [ "$(sha256sum "$WORK/tag.tar.gz" | cut -d' ' -f1)" \
-        = "$(grep -oP "(?<=sha256sums=\(')[0-9a-f]{64}" PKGBUILD)" ]; then
-       echo "source hash matches the published tag"
-   else
-       echo "HASH MISMATCH - do not push"
-   fi
-   ```
-
-   `pkgver` must equal the release and `pkgrel` must be `1`. The hash is compared
-   rather than printed for you to match by eye, because two 64-character strings
-   are exactly what an eye skips.
-
-   **3 — look at what you are about to publish.**
-
-   ```sh
-   cat "$WORK/PKGBUILD" "$WORK/.SRCINFO"
-   ```
-
-   **4 — push, and only these two files.**
-
-   ```sh
-   git clone ssh://aur@aur.archlinux.org/forskscope.git "$WORK/aur"
-   cp "$WORK/PKGBUILD" "$WORK/.SRCINFO" "$WORK/aur/"
-   git -C "$WORK/aur" add PKGBUILD .SRCINFO
-   git -C "$WORK/aur" commit -m "${VER}-1"
-   git -C "$WORK/aur" push
-   ```
-
-   **5 — confirm it landed.** Two caches sit between a successful push and what
-   you see, and **both will show you the previous version**:
-
-   - the **RPC listing** (`rpc/v5/info`) rebuilds on a delay — do not use it here;
-   - and **cgit itself serves a cached page** for a short while after a push.
-
-   So read the package's git state with a cache-busting parameter that is
-   **different on every invocation** — `$(date +%s%N)`, not a literal:
-
-   ```sh
-   curl -s "https://aur.archlinux.org/cgit/aur.git/plain/.SRCINFO?h=forskscope&_=$(date +%s%N)" \
-     | head -4
-   ```
-
-   **A fixed buster gets cached like any other URL.** This step first shipped with
-   `&_=1`, and the very next release's confirmation returned the previous `pkgver`
-   anyway — because `&_=1` had already been fetched during the *previous* release's
-   confirmation, so it had a cache entry of its own. A unique value per call is the
-   whole point; a constant one just moves the cache key.
-
-   Observed across the `0.177.0`, `0.178.0` and `0.179.0` publishes, each with the
-   workflow reporting success on both jobs.
-
-   **6 — clean up.** The clone, the downloaded archive and the recipe all live
-   under `$WORK`, so one command removes them:
-
-   ```sh
-   rm -rf "$WORK" && unset WORK RUN VER
-   ```
-
-   Run it from outside that directory — `cd ~` first if step 2's `cd` left you
-   inside it. If the shell has been closed since, `mktemp -d` paths live under
-   `/tmp` and go on the next reboot regardless.
-
-   **If every dispatch above is skipped, nothing fails loudly until the next
-   day.** The AUR simply stays on the previous version — it sat three
-   releases behind between `0.170.1` and `0.173.0` for exactly that reason,
-   with nothing reporting it at the time. `audit.yml`'s scheduled check now
-   catches this within a day either way (F147).
+   **If the AUR job fails,** the release itself is still published: re-run the
+   job (`gh run rerun <run-id> --failed`, on the release's own run) or dispatch
+   `aur-publish.yml` for `${VER}` as above. Nothing fails loudly on its own if
+   both are skipped — the AUR simply stays on the previous version, as it did
+   for three releases between `0.170.1` and `0.173.0` before `audit.yml`'s
+   scheduled check existed to catch it within a day (F147).
 6. **Download the Microsoft Store package `release.yml` built, and upload it
    yourself** (RFC-079, amended 2026-12-07). `release.yml`'s "Microsoft Store
    package" job builds and validates the MSIX on every tag and keeps it as a

@@ -414,7 +414,7 @@ substitute a build. Checked 2026-09-24.
 | GitHub release, Windows zip | `forskscope.exe` in a zip. **No signing step exists in any workflow** (no `signtool`, GPG, cosign or attestation anywhere under `.github/`). | Only the release's own digest. |
 | GitHub release, macOS DMG | Not signed with an Apple Developer ID and not notarized (`installation.md`). | Only the release's own digest. |
 | GitHub release, Linux tarball | Unsigned. | Only the release's own digest. |
-| AUR | A `PKGBUILD` (and `.SRCINFO`) pushed by `aur-publish.yml`. `sha256sums=('SKIP')` in the repository; the real source hash is computed at publish time from GitHub's own archive of the tag. | The workflow, then the AUR account holding the SSH key. |
+| AUR | A `PKGBUILD` (and `.SRCINFO`) pushed by `aur-publish.yml`, automatically on the release tag (RFC-081, amended 2026-12-30). `sha256sums=('SKIP')` in the repository; the real source hash is computed at publish time from GitHub's own archive of the tag. | The workflow, then the AUR account holding the SSH key; the push is read back from a fresh, independent clone before the job succeeds (handoff 161). |
 
 **Controls:**
 - **`release.yml` publishes the release directly** (`draft: false`, F156), after
@@ -422,14 +422,22 @@ substitute a build. Checked 2026-09-24.
   - `cargo audit` on the day of the tag, which stopped the first `0.191.0` tag;
   - the Linux binary's exact 16-library list (F179/F180);
   - the duplicate-run guard (F175).
-- **The AUR and the Store receive a release only by an explicit
-  `workflow_dispatch`,** never on a tag or a release event (F147/F158). The owner
-  authorizes each dispatch.
+- **The Store receives a release only by an explicit `workflow_dispatch` or
+  manual upload,** never automatically unless `STORE_PUBLISH` is set (F147/F158;
+  RFC-105). The owner authorizes each one.
+- **The AUR receives a release automatically, on the release tag itself**
+  (RFC-081, amended 2026-12-30, F277) — `release.yml`'s own job calls
+  `aur-publish.yml` right after the release is created, with `dry_run: false`.
+  A `workflow_dispatch` of `aur-publish.yml` still exists, for a dry-run
+  rehearsal or a retry; it is no longer the only path, as F147/F158 made it.
 - **A published version is immutable by policy** (`release.md`).
-- The AUR key lives in the `aur-publish` GitHub Environment; only `PKGBUILD` and
-  a regenerated `.SRCINFO` are pushed, after the package has been built,
-  installed and run through `namcap`; the AUR host key is pinned in the
-  workflow, not fetched.
+- The AUR key lives in the `aur-publish` GitHub Environment (before
+  `0.208.0`, the owner moves it there from the repository level and sets the
+  environment's deployment rule to admit only a release tag (`*.*.*`) or
+  `main`, F277) — no other branch or workflow will be able to reach it even if
+  it referenced the environment. Only `PKGBUILD` and a regenerated `.SRCINFO`
+  are pushed, after the package has been built, installed and run through
+  `namcap`; the AUR host key is pinned in the workflow, not fetched.
 - **Each release includes `SHA256SUMS`** for its three files (F181, since
   0.187.0), and the release notes say how to check a download against it.
 - **GitHub also computes each asset's digest on upload** (`gh release view <tag>

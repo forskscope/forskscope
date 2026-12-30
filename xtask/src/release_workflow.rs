@@ -1,14 +1,17 @@
-//! RFC-105 §6: `cargo xtask release-workflow` — verifies the structural
-//! rules `release.yml`'s two new Microsoft Store jobs (`store-check`,
-//! `store-submit`) must hold, since nothing proves them on a real run
-//! before the first tag (no CI run of this task's own may name the
-//! `microsoft-store` environment). A plain text search, not a YAML
-//! parser — the same call `rfc_sync.rs` and `metainfo_release.rs` make
-//! for their own structured-but-simple inputs (DEC-005).
+//! RFC-105 §6 / RFC-081 (handoff 161, F277): `cargo xtask release-workflow`
+//! — verifies the structural rules `release.yml`'s Microsoft Store jobs
+//! (`store-check`, `store-submit`) and its `aur-publish` job must hold,
+//! since nothing proves them on a real run before the first tag (no CI
+//! run of this task's own may name the `microsoft-store`/`aur-publish`
+//! environments). A plain text search, not a YAML parser — the same call
+//! `rfc_sync.rs` and `metainfo_release.rs` make for their own
+//! structured-but-simple inputs (DEC-005).
 //!
 //! Every violation found is reported, not just the first. `check()` is
 //! the pure function a test calls against a string, so a mutation test
 //! can assert each rule is caught without re-reading a file from disk.
+//! `check_aur_publish_file()` is the same shape for `aur-publish.yml`
+//! itself, which `release.yml`'s `aur-publish` job calls.
 
 use std::fs;
 use std::path::Path;
@@ -19,6 +22,15 @@ const WORKFLOWS_RELATIVE_DIR: &str = ".github/workflows";
 const STORE_JOBS: [&str; 2] = ["store-check", "store-submit"];
 const EXPECTED_IF: &str = "if: ${{ vars.STORE_PUBLISH == 'true' && github.event_name == 'push' && github.ref_type == 'tag' }}";
 const EXPECTED_SUBMIT_NEEDS: &str = "needs: [preflight, store, store-check, release]";
+
+const AUR_JOB: &str = "aur-publish";
+const EXPECTED_AUR_NEEDS: &str = "needs: release";
+const EXPECTED_AUR_IF: &str = "if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}";
+const EXPECTED_AUR_USES: &str = "uses: ./.github/workflows/aur-publish.yml";
+
+const AUR_PUBLISH_FILE: &str = "aur-publish.yml";
+const AUR_PUBLISH_JOB: &str = "publish";
+const EXPECTED_AUR_PUBLISH_ENV: &str = "environment: aur-publish";
 
 pub fn run(root: &Path) {
     let path = root.join(RELEASE_WORKFLOW_RELATIVE_PATH);
@@ -50,17 +62,24 @@ pub fn run(root: &Path) {
         .collect();
     violations.extend(check_other_workflows(&other_refs));
 
+    match others.iter().find(|(n, _)| n.as_str() == AUR_PUBLISH_FILE) {
+        Some((_, content)) => violations.extend(check_aur_publish_file(content)),
+        None => violations.push(format!(
+            "{AUR_PUBLISH_FILE} was not found in {WORKFLOWS_RELATIVE_DIR}"
+        )),
+    }
+
     if !violations.is_empty() {
         for v in &violations {
             eprintln!("::error::release-workflow: {v}");
         }
         eprintln!(
-            "::error::release-workflow: {} RFC-105 §6 rule(s) violated",
+            "::error::release-workflow: {} RFC-105 §6 / RFC-081 rule(s) violated",
             violations.len(),
         );
         process::exit(1);
     }
-    println!("release-workflow: every RFC-105 §6 structural rule holds");
+    println!("release-workflow: every RFC-105 §6 / RFC-081 structural rule holds");
 }
 
 /// RFC-105 §6 (review 402 finding 3): `microsoft-store` is named only
@@ -68,6 +87,39 @@ pub fn run(root: &Path) {
 /// `.github/workflows/*.yml` file. `files` is `(file name, content)` for
 /// every such file, so a test can mutate one pure string without
 /// touching disk.
+/// RFC-081 (handoff 161, F277): `aur-publish.yml`'s own `publish` job
+/// keeps `environment: aur-publish` - the actual credential boundary
+/// (the secret is available only to a job that references it) - and
+/// nothing in the file uses `secrets: inherit`, which would bypass that
+/// boundary by handing every secret the caller holds to this workflow.
+pub fn check_aur_publish_file(content: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    let lines: Vec<&str> = content.lines().collect();
+    let jobs = find_jobs(&lines);
+    match jobs.iter().find(|j| j.name == AUR_PUBLISH_JOB) {
+        Some(job) => {
+            let block = job_text(&lines, job);
+            let steps_at = block.find("\n  steps:").unwrap_or(block.len());
+            let job_level = &block[..steps_at];
+            if !job_level
+                .lines()
+                .any(|l| l.trim() == EXPECTED_AUR_PUBLISH_ENV)
+            {
+                v.push(format!(
+                    "{AUR_PUBLISH_FILE}'s '{AUR_PUBLISH_JOB}' job has no `{EXPECTED_AUR_PUBLISH_ENV}`"
+                ));
+            }
+        }
+        None => v.push(format!(
+            "{AUR_PUBLISH_FILE} has no job named '{AUR_PUBLISH_JOB}'"
+        )),
+    }
+    if without_comment_lines(content).contains("secrets: inherit") {
+        v.push(format!("{AUR_PUBLISH_FILE} uses `secrets: inherit`"));
+    }
+    v
+}
+
 pub fn check_other_workflows(files: &[(&str, &str)]) -> Vec<String> {
     let mut v = Vec::new();
     for (name, content) in files {
@@ -307,6 +359,39 @@ pub fn check(text: &str) -> Vec<String> {
         }
     }
 
+    // ── RFC-081 (handoff 161, F277): the `aur-publish` job calls
+    // aur-publish.yml on every release-tag push, instead of a person
+    // dispatching it afterward. ─────────────────────────────────────────
+    match jobs.iter().find(|j| j.name == AUR_JOB) {
+        Some(job) => {
+            let block = job_text(&lines, job);
+            let steps_at = block.find("\n  steps:").unwrap_or(block.len());
+            let job_level = &block[..steps_at];
+
+            if !job_level.lines().any(|l| l.trim() == EXPECTED_AUR_NEEDS) {
+                v.push(format!("job '{AUR_JOB}' has no `{EXPECTED_AUR_NEEDS}`"));
+            }
+            if !job_level.lines().any(|l| l.trim() == EXPECTED_AUR_IF) {
+                v.push(format!(
+                    "job '{AUR_JOB}' has no job-level `{EXPECTED_AUR_IF}`"
+                ));
+            }
+            if !job_level.lines().any(|l| l.trim() == EXPECTED_AUR_USES) {
+                v.push(format!("job '{AUR_JOB}' has no `{EXPECTED_AUR_USES}`"));
+            }
+            if !job_level.lines().any(|l| l.trim() == "dry_run: false") {
+                v.push(format!("job '{AUR_JOB}' does not pass `dry_run: false`"));
+            }
+            if !block.contains("contents: read") {
+                v.push(format!("job '{AUR_JOB}' does not declare `contents: read`"));
+            }
+            if without_comment_lines(&block).contains("secrets: inherit") {
+                v.push(format!("job '{AUR_JOB}' uses `secrets: inherit`"));
+            }
+        }
+        None => v.push(format!("no job named '{AUR_JOB}' was found")),
+    }
+
     // Rule (review 402 finding 3): no job in this file exists only to
     // approve the Store jobs - RFC-105's three gates (the repository
     // variable, the environment's own deployment rule, this file's own
@@ -477,8 +562,34 @@ mod tests {
              \x20   runs-on: ubuntu-latest\n\
              \x20   needs: [linux, macos, windows]\n\
              \x20   steps:\n\
-             \x20     - run: echo bye\n"
+             \x20     - run: echo bye\n\
+             \n\
+             \x20 aur-publish:\n\
+             \x20   name: Publish to the AUR\n\
+             \x20   {EXPECTED_AUR_NEEDS}\n\
+             \x20   {EXPECTED_AUR_IF}\n\
+             \x20   permissions:\n\
+             \x20     contents: read\n\
+             \x20   {EXPECTED_AUR_USES}\n\
+             \x20   with:\n\
+             \x20     tag: ${{{{ github.ref_name }}}}\n\
+             \x20     dry_run: false\n"
         )
+    }
+
+    fn aur_publish_good_fixture() -> String {
+        "jobs:\n\
+         \x20 validate:\n\
+         \x20   runs-on: ubuntu-latest\n\
+         \x20   steps:\n\
+         \x20     - run: echo hi\n\
+         \n\
+         \x20 publish:\n\
+         \x20   needs: validate\n\
+         \x20   environment: aur-publish\n\
+         \x20   steps:\n\
+         \x20     - run: echo bye\n"
+            .to_string()
     }
 
     #[test]
@@ -680,6 +791,143 @@ mod tests {
             violations
                 .iter()
                 .any(|v| v.contains("no job named 'store-check'"))
+        );
+    }
+
+    // ── RFC-081 (handoff 161, F277): the aur-publish job in release.yml ──
+
+    #[test]
+    fn missing_aur_publish_job_is_caught() {
+        let fixture = good_fixture().replace("aur-publish:", "aur-publish-renamed:");
+        let violations = check(&fixture);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("no job named 'aur-publish'")),
+            "{violations:#?}"
+        );
+    }
+
+    mutation_test!(
+        aur_job_wrong_needs_is_caught,
+        EXPECTED_AUR_NEEDS,
+        "needs: preflight",
+        "has no `needs: release`"
+    );
+
+    mutation_test!(
+        aur_job_missing_tag_if_is_caught,
+        EXPECTED_AUR_IF,
+        "if: ${{ always() }}",
+        "has no job-level"
+    );
+
+    mutation_test!(
+        aur_job_wrong_uses_is_caught,
+        EXPECTED_AUR_USES,
+        "uses: ./.github/workflows/store-package.yml",
+        "has no `uses: ./.github/workflows/aur-publish.yml`"
+    );
+
+    mutation_test!(
+        aur_job_missing_dry_run_false_is_caught,
+        "    dry_run: false\n",
+        "    dry_run: true\n",
+        "does not pass `dry_run: false`"
+    );
+
+    // Line-based, not a hand-counted whitespace substring: `contents: read`
+    // appears (at different indentation) in the Store jobs too, so only
+    // the *last* match - the aur-publish job's own, appended last in
+    // `good_fixture` - is removed.
+    #[test]
+    fn aur_job_missing_contents_read_is_caught() {
+        let fixture_owned = good_fixture();
+        let mut lines: Vec<&str> = fixture_owned.lines().collect();
+        let idx = lines
+            .iter()
+            .rposition(|l| l.trim() == "contents: read")
+            .expect("fixture has a 'contents: read' line");
+        lines.remove(idx);
+        let fixture = lines.join("\n") + "\n";
+        assert_ne!(fixture, fixture_owned);
+        let violations = check(&fixture);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("job 'aur-publish' does not declare `contents: read`")),
+            "{violations:#?}"
+        );
+    }
+
+    // The check is a plain substring search (`without_comment_lines(&block)
+    // .contains(...)`), not a trimmed-line match, so indentation doesn't
+    // matter - insert the line right after the job header, found by line
+    // index rather than a hand-counted whitespace prefix.
+    #[test]
+    fn aur_job_secrets_inherit_is_caught() {
+        let fixture_owned = good_fixture();
+        let mut lines: Vec<&str> = fixture_owned.lines().collect();
+        let idx = lines
+            .iter()
+            .position(|l| l.trim() == "aur-publish:")
+            .expect("fixture has an aur-publish job");
+        lines.insert(idx + 1, "    secrets: inherit");
+        let fixture = lines.join("\n") + "\n";
+        assert_ne!(fixture, fixture_owned);
+        let violations = check(&fixture);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("job 'aur-publish' uses `secrets: inherit`")),
+            "{violations:#?}"
+        );
+    }
+
+    // ── RFC-081 (handoff 161, F277): aur-publish.yml's own publish job ───
+
+    #[test]
+    fn aur_publish_good_fixture_has_no_violations() {
+        let violations = check_aur_publish_file(&aur_publish_good_fixture());
+        assert!(violations.is_empty(), "{violations:#?}");
+    }
+
+    #[test]
+    fn aur_publish_missing_publish_job_is_caught() {
+        let fixture = aur_publish_good_fixture().replace("publish:", "publish-renamed:");
+        let violations = check_aur_publish_file(&fixture);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("no job named 'publish'")),
+            "{violations:#?}"
+        );
+    }
+
+    #[test]
+    fn aur_publish_missing_environment_is_caught() {
+        let fixture = aur_publish_good_fixture().replace("environment: aur-publish\n", "");
+        assert_ne!(fixture, aur_publish_good_fixture());
+        let violations = check_aur_publish_file(&fixture);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("has no `environment: aur-publish`")),
+            "{violations:#?}"
+        );
+    }
+
+    #[test]
+    fn aur_publish_secrets_inherit_is_caught() {
+        let fixture =
+            aur_publish_good_fixture().replacen("jobs:\n", "jobs:\nsecrets: inherit\n", 1);
+        assert_ne!(fixture, aur_publish_good_fixture());
+        let violations = check_aur_publish_file(&fixture);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("aur-publish.yml uses `secrets: inherit`")),
+            "{violations:#?}"
         );
     }
 }
