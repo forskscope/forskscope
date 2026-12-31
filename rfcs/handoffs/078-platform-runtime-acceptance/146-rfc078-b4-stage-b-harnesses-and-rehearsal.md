@@ -3028,3 +3028,6 @@ Record the dialog's text and buttons, and keep the evidence until the review.
 3. Delete the scratch tree only after review 435.
 
 **Reply:** `.git-exclude/review-request/235bx-b4-flatpak-round-8.md`.
+
+**Round 8 accepted (review 435). The B4 `linux-flatpak` unit is complete.** The record is
+`81995c39`. F281's fix moved to handoff 163. Delete `.git-exclude/tmp/b4-flatpak/`.

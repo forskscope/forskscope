@@ -199,6 +199,7 @@ RFC design decisions. This list is every file under `handoffs/`.
 - [RFC-079 amended: build the MSIX on every release, submit by hand (handoff 140)](./handoffs/079-microsoft-store-submission-automation/140-rfc079-build-the-msix-on-every-release.md)
 - [RFC-105, Store submission from the release tag (handoff 157)](./handoffs/105-microsoft-store-submission-from-the-release-tag/157-rfc105-store-submission-from-the-release-tag.md)
 - [RFC-105: the Store pre-flight says why it was refused (handoff 162)](./handoffs/105-microsoft-store-submission-from-the-release-tag/162-rfc105-preflight-says-why.md)
+- [RFC-096: F281, a launch whose files weren't found says so (handoff 163)](./handoffs/096-one-program-the-app-and-its-commands/163-rfc096-f281-two-paths-not-found.md)
 - [RFC-080 tier 1 (handoff 039)](./handoffs/080-explorer-tiered-directory-comparison/039-rfc080-tier1.md)
 - [RFC-080 file row size cap (handoff 056)](./handoffs/080-explorer-tiered-directory-comparison/056-file-row-size-cap.md)
 - [RFC-080 tier 2 (handoff 060)](./handoffs/080-explorer-tiered-directory-comparison/060-rfc080-tier2.md)

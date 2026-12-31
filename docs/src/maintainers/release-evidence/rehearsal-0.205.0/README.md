@@ -456,8 +456,8 @@ with the sandbox layered on top (handoff 146, "B4 is unblocked
 **F280 — not a defect, a claims correction.** The held `git-integration.md`
 text (`670fbdc7^`) said a file reached through `--file-forwarding` always
 gets no backup. A file inside the Flatpak's granted home folder isn't
-actually forwarded through the document portal — only the piece of it
-outside the home folder is — so it behaves like an ordinary file: backed
+actually forwarded through the document portal — only a file outside it
+is — so it behaves like an ordinary file: backed
 up, no warning. A file placed outside every home folder *is* portal-
 forwarded, and that case does show no backup and the warning, exactly as
 documented. The guide's claim is rescoped to say so; closed, no code
