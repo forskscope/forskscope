@@ -560,6 +560,9 @@ release adds no decision; it only adds a way to forget one (`0.205.0` never reac
    `main` only. They also delete the repository-level copy and `AUR_EMAIL`, which no workflow
    reads. The step reads the key through `env:`, never as `${{ }}` text inside `run:`. No
    `secrets: inherit`.
+   *Done 2026-12-31, tighter than written:* the environment admits release tags only, not
+   `main`. Nothing is lost: a rehearsal never reaches the publish job, and a retry is
+   dispatched from the tag (`--ref <tag>`, item 5).
 4. **Checked after the push:** a fresh clone of the AUR repository must show `.SRCINFO`
    with this `pkgver` and the source hash the job computed. Then the job succeeds.
 5. **A failed AUR job doesn't touch the release,** which is already published. Rerun the job, or

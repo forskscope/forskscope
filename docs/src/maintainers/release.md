@@ -328,10 +328,14 @@ What that means for a maintainer:
    to dispatch for a normal release.
 
    A dispatch of `aur-publish.yml` itself is for a dry-run rehearsal, or for
-   retrying a publish that failed on its own run:
+   retrying a publish that failed on its own run. A retry must run from the
+   tag (`--ref ${VER}`): the `aur-publish` environment, which holds the AUR
+   key, admits only a release tag, so a publish dispatched from `main` is
+   refused before it starts (F277). A rehearsal never reaches that job, so it
+   can run from `main`:
 
    ```sh
-   gh workflow run aur-publish.yml -f tag=${VER} -f dry_run=false   # retry
+   gh workflow run aur-publish.yml --ref ${VER} -f tag=${VER} -f dry_run=false   # retry
    gh workflow run aur-publish.yml -f tag=${VER} -f dry_run=true    # rehearsal (default)
    ```
 

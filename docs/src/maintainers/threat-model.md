@@ -443,11 +443,11 @@ substitute a build. Checked 2026-09-24.
   A `workflow_dispatch` of `aur-publish.yml` still exists, for a dry-run
   rehearsal or a retry; it is no longer the only path, as F147/F158 made it.
 - **A published version is immutable by policy** (`release.md`).
-- The AUR key lives in the `aur-publish` GitHub Environment (before
-  `0.208.0`, the owner moves it there from the repository level and sets the
-  environment's deployment rule to admit only a release tag (`*.*.*`) or
-  `main`, F277) — no other branch or workflow will be able to reach it even if
-  it referenced the environment. Only `PKGBUILD` and a regenerated `.SRCINFO`
+- The AUR key lives in the `aur-publish` GitHub Environment, and nowhere at
+  the repository level (F277, 2026-12-31). The environment's deployment rule
+  admits only a release tag (`[0-9]*.[0-9]*.[0-9]*`), so no branch, `main`
+  included, can reach the key, even from a workflow that names the
+  environment. Only `PKGBUILD` and a regenerated `.SRCINFO`
   are pushed, after the package has been built, installed and run through
   `namcap`; the AUR host key is pinned in the workflow, not fetched.
 - **Each release includes `SHA256SUMS`** for its three files (F181, since
@@ -470,8 +470,9 @@ substitute a build. Checked 2026-09-24.
   archive, not a substituted one.
 - **Compromise of the AUR key, the Store credential (§6), or the GitHub
   repository each reaches users as an official update.** §6 records the Store
-  case; this document does not record whether the `aur-publish` environment
-  requires a reviewer, and this revision did not check.
+  case. The `aur-publish` environment requires no reviewer (checked
+  2026-12-31): its only protection is the tag rule above, so anyone who can
+  push a release tag can publish to the AUR.
 
 ### 8a. The website (GitHub Pages)
 
