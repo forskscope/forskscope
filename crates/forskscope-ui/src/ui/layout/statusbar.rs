@@ -2,6 +2,8 @@
 
 use dioxus::prelude::*;
 
+use forskscope_edit::compare_prep::{SaveCapability, SaveCapabilityBlockReason};
+
 use crate::i18n::{t, tf};
 use crate::startup_mode::{self, ModeDisplay};
 use crate::state::Store;
@@ -61,15 +63,25 @@ pub fn StatusBar() -> Element {
             // — not only when it differs from the right pane — an absence
             // would carry meaning the user has to know to read, and this
             // is the only place $MERGED (mergetool mode) is visible at
-            // all. F282 (handoff 163 round 2): that's conditioned on
+            // all. F282 (handoff 163 round 2/3): that's conditioned on
             // `can_save` now — `tab.save_target` stays populated (e.g.
             // `Writable` for a missing right side, RFC-001 §9) even when
             // `save_capability` blocks the save overall (F281's
             // both-missing case; binary/spreadsheet comparisons the same
             // way), and a line naming where a save would go, on a tab
-            // with no Save button at all, is its own confusion.
-            let save_target = tab
-                .can_save
+            // with no Save button at all, is its own confusion — *except*
+            // when the target itself is the reason
+            // (`Blocked(Target(_))`, e.g. a binary/spreadsheet `$MERGED`
+            // in mergetool mode): there the warning strip above the panes
+            // names no file, so this is the only place the blocked
+            // `$MERGED` path is named at all — round 2's "only when
+            // `can_save`" hid exactly the one case RFC-082 §D6 exists for.
+            let show_save_target = tab.can_save
+                || matches!(
+                    tab.save_capability,
+                    SaveCapability::Blocked(SaveCapabilityBlockReason::Target(_))
+                );
+            let save_target = show_save_target
                 .then_some(tab.save_target.as_ref())
                 .flatten()
                 .map(|st| {
@@ -81,10 +93,14 @@ pub fn StatusBar() -> Element {
                     // RFC-095 §4.5: beside the save-target line, one short
                     // sentence when this file's backup will be skipped -
                     // never silently, since the backup would otherwise look
-                    // like it succeeded.
+                    // like it succeeded. Only means something beside an
+                    // actual save, so it stays off the blocked-target case
+                    // above even though the path itself is now shown there.
                     let flatpak = forskscope_desktop::platform::flatpak();
-                    let no_backup =
-                        forskscope_desktop::platform::is_document_portal_file(&flatpak, &st.path);
+                    let no_backup = tab.can_save
+                        && forskscope_desktop::platform::is_document_portal_file(
+                            &flatpak, &st.path,
+                        );
                     (
                         short,
                         forskscope_desktop::platform::display_path(&st.path)
@@ -188,8 +204,8 @@ mod tests {
     };
     use forskscope_edit::MergeSession;
     use forskscope_edit::compare_prep::{
-        SaveCapability, SaveCapabilityBlockReason, SaveTargetSnapshot, SaveTargetState,
-        TargetExpectation,
+        SaveCapability, SaveCapabilityBlockReason, SaveTargetBlockReason, SaveTargetSnapshot,
+        SaveTargetState, TargetExpectation,
     };
     use forskscope_ui_logic::{CompareTabId, LoadGeneration};
 
@@ -337,6 +353,39 @@ mod tests {
     /// only `can_save`/`save_capability` and the docs vary between the
     /// fixtures below.
     fn tab_with(can_save: bool, left_doc: LoadedDocument, right_doc: LoadedDocument) -> CompareTab {
+        tab_with_capability(
+            can_save,
+            if can_save {
+                SaveCapability::Saveable
+            } else {
+                SaveCapability::Blocked(SaveCapabilityBlockReason::NothingToSave)
+            },
+            // Populated regardless of `can_save` — the same shape F281's
+            // both-missing bug actually had: a writable target with
+            // nothing savable behind it.
+            SaveTargetSnapshot {
+                path: std::path::PathBuf::from("/tmp/right"),
+                state: SaveTargetState::Writable {
+                    expectation: TargetExpectation::MustBeAbsent,
+                    encoding_label: "UTF-8".to_string(),
+                    bom: BomPresence::Absent,
+                },
+            },
+            CompareLaunchMode::Normal,
+            left_doc,
+            right_doc,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tab_with_capability(
+        can_save: bool,
+        save_capability: SaveCapability,
+        save_target: SaveTargetSnapshot,
+        launch_mode: CompareLaunchMode,
+        left_doc: LoadedDocument,
+        right_doc: LoadedDocument,
+    ) -> CompareTab {
         let diff_options = DiffOptions::default();
         let diff = compute_diff(left_doc.diff_text(), right_doc.diff_text(), diff_options);
         let merge = MergeSession::from_diff(&diff);
@@ -353,27 +402,13 @@ mod tests {
             diff,
             diff_options,
             can_save,
-            save_capability: if can_save {
-                SaveCapability::Saveable
-            } else {
-                SaveCapability::Blocked(SaveCapabilityBlockReason::NothingToSave)
-            },
+            save_capability,
             spreadsheet_warnings: Vec::new(),
             char_mode: false,
             word_wrap: false,
             focused_hunk: None,
-            // Populated regardless of `can_save` — the same shape F281's
-            // both-missing bug actually had: a writable target with
-            // nothing savable behind it.
-            save_target: Some(SaveTargetSnapshot {
-                path: std::path::PathBuf::from("/tmp/right"),
-                state: SaveTargetState::Writable {
-                    expectation: TargetExpectation::MustBeAbsent,
-                    encoding_label: "UTF-8".to_string(),
-                    bom: BomPresence::Absent,
-                },
-            }),
-            launch_mode: CompareLaunchMode::Normal,
+            save_target: Some(save_target),
+            launch_mode,
         }
     }
 
@@ -446,5 +481,45 @@ mod tests {
         }
         let texts = rendered_texts(root);
         assert!(texts.iter().any(|t| t == "Save target"), "got {texts:?}");
+    }
+
+    /// F282 round 3 (review 437): a mergetool-shaped tab whose `$MERGED`
+    /// target itself is the reason the save is blocked
+    /// (`Blocked(Target(_))`, here a binary `$MERGED`) must still show
+    /// the segment, naming that file — the warning strip above the panes
+    /// names no file in this case, so this is the only place `$MERGED` is
+    /// identified at all (RFC-082 §D6's whole reason for existing).
+    /// Falsify by reverting `show_save_target` to `tab.can_save` alone
+    /// (round 2's version, `c01139cf`): this fails, finding the segment
+    /// hidden.
+    #[test]
+    fn save_target_segment_is_shown_when_the_target_itself_is_blocked() {
+        fn root() -> Element {
+            let tab = tab_with_capability(
+                false,
+                SaveCapability::Blocked(SaveCapabilityBlockReason::Target(
+                    SaveTargetBlockReason::Binary,
+                )),
+                SaveTargetSnapshot {
+                    path: std::path::PathBuf::from("/tmp/merged.bin"),
+                    state: SaveTargetState::Blocked {
+                        reason: SaveTargetBlockReason::Binary,
+                    },
+                },
+                CompareLaunchMode::MergeTool {
+                    merged: std::path::PathBuf::from("/tmp/merged.bin"),
+                },
+                text_doc("local\n"),
+                text_doc("remote\n"),
+            );
+            with_tab_active(tab);
+            rsx! { StatusBar {} }
+        }
+        let texts = rendered_texts(root);
+        assert!(texts.iter().any(|t| t == "Save target"), "got {texts:?}");
+        assert!(
+            texts.iter().any(|t| t == "merged.bin"),
+            "the blocked target's own name must still be shown: got {texts:?}"
+        );
     }
 }
