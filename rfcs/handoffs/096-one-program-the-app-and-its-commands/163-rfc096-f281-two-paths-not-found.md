@@ -60,3 +60,15 @@ restored from another folder points somewhere else.
   it honest.
 
 **Reply:** `.git-exclude/review-request/249-f281-two-paths-not-found.md`.
+
+## Round 2 (2026-12-31, after reply 249 and review 436)
+
+**F281 is accepted and pushed.** Next is F282, a pre-existing issue: the status bar's
+"Save target: …" (and its "⚠ No backup") shows on tabs that can't save.
+1. Show the segment only when `tab.can_save`. Write the tests first: both-missing and binary
+   tabs lose it, a saveable tab keeps it. The read-only test must fail on the current code.
+2. Check the layout probe and the evidence harnesses for status-bar reads that expect the
+   segment on read-only tabs. Update any you find, and name them.
+3. The gates as usual.
+
+**Reply:** `.git-exclude/review-request/249b-f282-save-target-only-when-saveable.md`.
