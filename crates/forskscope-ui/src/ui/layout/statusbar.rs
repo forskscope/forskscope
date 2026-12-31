@@ -57,31 +57,42 @@ pub fn StatusBar() -> Element {
             } else {
                 String::new()
             };
-            // F85/RFC-082 §D6: shown unconditionally, not only when it
-            // differs from the right pane — an absence would carry meaning
-            // the user has to know to read, and this is the only place
-            // $MERGED (mergetool mode) is visible at all.
-            let save_target = tab.save_target.as_ref().map(|st| {
-                let short = st
-                    .path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "—".into());
-                // RFC-095 §4.5: beside the save-target line, one short
-                // sentence when this file's backup will be skipped -
-                // never silently, since the backup would otherwise look
-                // like it succeeded.
-                let flatpak = forskscope_desktop::platform::flatpak();
-                let no_backup =
-                    forskscope_desktop::platform::is_document_portal_file(&flatpak, &st.path);
-                (
-                    short,
-                    forskscope_desktop::platform::display_path(&st.path)
-                        .display()
-                        .to_string(),
-                    no_backup,
-                )
-            });
+            // F85/RFC-082 §D6: shown unconditionally *among saveable tabs*
+            // — not only when it differs from the right pane — an absence
+            // would carry meaning the user has to know to read, and this
+            // is the only place $MERGED (mergetool mode) is visible at
+            // all. F282 (handoff 163 round 2): that's conditioned on
+            // `can_save` now — `tab.save_target` stays populated (e.g.
+            // `Writable` for a missing right side, RFC-001 §9) even when
+            // `save_capability` blocks the save overall (F281's
+            // both-missing case; binary/spreadsheet comparisons the same
+            // way), and a line naming where a save would go, on a tab
+            // with no Save button at all, is its own confusion.
+            let save_target = tab
+                .can_save
+                .then_some(tab.save_target.as_ref())
+                .flatten()
+                .map(|st| {
+                    let short = st
+                        .path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "—".into());
+                    // RFC-095 §4.5: beside the save-target line, one short
+                    // sentence when this file's backup will be skipped -
+                    // never silently, since the backup would otherwise look
+                    // like it succeeded.
+                    let flatpak = forskscope_desktop::platform::flatpak();
+                    let no_backup =
+                        forskscope_desktop::platform::is_document_portal_file(&flatpak, &st.path);
+                    (
+                        short,
+                        forskscope_desktop::platform::display_path(&st.path)
+                            .display()
+                            .to_string(),
+                        no_backup,
+                    )
+                });
             let bidi_notice = bidi_notice_text(
                 lang,
                 tab.left_doc.bidi_controls() + tab.right_doc.bidi_controls(),
@@ -177,7 +188,8 @@ mod tests {
     };
     use forskscope_edit::MergeSession;
     use forskscope_edit::compare_prep::{
-        SaveCapability, SaveTargetSnapshot, SaveTargetState, TargetExpectation,
+        SaveCapability, SaveCapabilityBlockReason, SaveTargetSnapshot, SaveTargetState,
+        TargetExpectation,
     };
     use forskscope_ui_logic::{CompareTabId, LoadGeneration};
 
@@ -314,5 +326,125 @@ mod tests {
             "expected the <U+202E> escape for both .pair's and the save \
              target's title among the title attributes: {title_attrs:?}"
         );
+    }
+
+    /// F282 (handoff 163 round 2): a tab whose `save_target` is populated
+    /// (e.g. `Writable`, `MustBeAbsent` — a missing right side, RFC-001
+    /// §9) but whose overall `save_capability` is `Blocked` must not show
+    /// the status bar's "Save target: …" line at all — there is no Save
+    /// button for it to describe. `can_save` carries the rest of the
+    /// tab's fields (the data classifying *why* it can't save) unchanged;
+    /// only `can_save`/`save_capability` and the docs vary between the
+    /// fixtures below.
+    fn tab_with(can_save: bool, left_doc: LoadedDocument, right_doc: LoadedDocument) -> CompareTab {
+        let diff_options = DiffOptions::default();
+        let diff = compute_diff(left_doc.diff_text(), right_doc.diff_text(), diff_options);
+        let merge = MergeSession::from_diff(&diff);
+        CompareTab {
+            id: CompareTabId::new(1).unwrap(),
+            load_generation: LoadGeneration::new(1).unwrap(),
+            title: "t".into(),
+            left_path: Some(std::path::PathBuf::from("/tmp/left")),
+            right_path: Some(std::path::PathBuf::from("/tmp/right")),
+            state: TabState::Ready,
+            left_doc,
+            right_doc,
+            merge,
+            diff,
+            diff_options,
+            can_save,
+            save_capability: if can_save {
+                SaveCapability::Saveable
+            } else {
+                SaveCapability::Blocked(SaveCapabilityBlockReason::NothingToSave)
+            },
+            spreadsheet_warnings: Vec::new(),
+            char_mode: false,
+            word_wrap: false,
+            focused_hunk: None,
+            // Populated regardless of `can_save` — the same shape F281's
+            // both-missing bug actually had: a writable target with
+            // nothing savable behind it.
+            save_target: Some(SaveTargetSnapshot {
+                path: std::path::PathBuf::from("/tmp/right"),
+                state: SaveTargetState::Writable {
+                    expectation: TargetExpectation::MustBeAbsent,
+                    encoding_label: "UTF-8".to_string(),
+                    bom: BomPresence::Absent,
+                },
+            }),
+            launch_mode: CompareLaunchMode::Normal,
+        }
+    }
+
+    fn binary_doc() -> LoadedDocument {
+        LoadedDocument {
+            file_id: None,
+            fingerprint_at_load: None,
+            kind: FileKind::Binary,
+            bytes_len: 4,
+            text: None,
+            warnings: Vec::new(),
+        }
+    }
+
+    fn rendered_texts(root: fn() -> Element) -> Vec<String> {
+        let mut vdom = VirtualDom::new(root);
+        vdom.rebuild_to_vec()
+            .edits
+            .iter()
+            .filter_map(|m| match m {
+                dioxus_core::Mutation::CreateTextNode { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn with_tab_active(tab: CompareTab) {
+        use_context_provider(|| {
+            let mut store = Store::new(AppSettings::default(), Default::default(), false);
+            store.tabs.write().push(tab);
+            store.active.set(Some(0));
+            store
+        });
+    }
+
+    /// Falsify by reverting the `can_save` gate on `save_target` back to
+    /// `tab.save_target.as_ref()` alone: this fails, finding "Save target"
+    /// rendered for a tab with no Save button.
+    #[test]
+    fn save_target_segment_is_hidden_when_both_sides_are_missing() {
+        fn root() -> Element {
+            with_tab_active(tab_with(
+                false,
+                LoadedDocument::empty(),
+                LoadedDocument::empty(),
+            ));
+            rsx! { StatusBar {} }
+        }
+        let texts = rendered_texts(root);
+        assert!(!texts.iter().any(|t| t == "Save target"), "got {texts:?}");
+    }
+
+    #[test]
+    fn save_target_segment_is_hidden_for_a_binary_comparison() {
+        fn root() -> Element {
+            with_tab_active(tab_with(false, binary_doc(), binary_doc()));
+            rsx! { StatusBar {} }
+        }
+        let texts = rendered_texts(root);
+        assert!(!texts.iter().any(|t| t == "Save target"), "got {texts:?}");
+    }
+
+    /// The segment must still appear for an ordinary saveable tab — this
+    /// fix narrows when it shows, it doesn't remove it.
+    #[test]
+    fn save_target_segment_is_shown_when_the_tab_can_save() {
+        fn root() -> Element {
+            with_tab_active(tab_with(true, text_doc("a\n"), text_doc("b\n")));
+            rsx! { StatusBar {} }
+        }
+        let texts = rendered_texts(root);
+        assert!(texts.iter().any(|t| t == "Save target"), "got {texts:?}");
     }
 }
