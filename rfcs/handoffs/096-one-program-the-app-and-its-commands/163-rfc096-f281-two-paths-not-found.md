@@ -72,3 +72,16 @@ restored from another folder points somewhere else.
 3. The gates as usual.
 
 **Reply:** `.git-exclude/review-request/249b-f282-save-target-only-when-saveable.md`.
+
+## Round 3 (2026-12-31, after reply 249b and review 437)
+
+**`c01139cf` is held for one case the round-2 instruction missed:** a mergetool `$MERGED` that
+is itself blocked (`Blocked(Target(_))`). Hiding the segment there hides the only on-screen
+name of the file that's the reason (RFC-082 §D6).
+1. Show the segment when `can_save` **or** when the block is `Target(_)`. Keep it hidden for
+   `NothingToSave` and `NotMergeableText`. Show "⚠ No backup" only when `can_save`.
+2. Add a test: a blocked-target tab shows the segment naming the file. It must fail on
+   `c01139cf`.
+3. Make a new `fix:` commit on top, and run the gates as usual.
+
+**Reply:** `.git-exclude/review-request/249c-f282-blocked-target-still-named.md`.
