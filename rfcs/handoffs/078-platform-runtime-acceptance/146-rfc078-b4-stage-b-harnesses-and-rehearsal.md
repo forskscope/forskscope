@@ -2998,3 +2998,15 @@ All six Required cases on `linux-flatpak` pass. Two Spot-checks remain:
 3. **Keep the evidence until the review.**
 
 **Reply:** `.git-exclude/review-request/235bv-b4-flatpak-round-6.md`.
+
+## Round 7 (2026-12-31, after reply 235bv and review 433)
+
+**P11 is accepted.** P05 has to be redone because round 6 described the wrong case, the
+architect's error. P05 is the save conflict: Cancel, Overwrite or Save As over a file that
+changed on disk. On files in the scratch home, each with a fresh launch, `Use` a change, change
+the right file from the host, and Save:
+1. **Cancel:** the host file keeps the external bytes, and no `.bak` appears.
+2. **Overwrite:** the host file holds the merged content, and `.bak` holds the external bytes.
+
+Record the dialog's text and buttons, and keep the evidence until the review.
+**Reply:** `.git-exclude/review-request/235bw-b4-flatpak-round-7.md`.
