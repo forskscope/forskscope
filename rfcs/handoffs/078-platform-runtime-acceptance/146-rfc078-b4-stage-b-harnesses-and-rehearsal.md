@@ -3010,3 +3010,21 @@ the right file from the host, and Save:
 
 Record the dialog's text and buttons, and keep the evidence until the review.
 **Reply:** `.git-exclude/review-request/235bw-b4-flatpak-round-7.md`.
+
+## Round 8 (2026-12-31, after reply 235bw and review 434)
+
+**P05 is accepted, and the `linux-flatpak` row passes.** Then:
+1. **The record:** add a `## linux-flatpak` section to `release-evidence/rehearsal-0.205.0/README.md`,
+   in a `docs:` commit. Start with the build: a local build of the owner's manifest at `0.207.0`.
+   Then one line per case with its level and result, F280 and F281 by number, and the manifest
+   hashes. Use placeholders for scratch paths.
+2. **F281, reproduce only:** two paths that don't exist, launched three ways:
+   - native, absolute;
+   - Flatpak, absolute;
+   - Flatpak, relative from a shell folder outside the sandbox.
+
+   For each, record the tab title, the notice strip's text through AT-SPI, Save and Save As
+   enabled or not, and the resolved paths (the session file, or `/proc/<pid>/cwd` and argv).
+3. Delete the scratch tree only after review 435.
+
+**Reply:** `.git-exclude/review-request/235bx-b4-flatpak-round-8.md`.
