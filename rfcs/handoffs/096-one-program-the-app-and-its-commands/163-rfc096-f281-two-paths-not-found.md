@@ -85,3 +85,5 @@ name of the file that's the reason (RFC-082 §D6).
 3. Make a new `fix:` commit on top, and run the gates as usual.
 
 **Reply:** `.git-exclude/review-request/249c-f282-blocked-target-still-named.md`.
+
+**Round 3 accepted (review 438). F282 is fixed, and handoff 163 is complete.**
