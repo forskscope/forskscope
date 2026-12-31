@@ -418,3 +418,55 @@ CI-environment rendering defect — `ROADMAP.md` already reflects this
   (`e0669eb6`). Nothing open here any more.
 - Windows/macOS **p12** and macOS/`f46_gatekeeper`'s "Not Opened" text:
   deferred to the real `0.206.0` run by design, not an open question.
+
+## linux-flatpak
+
+**This row did not run against `0.205.0`.** It ran against a **local build**
+of the owner's own Flathub manifest, pinned to tag/commit `0.207.0`
+(`io.github.forskscope.forskscope.yml` +
+`cargo-sources.json`, generated per RFC-095) — `flatpak-builder` into a
+scratch Flatpak user installation, never the owner's own, with
+`flatpak-builder-lint` clean on `manifest`/`builddir`/`repo`. Manual, dev
+team, in a nested niri compositor, same as `linux-wayland`'s own session
+with the sandbox layered on top (handoff 146, "B4 is unblocked
+(2026-12-30)"). Manifest hashes, unchanged start to finish:
+`io.github.forskscope.forskscope.yml`
+`1ed0a151ae9e6bc31964362ee27ed28aacf7b933b7b5845e60c2027f468a3100`,
+`cargo-sources.json`
+`a382c4253315cf1bd7f75274d05844a677e248d2a644c52d66c74e09b95fc14`.
+
+| Case | Level | Result |
+|---|---|---|
+| P01 — Install and cold launch | Required | Pass. Window's Wayland `app_id` is `io.github.forskscope.forskscope`, the first real-build confirmation of `apply_flatpak_startup_changes` (review 398's ask). `--filesystem=home` reaches the Explorer; no network finish-arg shows as a "Local only" badge. |
+| P02 — CLI file compare | Spot-check | Covered in passing: a two-file launch (`forskscope <left> <right>`) opened straight into the comparison. |
+| P03 — Compare layout and scrolling | Spot-check | Covered in passing: the comparison view's layout rendered as on the other Linux rows. |
+| P04 — Merge, undo/redo, safe save | Spot-check | Covered in passing: `Use this change` + `Save merge result`, real file updated, `.bak` of the pre-save content made (the ordinary, non-forwarded path). |
+| P05 — External modification | Spot-check | Pass. Cancel: host file keeps exactly the externally-written bytes, no `.bak`. Overwrite: host file gets the merge, `<name>.bak` holds the *external* bytes, not the original — matches `linux_harness.py`'s `p05` exactly. |
+| P06 — Async identity regressions | N/A | No distinct async runtime from `linux-wayland`'s, inside the sandbox. |
+| P07 — Explorer and directory report | Spot-check | Covered in passing: Explorer rows exposed as named `table row`s with an `Expand folder` action through AT-SPI. |
+| P08 — Persistence migration | Required | Pass. Settings/session live under `<home>/.var/app/io.github.forskscope.forskscope/config/forskscope/`. A live Theme change survived a real `flatpak kill` + relaunch, confirmed both in `settings.json` and the Settings dialog's own `STATE_SELECTED`. |
+| P09 — Mergetool | Required | Pass, after a correction — see F280. |
+| P10 — Binary/XLSX fail-closed policy | N/A | No distinct binary/XLSX handling in the sandbox. |
+| P11 — Keyboard and modal safety | Spot-check | Pass. One `wtype -k Escape`, aimed only at the nested compositor's socket, closed the Settings dialog (confirmed: `FOCUSED` was on its Close button first, no `dialog` node remained after); the view underneath was unchanged. |
+| P12 — Session/settings restart | N/A | Folds into P08, already Required on this row. |
+| P13 — One program (compare/mcp from a terminal) | Required | Pass. `flatpak run … compare`/`--format json`/`mcp --root` all match the documented forms; a second concurrent `compare` tool call is refused (`"Busy: a comparison is already running"`), not queued; `show_to_person` (`--allow-show`) opened a window that outlived the MCP call. |
+| P14 — Where data lives | Required | Pass, all three states: installed writes land only under `.var/app/…`; `--data-dir <folder>` writes land only there; `--private` writes nothing at all. |
+| P15 — Accessibility | Required | Pass. RFC-095 §2's three gate checks hold on the real build: the app owns its real name on the accessibility bus (not a hash), toolbar buttons and Explorer rows are named, and a file comparison's Save works end to end through `do_action`. |
+
+**F280 — not a defect, a claims correction.** The held `git-integration.md`
+text (`670fbdc7^`) said a file reached through `--file-forwarding` always
+gets no backup. A file inside the Flatpak's granted home folder isn't
+actually forwarded through the document portal — only the piece of it
+outside the home folder is — so it behaves like an ordinary file: backed
+up, no warning. A file placed outside every home folder *is* portal-
+forwarded, and that case does show no backup and the warning, exactly as
+documented. The guide's claim is rescoped to say so; closed, no code
+change.
+
+**F281 — open.** A launch with two paths neither side can find renders a
+tab with the right title and an enabled "Save As," but completely empty
+panes and no notice at all — `diff.rs`'s own
+`both-files-not-found-read-only` notice never appeared. Seen first on this
+row, from a relative-path mistake in dev-team tooling (not a user action);
+reproduction across native and Flatpak, absolute and relative paths, is
+tracked separately.
