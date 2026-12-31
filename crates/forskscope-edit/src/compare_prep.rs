@@ -245,6 +245,12 @@ pub enum SaveCapabilityBlockReason {
     /// (binary, spreadsheet, or otherwise unsupported). `Missing` is not
     /// this — it is empty text, not an unsupported kind (RFC-082 §D3 §3).
     NotMergeableText,
+    /// Both sides are missing (F281). Each side alone is empty text and
+    /// stays saveable — a missing *right* is the deliberate "save creates
+    /// this file" path RFC-001 §9 asks for — but two empty sides have
+    /// nothing to compare and nothing worth writing, regardless of
+    /// whether the target itself could be written to.
+    NothingToSave,
     /// The resolved save target itself cannot be written to.
     Target(SaveTargetBlockReason),
 }
@@ -290,6 +296,17 @@ pub fn save_capability(
         return SaveCapability::Blocked(SaveCapabilityBlockReason::Target(reason.clone()));
     }
 
+    // F281: a missing side alone is empty text (correctly mergeable, below)
+    // so a save can create it — but two missing sides have no content on
+    // either side at all. `save_target_from_loaded` still reports the
+    // target `Writable` (a missing right is always "absent, ready to
+    // create"), so this must be checked before/independent of the target
+    // state and the general `mergeable` test, or two empty sides sail
+    // through as `Saveable` with nothing to actually save.
+    if matches!(left_kind, FileKind::Missing) && matches!(right_kind, FileKind::Missing) {
+        return SaveCapability::Blocked(SaveCapabilityBlockReason::NothingToSave);
+    }
+
     let mergeable = |kind: &FileKind| kind.is_mergeable_text() || matches!(kind, FileKind::Missing);
     if !mergeable(left_kind) || !mergeable(right_kind) {
         return SaveCapability::Blocked(SaveCapabilityBlockReason::NotMergeableText);
@@ -314,5 +331,98 @@ pub fn save_capability(
         SaveCapability::SaveableWithGuard
     } else {
         SaveCapability::Saveable
+    }
+}
+
+#[cfg(test)]
+mod save_capability_tests {
+    use super::*;
+
+    fn writable_target() -> SaveTargetState {
+        SaveTargetState::Writable {
+            expectation: TargetExpectation::MustBeAbsent,
+            encoding_label: "UTF-8".to_string(),
+            bom: BomPresence::Absent,
+        }
+    }
+
+    /// F281 (handoff 163): a tab whose two paths are both missing has
+    /// nothing to compare and nothing worth writing, even though the
+    /// target itself (a missing right side, "absent, ready to create") is
+    /// perfectly writable in isolation. Before this fix, both `Missing`
+    /// sides passed the `mergeable` check (each one alone legitimately
+    /// does) and the target was `Writable`, so this returned `Saveable` —
+    /// the UI then hid the read-only notice and left Save As enabled with
+    /// nothing behind it. Falsify by deleting the both-missing check above:
+    /// this assertion fails, returning `Saveable` again.
+    #[test]
+    fn both_sides_missing_is_blocked_not_saveable() {
+        let result = save_capability(
+            &FileKind::Missing,
+            &FileKind::Missing,
+            EditabilityClass::ReadOnly,
+            EditabilityClass::ReadOnly,
+            false,
+            false,
+            &writable_target(),
+        );
+        assert_eq!(
+            result,
+            SaveCapability::Blocked(SaveCapabilityBlockReason::NothingToSave)
+        );
+        assert!(!result.is_saveable());
+    }
+
+    /// RFC-001 §9's deliberate saveable path: one side missing, the other
+    /// real text, stays `Saveable` — saving creates the missing file. Not
+    /// a bug; `both_sides_missing_is_blocked_not_saveable` above is the
+    /// narrower case this one must *not* regress into.
+    #[test]
+    fn one_side_missing_the_other_text_stays_saveable() {
+        let result = save_capability(
+            &FileKind::Text,
+            &FileKind::Missing,
+            EditabilityClass::ReadWrite,
+            EditabilityClass::ReadOnly,
+            false,
+            false,
+            &writable_target(),
+        );
+        assert_eq!(result, SaveCapability::Saveable);
+
+        let result = save_capability(
+            &FileKind::Missing,
+            &FileKind::Text,
+            EditabilityClass::ReadOnly,
+            EditabilityClass::ReadWrite,
+            false,
+            false,
+            &writable_target(),
+        );
+        assert_eq!(result, SaveCapability::Saveable);
+    }
+
+    /// A blocked target still wins over an otherwise-ordinary pair — the
+    /// both-missing check does not shadow this, unrelated, existing rule.
+    #[test]
+    fn a_blocked_target_is_reported_even_for_two_ordinary_text_sides() {
+        let blocked = SaveTargetState::Blocked {
+            reason: SaveTargetBlockReason::Binary,
+        };
+        let result = save_capability(
+            &FileKind::Text,
+            &FileKind::Text,
+            EditabilityClass::ReadWrite,
+            EditabilityClass::ReadWrite,
+            false,
+            false,
+            &blocked,
+        );
+        assert_eq!(
+            result,
+            SaveCapability::Blocked(SaveCapabilityBlockReason::Target(
+                SaveTargetBlockReason::Binary
+            ))
+        );
     }
 }

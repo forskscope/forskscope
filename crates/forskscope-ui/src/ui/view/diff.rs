@@ -905,6 +905,99 @@ mod tab_error_tests {
 }
 
 #[cfg(test)]
+mod f281_both_missing_notice_tests {
+    use super::*;
+    use crate::state::Lang;
+    use crate::state::tab::{CompareLaunchMode, TabState};
+    use forskscope_compare::document::LoadedDocument;
+    use forskscope_compare::{DiffDocument, DiffOptions};
+    use forskscope_edit::MergeSession;
+    use forskscope_edit::compare_prep::{SaveTargetState, TargetExpectation, save_capability};
+    use forskscope_ui_logic::{CompareTabId, LoadGeneration};
+
+    /// Builds the tab exactly as `open_compare_request` would for two
+    /// missing paths: `save_capability` is computed for real from the
+    /// documents' own `FileKind`/`EditabilityClass`, never hardcoded, so a
+    /// regression in `save_capability` itself (F281) fails this test too.
+    fn both_missing_tab() -> crate::state::CompareTab {
+        let left_doc = LoadedDocument::empty();
+        let right_doc = LoadedDocument::empty();
+        let target_state = SaveTargetState::Writable {
+            expectation: TargetExpectation::MustBeAbsent,
+            encoding_label: "UTF-8".to_string(),
+            bom: Default::default(),
+        };
+        let save_capability = save_capability(
+            &left_doc.kind,
+            &right_doc.kind,
+            left_doc.editability(),
+            right_doc.editability(),
+            left_doc.had_decode_errors(),
+            right_doc.had_decode_errors(),
+            &target_state,
+        );
+        crate::state::CompareTab {
+            id: CompareTabId::new(1).unwrap(),
+            load_generation: LoadGeneration::new(1).unwrap(),
+            title: "missing-left.txt ↔ missing-right.txt".into(),
+            left_path: None,
+            right_path: None,
+            state: TabState::Ready,
+            can_save: save_capability.is_saveable(),
+            left_doc,
+            right_doc,
+            diff: DiffDocument::empty(),
+            merge: MergeSession::empty(),
+            diff_options: DiffOptions::default(),
+            save_capability,
+            spreadsheet_warnings: Vec::new(),
+            char_mode: false,
+            word_wrap: false,
+            focused_hunk: None,
+            save_target: None,
+            launch_mode: CompareLaunchMode::Normal,
+        }
+    }
+
+    /// F281 (handoff 163): a tab whose two paths are both missing must be
+    /// read-only — `can_save == false` and the matching notice shown — not
+    /// silently `Saveable` with no notice and an enabled Save As pointing
+    /// at nothing. Falsify by reverting the `save_capability` fix: this
+    /// fails with `can_save == true` and an empty `readonly_notice`.
+    #[test]
+    fn both_missing_is_read_only_with_the_matching_notice() {
+        let tab = both_missing_tab();
+        let snap = TabSnapshot::from_tab(
+            &tab,
+            14,
+            "monospace",
+            3,
+            Lang::En,
+            &crate::ui::view::diff::navigation::OnScreenGeometry::default(),
+        );
+        assert!(!snap.can_save, "both-missing must not be saveable");
+        assert_eq!(snap.readonly_notice, "Both files not found — read-only.");
+    }
+
+    #[test]
+    fn both_missing_notice_is_localized() {
+        let tab = both_missing_tab();
+        let snap = TabSnapshot::from_tab(
+            &tab,
+            14,
+            "monospace",
+            3,
+            Lang::Ja,
+            &crate::ui::view::diff::navigation::OnScreenGeometry::default(),
+        );
+        assert_eq!(
+            snap.readonly_notice,
+            "両ファイルが見つかりません — 読み取り専用。"
+        );
+    }
+}
+
+#[cfg(test)]
 mod spreadsheet_warning_tests {
     use super::*;
     use crate::state::Lang;

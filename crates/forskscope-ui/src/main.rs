@@ -255,6 +255,46 @@ fn apply_flatpak_startup_changes() {
     }
 }
 
+/// F281 (handoff 163): resolves every positional path in a
+/// [`StartupRequest`] against the process's own launch folder, once, right
+/// after parsing — before the session, the tab title, or `load_path` ever
+/// see it. Without this, a relative argument carries whatever string the
+/// shell happened to pass, and the folder it actually names depends on the
+/// process's cwd at launch, which a restored session (or a `--file-forwarding`
+/// launcher run from some other folder) has no way to reconstruct.
+/// `std::path::absolute` only joins a relative path with `current_dir()`
+/// syntactically — it resolves no symlinks and does not require the path to
+/// exist (RFC-001 §9: a missing path is still valid input), so it can't
+/// turn a valid missing-file launch into an error. Falls back to the
+/// original path on the rare failure (`current_dir()` itself unreadable)
+/// rather than aborting the launch over it.
+fn absolutize_startup_request(
+    request: forskscope_ui_logic::StartupRequest,
+) -> forskscope_ui_logic::StartupRequest {
+    use forskscope_ui_logic::StartupRequest;
+
+    fn abs(path: std::path::PathBuf) -> std::path::PathBuf {
+        std::path::absolute(&path).unwrap_or(path)
+    }
+
+    match request {
+        StartupRequest::Explorer => StartupRequest::Explorer,
+        StartupRequest::Compare { left, right } => StartupRequest::Compare {
+            left: abs(left),
+            right: abs(right),
+        },
+        StartupRequest::MergeTool {
+            local,
+            remote,
+            merged,
+        } => StartupRequest::MergeTool {
+            local: abs(local),
+            remote: abs(remote),
+            merged: abs(merged),
+        },
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
@@ -404,7 +444,7 @@ fn main() {
 
     match parse_startup_args(&remaining_args) {
         Ok(request) => {
-            let _ = STARTUP_REQUEST.set(request);
+            let _ = STARTUP_REQUEST.set(absolutize_startup_request(request));
         }
         Err(error) => {
             eprintln!("forskscope: {error}");
@@ -435,4 +475,101 @@ fn main() {
     );
 
     dioxus_desktop::launch::launch(App, Vec::new(), vec![Box::new(config)]);
+}
+
+#[cfg(test)]
+mod absolutize_startup_request_tests {
+    use super::absolutize_startup_request;
+    use forskscope_ui_logic::StartupRequest;
+    use std::path::PathBuf;
+
+    fn here(name: &str) -> PathBuf {
+        std::env::current_dir().unwrap().join(name)
+    }
+
+    /// F281 (handoff 163): a relative two-file launch resolves against the
+    /// process's own cwd at the point this runs, not whatever folder a
+    /// later component (session restore, a reopen from another folder)
+    /// happens to be in. Falsify by returning `request` unchanged: this
+    /// fails on the non-absolute `PathBuf::from("left.txt")`.
+    #[test]
+    fn relative_compare_paths_become_absolute_against_the_launch_folder() {
+        let resolved = absolutize_startup_request(StartupRequest::Compare {
+            left: PathBuf::from("left.txt"),
+            right: PathBuf::from("right.txt"),
+        });
+        assert_eq!(
+            resolved,
+            StartupRequest::Compare {
+                left: here("left.txt"),
+                right: here("right.txt"),
+            }
+        );
+    }
+
+    /// The three-argument mergetool launch gets the same treatment.
+    #[test]
+    fn relative_mergetool_paths_become_absolute_against_the_launch_folder() {
+        let resolved = absolutize_startup_request(StartupRequest::MergeTool {
+            local: PathBuf::from("local.txt"),
+            remote: PathBuf::from("remote.txt"),
+            merged: PathBuf::from("merged.txt"),
+        });
+        assert_eq!(
+            resolved,
+            StartupRequest::MergeTool {
+                local: here("local.txt"),
+                remote: here("remote.txt"),
+                merged: here("merged.txt"),
+            }
+        );
+    }
+
+    /// An already-absolute path is returned unchanged — `std::path::absolute`
+    /// doesn't normalize `..`/`.` the way `canonicalize` would, and this
+    /// function must not either (it resolves no symlinks and the path need
+    /// not exist, RFC-001 §9).
+    #[test]
+    fn an_already_absolute_path_is_left_as_is() {
+        let abs_left = here("left.txt");
+        let abs_right = here("right.txt");
+        let resolved = absolutize_startup_request(StartupRequest::Compare {
+            left: abs_left.clone(),
+            right: abs_right.clone(),
+        });
+        assert_eq!(
+            resolved,
+            StartupRequest::Compare {
+                left: abs_left,
+                right: abs_right,
+            }
+        );
+    }
+
+    /// `Explorer` (no arguments) has no paths to touch.
+    #[test]
+    fn explorer_passes_through_unchanged() {
+        assert_eq!(
+            absolutize_startup_request(StartupRequest::Explorer),
+            StartupRequest::Explorer
+        );
+    }
+
+    /// A path that does not exist is still resolved, not rejected —
+    /// RFC-001 §9 keeps a missing-path launch valid, and this step runs
+    /// before anything checks existence.
+    #[test]
+    fn a_path_that_does_not_exist_is_still_absolutized() {
+        let resolved = absolutize_startup_request(StartupRequest::Compare {
+            left: PathBuf::from("does-not-exist-left.txt"),
+            right: PathBuf::from("does-not-exist-right.txt"),
+        });
+        assert_eq!(
+            resolved,
+            StartupRequest::Compare {
+                left: here("does-not-exist-left.txt"),
+                right: here("does-not-exist-right.txt"),
+            }
+        );
+    }
 }

@@ -432,6 +432,34 @@ mod tests {
         assert!(texts.iter().any(|t| t.as_str() == "Undo"), "got {texts:?}");
     }
 
+    /// F281 (handoff 163): a tab that cannot save — both-missing included —
+    /// must not render Save or Save As at all; both are gated on
+    /// `snap.can_save`. The whole "Save As enabled with nothing behind it"
+    /// half of F281 was this flag being wrongly `true`, not the button
+    /// itself missing a `disabled` attribute — so the fix is verified here
+    /// by confirming the row doesn't render once `can_save` is correctly
+    /// `false`, not by asserting on a `disabled` attribute that was never
+    /// the gate. Falsify by changing `if snap.can_save` to always render
+    /// the row: this test then fails, finding "Save As" rendered.
+    #[test]
+    fn save_and_save_as_do_not_render_when_the_tab_cannot_save() {
+        let mut vdom = VirtualDom::new_with_props(root, snap(false, false, false));
+        let mutations = vdom.rebuild_to_vec();
+        let texts: Vec<String> = mutations
+            .edits
+            .iter()
+            .filter_map(|m| match m {
+                dioxus_core::Mutation::CreateTextNode { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !texts.iter().any(|t| t.as_str() == "Save As"),
+            "got {texts:?}"
+        );
+        assert!(!texts.iter().any(|t| t.as_str() == "Save"), "got {texts:?}");
+    }
+
     /// RFC-097 stage 3 §4: *Redo* moved out of the Advanced disclosure
     /// panel, beside *Undo* — its visible-text expression must now appear
     /// exactly once in the source, not twice. The Advanced panel only
